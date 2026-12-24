@@ -1,0 +1,13 @@
+[package]
+name = "kroma-judges"
+description = "Compares Kroma's own parts with the crates they replaced. Nothing in here ships."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+kroma-core = { path = "../crates/kroma-core" }
+taffy = "0.17.0"
