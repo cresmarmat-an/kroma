@@ -1,0 +1,258 @@
+//! Runs an app without a window, to test it or to take pictures of it.
+//!
+//! ```no_run
+//! # fn main() -> kroma::Result {
+//! let mut count = 0;
+//! let mut test = kroma::testing::Tester::new(move |ui| {
+//!     if ui.button(format!("Clicked {count}")).clicked() {
+//!         count += 1;
+//!     }
+//! });
+//! test.click("Clicked 0")?;
+//! assert!(test.has("Clicked 1"));
+//! test.screenshot()?.save("counter.png")?;
+//! # Ok(())
+//! # }
+//! ```
+
+use std::fmt;
+use std::path::Path;
+use std::time::Duration;
+
+use kroma_core::engine::{Engine, View, Viewport};
+use kroma_core::geometry::{Area, Point, Size};
+use kroma_core::input::{Event, Key, Pointer};
+use kroma_core::semantics::SemanticNode;
+use kroma_core::theme::Theme;
+use kroma_render::{Offscreen, RenderError, Scene};
+use kroma_text::Text;
+
+use crate::Ui;
+use crate::image::{ImageError, write_png};
+
+/// Why a test could not do what it was told.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TestError {
+    /// Nothing on screen has this label.
+    NotFound(String),
+    /// Nothing can be drawn here.
+    Render(RenderError),
+}
+
+impl fmt::Display for TestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::NotFound(label) => write!(formatter, "nothing on screen is called \"{label}\""),
+            Self::Render(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for TestError {}
+
+/// A picture of the window.
+pub struct Screenshot {
+    /// Width in physical pixels.
+    pub width: u32,
+    /// Height in physical pixels.
+    pub height: u32,
+    /// Rows of red, green, blue and opacity bytes.
+    pub pixels: Vec<u8>,
+}
+
+impl Screenshot {
+    /// The red, green, blue and opacity of one pixel, or nothing outside the picture.
+    pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let start = (y as usize * self.width as usize + x as usize) * 4;
+        self.pixels.get(start..start + 4)?.try_into().ok()
+    }
+
+    /// Writes the picture to a PNG file.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), ImageError> {
+        write_png(path.as_ref(), self.width, self.height, &self.pixels)
+    }
+}
+
+/// An app that runs in memory.
+pub struct Tester {
+    engine: Engine,
+    text: Text,
+    view: Box<View<'static>>,
+    viewport: Viewport,
+    offscreen: Option<Offscreen>,
+}
+
+const FIRST_VIEWPORT: Viewport = Viewport {
+    size: Size::new(720.0, 480.0),
+    scale: 1.0,
+};
+/// Time between the frames of a test. No real time passes.
+const STEP: Duration = Duration::from_millis(16);
+/// Movement that lasts longer than this many frames never ends.
+const MOST_STEPS: usize = 1000;
+
+impl Tester {
+    /// Runs a view with the dark theme, in a window of 720 by 480.
+    pub fn new(mut view: impl FnMut(&mut Ui) + 'static) -> Self {
+        let mut tester = Self {
+            engine: Engine::new(Theme::dark()),
+            text: Text::new(),
+            view: Box::new(move |builder| view(&mut Ui { builder })),
+            viewport: FIRST_VIEWPORT,
+            offscreen: None,
+        };
+        tester.settle();
+        tester
+    }
+
+    /// Changes the theme.
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.engine.set_theme(theme);
+        self.settle();
+        self
+    }
+
+    /// Changes the window size in logical pixels, and how many physical pixels one of them has.
+    pub fn window(mut self, width: f32, height: f32, scale: f32) -> Self {
+        self.viewport = Viewport {
+            size: Size::new(width, height),
+            scale,
+        };
+        self.settle();
+        self
+    }
+
+    /// Whether anything on screen has this label.
+    pub fn has(&self, label: &str) -> bool {
+        self.find(label).is_ok()
+    }
+
+    /// Where the first thing with this label is, in logical pixels.
+    pub fn area(&self, label: &str) -> Result<Area, TestError> {
+        let (area, scale) = (self.find(label)?.area, self.viewport.scale);
+        Ok(Area::new(
+            area.x / scale,
+            area.y / scale,
+            area.width / scale,
+            area.height / scale,
+        ))
+    }
+
+    /// Everything on screen as a screen reader sees it.
+    pub fn elements(&self) -> Vec<SemanticNode> {
+        self.engine.semantics()
+    }
+
+    /// Clicks the middle of the first thing with this label.
+    pub fn click(&mut self, label: &str) -> Result<(), TestError> {
+        self.hover(label)?;
+        self.send(&[Event::Down(Pointer::Mouse), Event::Up(Pointer::Mouse)]);
+        Ok(())
+    }
+
+    /// Moves the mouse over the first thing with this label.
+    pub fn hover(&mut self, label: &str) -> Result<(), TestError> {
+        let center = self.area(label)?.center();
+        self.send(&[Event::Moved(Pointer::Mouse, center)]);
+        Ok(())
+    }
+
+    /// Holds the mouse down on the first thing with this label, until [`Tester::release`].
+    pub fn press(&mut self, label: &str) -> Result<(), TestError> {
+        self.hover(label)?;
+        self.send(&[Event::Down(Pointer::Mouse)]);
+        Ok(())
+    }
+
+    /// Lets go of the mouse.
+    pub fn release(&mut self) {
+        self.send(&[Event::Up(Pointer::Mouse)]);
+    }
+
+    /// Drags the first thing with this label, in logical pixels.
+    pub fn drag(&mut self, label: &str, x: f32, y: f32) -> Result<(), TestError> {
+        self.press(label)?;
+        let start = self.area(label)?.center();
+        self.send(&[Event::Moved(
+            Pointer::Mouse,
+            Point::new(start.x + x, start.y + y),
+        )]);
+        self.release();
+        Ok(())
+    }
+
+    /// Presses and lets go of a key.
+    pub fn key(&mut self, key: Key) {
+        self.send(&[true, false].map(|down| Event::Key {
+            key,
+            down,
+            shift: false,
+        }));
+    }
+
+    /// Hands events straight to the window, as for several fingers at once.
+    pub fn send(&mut self, events: &[Event]) {
+        for event in events {
+            self.engine.handle(*event);
+            self.settle();
+        }
+    }
+
+    /// Draws the window.
+    pub fn screenshot(&mut self) -> Result<Screenshot, TestError> {
+        let Self {
+            engine,
+            text,
+            view,
+            viewport,
+            offscreen,
+            ..
+        } = self;
+        let offscreen = match offscreen {
+            Some(offscreen) => offscreen,
+            None => offscreen.insert(Offscreen::new().map_err(TestError::Render)?),
+        };
+        let frame = engine.frame(&mut **view, text, *viewport, STEP);
+        let physical = |length: f32| (length * viewport.scale).round() as u32;
+        let (width, height) = (
+            physical(viewport.size.width),
+            physical(viewport.size.height),
+        );
+        let scene = Scene {
+            primitives: frame.primitives,
+            background: frame.background,
+            scale: viewport.scale,
+        };
+        let pixels = offscreen
+            .draw(scene, text, width, height)
+            .map_err(TestError::Render)?;
+        Ok(Screenshot {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    /// Makes frames until nothing moves any more.
+    fn settle(&mut self) {
+        for _ in 0..MOST_STEPS {
+            if !self
+                .engine
+                .frame(&mut *self.view, &mut self.text, self.viewport, STEP)
+                .moving
+            {
+                return;
+            }
+        }
+    }
+
+    fn find(&self, label: &str) -> Result<SemanticNode, TestError> {
+        let mut elements = self.engine.semantics().into_iter();
+        elements
+            .find(|element| &*element.label == label)
+            .ok_or_else(|| TestError::NotFound(label.to_owned()))
+    }
+}

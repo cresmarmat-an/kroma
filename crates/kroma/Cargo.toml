@@ -1,0 +1,19 @@
+[package]
+name = "kroma"
+description = "An easy, GPU-drawn UI framework for desktop apps and tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+kroma-core.workspace = true
+kroma-render.workspace = true
+kroma-shell.workspace = true
+kroma-text.workspace = true
+png.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,40 @@
+//! An easy, GPU-drawn UI framework for desktop apps and tools.
+//!
+//! ```no_run
+//! fn main() -> kroma::Result {
+//!     let mut count = 0;
+//!     kroma::run("Counter", move |ui| {
+//!         ui.heading(format!("Count: {count}"));
+//!         if ui.button("Add one").clicked() {
+//!             count += 1;
+//!         }
+//!     })
+//! }
+//! ```
+//!
+//! The function you give to [`run`] describes the window. Kroma calls it again when something it
+//! depends on changes, and sleeps in between. Keep your data in plain variables.
+
+mod app;
+mod controls;
+mod image;
+pub mod testing;
+mod ui;
+
+pub use app::{App, Error, Result, app, run};
+pub use controls::{Container, Custom, Response};
+pub use image::{ImageError, png};
+pub use ui::Ui;
+
+pub use kroma_core::color::{BLACK, CLEAR, Color, WHITE, rgb};
+pub use kroma_core::geometry::{Area, Insets, Point, Size};
+pub use kroma_core::layout::{Align, Justify, Length};
+pub use kroma_core::look::{Look, State};
+pub use kroma_core::paint::{Image, Painter, TextPlace, WrongPixelCount};
+pub use kroma_core::semantics::{Role, Value};
+pub use kroma_core::style::{Border, Fill, Shadow, Style, Visual};
+pub use kroma_core::theme::{BUILT_IN_FONT, SYSTEM_FONT, Theme};
+
+/// What Android hands to an app when it starts.
+#[cfg(target_os = "android")]
+pub use kroma_shell::AndroidApp;

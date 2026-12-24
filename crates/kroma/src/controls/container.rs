@@ -1,0 +1,138 @@
+//! Things that hold and arrange other things.
+
+use kroma_core::builder::{Builder, ElementRef};
+use kroma_core::element::Element;
+use kroma_core::geometry::{Insets, Size};
+use kroma_core::layout::{Align, BoxLayout, Direction, Justify, Length};
+use kroma_core::semantics::Role;
+use kroma_core::style::Style;
+
+use super::blank;
+use crate::Ui;
+
+/// A row, column or card that was just added.
+pub struct Container<'a, 'b> {
+    builder: &'a mut Builder<'b>,
+    element: ElementRef,
+}
+
+impl<'b> Ui<'_, 'b> {
+    /// Puts things side by side, centered on each other. Too many of them wrap to a new line.
+    pub fn row(&mut self, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
+        let layout = BoxLayout {
+            direction: Direction::Row,
+            wrap: true,
+            gap: self.theme().spacing,
+            align: Align::Center,
+            ..BoxLayout::default()
+        };
+        self.container("row", layout, Style::new(), content)
+    }
+
+    /// Puts things below each other.
+    pub fn column(&mut self, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
+        let layout = BoxLayout {
+            gap: self.theme().spacing,
+            ..BoxLayout::default()
+        };
+        self.container("column", layout, Style::new(), content)
+    }
+
+    /// Puts things below each other on a raised surface.
+    pub fn card(&mut self, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
+        let theme = self.theme();
+        let layout = BoxLayout {
+            gap: theme.spacing * 1.5,
+            padding: Insets::all(theme.spacing * 2.0),
+            ..BoxLayout::default()
+        };
+        let style = Style::new()
+            .fill(theme.surface)
+            .border(1.0, theme.outline)
+            .radius(theme.radius * 1.5)
+            .shadow(theme.shadow(), theme.spacing / 2.0, theme.spacing * 2.0);
+        self.container("card", layout, style, content)
+    }
+
+    /// Takes up a share of the free space, which pushes what follows away.
+    pub fn spacer(&mut self) {
+        let layout = BoxLayout {
+            width: Length::Fill(1.0),
+            height: Length::Fill(1.0),
+            ..BoxLayout::default()
+        };
+        self.builder.add(Element {
+            layout,
+            ..blank("spacer", Role::Group, "")
+        });
+    }
+
+    fn container(
+        &mut self,
+        name: &'static str,
+        layout: BoxLayout,
+        style: Style,
+        content: impl FnOnce(&mut Ui),
+    ) -> Container<'_, 'b> {
+        let element = Element {
+            layout,
+            style,
+            ..blank(name, Role::Group, "")
+        };
+        let element = self
+            .builder
+            .nest(element, |builder| content(&mut Ui { builder }));
+        Container {
+            builder: self.builder,
+            element,
+        }
+    }
+}
+
+impl Container<'_, '_> {
+    /// Changes how the container looks.
+    pub fn style(self, style: Style) -> Self {
+        self.builder.restyle(self.element, style);
+        self
+    }
+
+    /// Sets the space between the things inside.
+    pub fn gap(self, gap: f32) -> Self {
+        self.change(|layout| layout.gap = gap)
+    }
+
+    /// Sets the space between the edge and the things inside.
+    pub fn padding(self, padding: f32) -> Self {
+        self.change(|layout| layout.padding = Insets::all(padding))
+    }
+
+    /// Sets where things sit across the direction they are lined up in.
+    pub fn align(self, align: Align) -> Self {
+        self.change(|layout| layout.align = align)
+    }
+
+    /// Sets where things sit along the direction they are lined up in.
+    pub fn justify(self, justify: Justify) -> Self {
+        self.change(|layout| layout.justify = justify)
+    }
+
+    /// Sets the width. A plain number is in logical pixels.
+    pub fn width(self, width: impl Into<Length>) -> Self {
+        self.change(|layout| layout.width = width.into())
+    }
+
+    /// Sets the height. A plain number is in logical pixels.
+    pub fn height(self, height: impl Into<Length>) -> Self {
+        self.change(|layout| layout.height = height.into())
+    }
+
+    /// Never lets the container get larger than this.
+    pub fn max_size(self, width: f32, height: f32) -> Self {
+        self.change(|layout| layout.max = Size::new(width, height))
+    }
+
+    fn change(self, change: impl FnOnce(&mut BoxLayout)) -> Self {
+        self.builder.relayout(self.element, change);
+        self
+    }
+}
