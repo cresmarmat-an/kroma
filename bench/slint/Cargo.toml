@@ -1,0 +1,17 @@
+[package]
+name = "counter-slint"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+slint = "1.19.1"
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
