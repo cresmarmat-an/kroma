@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Format, lint and test (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner has no graphics card, so the drawing tests run on a software one.
+      - name: Install a software graphics driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            judges
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Compare the layout with taffy
+        working-directory: judges
+        run: cargo test --release --locked
+
+      - name: Count the outside crates
+        run: tools/crate-count.sh
+
+  windows:
+    name: Lint, test and build (Windows)
+    runs-on: windows-latest
+    env:
+      # The programs carry the C runtime with them, so a clean PC needs nothing installed.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build the examples
+        run: cargo build --release --locked --examples
+
+      - name: Open the examples and take their pictures
+        shell: pwsh
+        run: ./tools/open-and-picture.ps1 -Programs counter, looks -From target/release/examples -Into target/pictures
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-pictures
+          path: target/pictures
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-examples
+          path: |
+            target/release/examples/counter.exe
+            target/release/examples/looks.exe
+          if-no-files-found: error
