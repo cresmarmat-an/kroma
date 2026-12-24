@@ -9,7 +9,7 @@
   <a href="https://github.com/cresmarmat-an/kroma/actions/workflows/ci.yml"><img src="https://github.com/cresmarmat-an/kroma/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
 </p>
 
-<p align="center">An easy, GPU-drawn UI framework in Rust for desktop apps and tools.</p>
+<p align="center">An easy, GPU-drawn UI framework in Rust for apps and tools of every kind, on computers and phones.</p>
 
 <p align="center">
   <img src="assets/ember.png" alt="Ember, an editor for game effects: presets on the left, connected nodes with a burning campfire in the middle, a color wheel and sliders on the right, and a timeline below" width="100%" />
@@ -24,6 +24,21 @@
 This is [Ember](crates/kroma/examples/ember), an example app that edits game effects. Kroma draws
 every pixel, the flame and the name at the top included. The nodes, the wheel, the timeline and the
 search all work: `cargo run --release --example ember`.
+
+## Where it runs
+
+The same code is meant for every system here. This is how far each one is:
+
+| System | So far |
+| --- | --- |
+| Windows | Works, and is tested on every push |
+| Linux | Works, and is tested on every push |
+| Android | A check app opens, draws and takes typed text in an emulator. No real phone has tried it yet |
+| macOS | Builds. It hasn't been run yet |
+| iPhone | Builds and starts in the simulator, but doesn't draw there yet |
+| Web | Not started |
+
+## A first app
 
 A whole Kroma app is one function and your own plain variables:
 
@@ -79,16 +94,14 @@ There are four levels, and you only go as deep as you need:
 
 ## Status
 
-Kroma is at its first window: nothing is on crates.io, and the API will still change.
+Kroma is young: nothing is on crates.io, and the API will still change.
 
 - **Works:** text, text fields, buttons, toggles, sliders, pictures, rows, columns, cards,
-  scrolling, lists of any length, themes, motion, mouse, touch, keyboard focus and screen reader names.
+  scrolling, lists of any length, themes, motion, mouse, touch, keyboard focus and screen reader
+  names.
 - **Missing controls:** text fields with several lines, menus, tables, docking and 3D views.
 - **Missing effects:** glass blur, your own shaders, shadows under paths, blend modes, and text
   that is italic, spaced out or bent along a path.
-- **Systems:** Windows and Linux are tested on every push. On Android a check app opens, draws and
-  takes typed text in an emulator, but there is no finished support. On macOS and iPhones only
-  building has been checked so far.
 
 ## Trying it
 
