@@ -1,6 +1,8 @@
 //! Names that stay the same for an element from one frame to the next.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
+
+use crate::hash::FastHasher;
 
 /// Identifies one element across frames.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
@@ -12,7 +14,7 @@ impl Id {
 
     /// The identity of a child, from its parent and anything that tells it from its siblings.
     pub fn child(self, key: impl Hash) -> Self {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::default();
         self.0.hash(&mut hasher);
         key.hash(&mut hasher);
         // 0 and 1 are kept free, for outside systems that use 0 for "none" and for the root.

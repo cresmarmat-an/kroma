@@ -1,14 +1,16 @@
 //! Draws a scene into any texture.
 
-use kroma_core::paint::Primitive;
+use kroma_core::geometry::Area;
+use kroma_core::paint::Drawing;
 use kroma_core::text::TextEngine;
 
 use crate::Scene;
-use crate::atlas::Atlas;
-use crate::batch::{Batches, INSTANCE_BYTES, Letters};
+use crate::atlas::{Atlas, Full};
+use crate::batch::{Batches, INSTANCE_BYTES, Screen, Tools};
 use crate::gpu::Gpu;
 use crate::pictures::Pictures;
 use crate::pipeline::{Pipeline, UNIFORM_BYTES};
+use crate::stops::Stops;
 
 /// Everything on the GPU that lasts from frame to frame.
 pub(crate) struct Renderer {
@@ -17,6 +19,7 @@ pub(crate) struct Renderer {
     window: wgpu::Buffer,
     instances: wgpu::Buffer,
     atlas: Atlas,
+    stops: Stops,
     pictures: Pictures,
     batches: Batches,
 }
@@ -38,6 +41,7 @@ impl Renderer {
             window,
             instances: instance_buffer(device, FIRST_INSTANCES * INSTANCE_BYTES),
             atlas: Atlas::new(device),
+            stops: Stops::new(device),
             pictures: Pictures::default(),
             batches: Batches::default(),
             gpu,
@@ -46,8 +50,12 @@ impl Renderer {
 
     /// Draws a scene over the whole texture and hands it to the GPU.
     pub fn draw(&mut self, scene: Scene, engine: &mut dyn TextEngine, target: &wgpu::Texture) {
-        self.collect(scene, engine);
-        self.send(target.width(), target.height());
+        let (width, height) = (target.width(), target.height());
+        self.collect(scene, engine, width, height);
+        self.send(width, height);
+        if self.batches.batches.iter().any(|batch| batch.rich) {
+            self.pipeline.prepare_rich(&self.gpu.device);
+        }
 
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self
@@ -70,9 +78,9 @@ impl Renderer {
                 })],
                 ..wgpu::RenderPassDescriptor::default()
             });
-            pass.set_pipeline(&self.pipeline.pipeline);
             pass.set_vertex_buffer(0, self.instances.slice(..));
             for batch in &self.batches.batches {
+                pass.set_pipeline(self.pipeline.version(batch.rich));
                 pass.set_bind_group(0, &self.bind(batch.picture), &[]);
                 pass.draw(0..4, batch.instances.clone());
             }
@@ -80,26 +88,37 @@ impl Renderer {
         self.gpu.queue.submit([encoder.finish()]);
     }
 
-    /// Turns the scene into batches, making the letter atlas larger until everything fits.
-    fn collect(&mut self, scene: Scene, engine: &mut dyn TextEngine) {
+    /// Turns the scene into batches, making room in the atlas until everything fits.
+    fn collect(&mut self, scene: Scene, engine: &mut dyn TextEngine, width: u32, height: u32) {
         let Gpu { device, queue, .. } = &self.gpu;
         self.pictures.begin_frame();
         for primitive in scene.primitives {
-            if let Primitive::Image { image, .. } = primitive {
+            if let Drawing::Image { image, .. } | Drawing::Cutout { image, .. } = &primitive.drawing
+            {
                 self.pictures.load(device, queue, image);
             }
         }
+        let screen = Screen {
+            scale: scene.scale,
+            window: Area::new(0.0, 0.0, width as f32, height as f32),
+        };
+        let mut forgot_masks = false;
         loop {
-            let mut letters = Letters {
+            let mut tools = Tools {
                 atlas: &mut self.atlas,
                 queue,
                 engine: &mut *engine,
             };
-            let filled = self
-                .batches
-                .fill(scene.primitives, scene.scale, &mut letters);
-            // An atlas that can't grow is still emptied once, which drops letters not in use.
-            if filled.is_ok() || !self.atlas.enlarge(device) {
+            let filled = self.batches.fill(scene.primitives, screen, &mut tools);
+            let Err(full) = filled else {
+                break;
+            };
+            /*
+                A moving path leaves a mask behind in every frame, so those are forgotten before
+                the page grows. A page that can't grow is still emptied once.
+            */
+            let larger = full == Full::Letters || std::mem::replace(&mut forgot_masks, true);
+            if !self.atlas.make_room(device, full, larger) && larger {
                 break;
             }
         }
@@ -109,6 +128,8 @@ impl Renderer {
         let Gpu { device, queue, .. } = &self.gpu;
         let window = [width as f32, height as f32, 0.0, 0.0].map(f32::to_ne_bytes);
         queue.write_buffer(&self.window, 0, window.as_flattened());
+        self.stops
+            .send(device, queue, &self.batches.gradients.pixels);
         let needed = self.batches.bytes.len() as u64;
         if needed > self.instances.size() {
             self.instances = instance_buffer(device, needed.next_power_of_two());
@@ -119,15 +140,18 @@ impl Renderer {
     }
 
     fn bind(&self, picture: Option<u64>) -> wgpu::BindGroup {
-        let [plain, colored] = self.atlas.views();
+        let [plain, colored, masks] = self.atlas.views();
         let colored = picture
             .and_then(|id| self.pictures.view(id))
             .unwrap_or(&colored);
+        let stops = self.stops.view();
         let resources = [
             self.window.as_entire_binding(),
             wgpu::BindingResource::Sampler(&self.pipeline.sampler),
             wgpu::BindingResource::TextureView(&plain),
             wgpu::BindingResource::TextureView(colored),
+            wgpu::BindingResource::TextureView(&masks),
+            wgpu::BindingResource::TextureView(&stops),
         ];
         let mut binding = 0..;
         let entries = resources.map(|resource| wgpu::BindGroupEntry {

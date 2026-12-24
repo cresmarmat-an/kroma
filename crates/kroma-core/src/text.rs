@@ -1,10 +1,10 @@
 //! What the rest of Kroma needs from a text engine, without naming one.
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::geometry::Size;
+use crate::hash::FastMap;
 
 /// A piece of text and how it is set.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,7 +105,7 @@ struct Entry {
 /// Remembers shaped text while it stays on screen.
 #[derive(Default)]
 pub(crate) struct TextCache {
-    entries: HashMap<Key, Entry>,
+    entries: FastMap<Key, Entry>,
     frame: u64,
     scale: f32,
 }

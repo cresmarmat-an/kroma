@@ -3,11 +3,15 @@
 mod atlas;
 mod batch;
 mod gpu;
+mod gradient;
+mod mask;
 mod offscreen;
 mod packer;
 mod pictures;
 mod pipeline;
 mod renderer;
+mod space;
+mod stops;
 mod window;
 
 pub use gpu::RenderError;

@@ -5,7 +5,7 @@ mod solve;
 
 pub use solve::Solver;
 
-use crate::geometry::{Insets, Size};
+use crate::geometry::{Insets, Point, Size};
 
 /// Which way a box lines up its children.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -86,6 +86,11 @@ pub struct BoxLayout {
     pub min: Size,
     /// Never larger than this. The minimum wins when they disagree.
     pub max: Size,
+    /**
+        How far from the top left of its parent's content it sits. A box with a place is as large
+        as it wants, takes up no room, and may lie over others.
+    */
+    pub place: Option<Point>,
 }
 
 impl Default for BoxLayout {
@@ -101,6 +106,7 @@ impl Default for BoxLayout {
             height: Length::default(),
             min: Size::default(),
             max: Size::new(f32::INFINITY, f32::INFINITY),
+            place: None,
         }
     }
 }

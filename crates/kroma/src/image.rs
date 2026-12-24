@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::Cursor;
 
-use kroma_core::paint::Image;
+use kroma_core::image::Image;
 
 /// Why a file could not become a picture.
 #[derive(Clone, Debug, PartialEq)]

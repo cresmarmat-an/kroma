@@ -5,6 +5,7 @@ use std::rc::Rc;
 use kroma_core::builder::{Builder, ElementRef};
 use kroma_core::layout::Length;
 use kroma_core::look::Look;
+use kroma_core::path::Path;
 use kroma_core::style::Style;
 
 /// A control that was just added.
@@ -29,6 +30,15 @@ impl Response<'_, '_> {
     /// Lets a look draw this far outside the control, in logical pixels, as for a wide glow.
     pub fn spill(self, distance: f32) -> Self {
         self.builder.set_spill(self.element, distance);
+        self
+    }
+
+    /**
+        Makes only a part of the control react to the user, for controls that aren't boxes. The
+        path is measured from the control's top left corner.
+    */
+    pub fn form(self, form: Path) -> Self {
+        self.builder.set_form(self.element, form);
         self
     }
 

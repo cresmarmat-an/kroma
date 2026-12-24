@@ -2,7 +2,7 @@
 
 use kroma_core::builder::{Builder, ElementRef};
 use kroma_core::element::Element;
-use kroma_core::geometry::{Insets, Size};
+use kroma_core::geometry::{Insets, Point, Size};
 use kroma_core::layout::{Align, BoxLayout, Direction, Justify, Length};
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
@@ -52,6 +52,19 @@ impl<'b> Ui<'_, 'b> {
             .radius(theme.radius * 1.5)
             .shadow(theme.shadow(), theme.spacing / 2.0, theme.spacing * 2.0);
         self.container("card", layout, style, content)
+    }
+
+    /**
+        Puts something at a place of its own, measured from the top left of what it is in. It takes
+        up no room, may lie over other things, and may stick out.
+    */
+    pub fn at(&mut self, x: f32, y: f32, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
+        let layout = BoxLayout {
+            place: Some(Point::new(x, y)),
+            gap: self.theme().spacing,
+            ..BoxLayout::default()
+        };
+        self.container("at", layout, Style::new(), content)
     }
 
     /// Takes up a share of the free space, which pushes what follows away.
@@ -129,6 +142,12 @@ impl Container<'_, '_> {
     /// Never lets the container get larger than this.
     pub fn max_size(self, width: f32, height: f32) -> Self {
         self.change(|layout| layout.max = Size::new(width, height))
+    }
+
+    /// Cuts off what sticks out of the container, along its round corners.
+    pub fn clip(self) -> Self {
+        self.builder.set_clips(self.element, true);
+        self
     }
 
     fn change(self, change: impl FnOnce(&mut BoxLayout)) -> Self {

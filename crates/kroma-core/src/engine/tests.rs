@@ -3,6 +3,7 @@ use crate::builder::ElementRef;
 use crate::color::{BLACK, WHITE};
 use crate::input::{Key, Pointer};
 use crate::look::label_look;
+use crate::path::Path;
 use crate::text::{GlyphImage, ShapedText, TextSpec};
 
 /// Text where every letter is 10 wide and 20 tall.
@@ -40,6 +41,8 @@ fn button(ui: &mut Builder, label: &str) -> ElementRef {
             .hovered(|s| s.scale(2.0)),
         look: Rc::new(label_look),
         spill: None,
+        form: None,
+        clips: false,
         fits_label: true,
         sense: Sense::Click,
         value: None,
@@ -160,10 +163,8 @@ fn a_look_can_not_paint_over_its_neighbors() {
         ui.redraw_with(element, Rc::new(everywhere));
     };
     let frame = frame(&mut engine, &mut view);
-    let Some(Primitive::Shape(shape)) = frame.primitives.last() else {
-        panic!("the look drew a shape");
-    };
-    assert_eq!(shape.clip, Area::new(16.0, 16.0, 76.0, 36.0));
+    let greedy = frame.primitives.last().expect("the look drew a shape");
+    assert_eq!(greedy.clip.area, Area::new(16.0, 16.0, 76.0, 36.0));
 }
 
 #[test]
@@ -202,4 +203,81 @@ fn low_contrast_is_reported_on_solid_colors_only() {
     });
     assert_eq!(engine.warned.len(), 1);
     assert!(engine.warned.iter().all(|warning| warning.contains("Bad")));
+}
+
+#[test]
+fn a_turned_group_is_hit_where_it_shows() {
+    let mut engine = Engine::new(Theme::dark());
+    let mut clicks = 0;
+    let mut view = |ui: &mut Builder| {
+        let group = Element {
+            layout: BoxLayout {
+                width: 200.0.into(),
+                height: 200.0.into(),
+                ..BoxLayout::default()
+            },
+            ..window_element(&Theme::dark())
+        };
+        let group = ui.nest(group, |ui| {
+            let element = button(ui, "Turned");
+            clicks += ui.interaction(element).clicks;
+        });
+        ui.relayout(group, |layout| layout.padding = Insets::default());
+        ui.restyle(group, Style::new().turn(90.0));
+    };
+    frame(&mut engine, &mut view);
+    // The group turns around (124, 124), which takes its top left corner to its top right one.
+    for position in [Point::new(30.0, 30.0), Point::new(218.0, 30.0)] {
+        click(&mut engine, position);
+        frame(&mut engine, &mut view);
+    }
+    assert_eq!(clicks, 1);
+}
+
+#[test]
+fn only_the_form_of_a_control_reacts() {
+    let mut engine = Engine::new(Theme::dark());
+    let mut clicks = 0;
+    let mut view = |ui: &mut Builder| {
+        let element = button(ui, "Corner");
+        ui.set_form(
+            element,
+            Path::polygon(&[(0.0, 0.0), (20.0, 0.0), (0.0, 20.0)].map(Point::from)),
+        );
+        clicks += ui.interaction(element).clicks;
+    };
+    frame(&mut engine, &mut view);
+    for position in [Point::new(28.0, 28.0), Point::new(42.0, 42.0)] {
+        click(&mut engine, position);
+        frame(&mut engine, &mut view);
+    }
+    assert_eq!(clicks, 1);
+}
+
+#[test]
+fn what_is_cut_off_can_not_be_hit() {
+    let mut engine = Engine::new(Theme::dark());
+    let mut clicks = 0;
+    let mut view = |ui: &mut Builder| {
+        let small = Element {
+            layout: BoxLayout {
+                width: 20.0.into(),
+                height: 20.0.into(),
+                ..BoxLayout::default()
+            },
+            ..window_element(&Theme::dark())
+        };
+        let small = ui.nest(small, |ui| {
+            let element = button(ui, "Cut");
+            clicks += ui.interaction(element).clicks;
+        });
+        ui.relayout(small, |layout| layout.padding = Insets::default());
+        ui.set_clips(small, true);
+    };
+    frame(&mut engine, &mut view);
+    for position in [Point::new(30.0, 30.0), Point::new(60.0, 30.0)] {
+        click(&mut engine, position);
+        frame(&mut engine, &mut view);
+    }
+    assert_eq!(clicks, 1);
 }

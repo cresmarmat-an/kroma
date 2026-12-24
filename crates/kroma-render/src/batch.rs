@@ -3,14 +3,19 @@
 use std::ops::Range;
 
 use kroma_core::color::{CLEAR, Color};
+use kroma_core::fill::Fill;
 use kroma_core::geometry::{Area, Point};
-use kroma_core::paint::{Primitive, Shape};
+use kroma_core::paint::{Drawing, Primitive, Shape};
+use kroma_core::path::{Path, Stroke};
 use kroma_core::text::{ShapedText, TextEngine};
 
 use crate::atlas::{Atlas, Full, GlyphKey, SHIFTS, Spot};
+use crate::gradient::{Gradients, Paint, channels};
+use crate::mask::Job;
+use crate::space::Space;
 
-/// Numbers per instance: seven groups of four, in the order the shader lists them.
-const NUMBERS: usize = 28;
+/// Numbers per instance: groups of four, in the order the shader lists them.
+const NUMBERS: usize = 44;
 pub(crate) const INSTANCE_BYTES: u64 = (NUMBERS * size_of::<f32>()) as u64;
 
 /// The kinds the shader knows.
@@ -20,13 +25,20 @@ enum Kind {
     Letter = 1,
     ColoredLetter = 2,
     Picture = 3,
+    Mask = 4,
+    Cutout = 5,
 }
+
+/// The shader gets the kind and the course of the gradient in one number, this far apart.
+const COURSE_STEP: f32 = 8.0;
 
 /// Instances that share their textures, so one draw call covers them.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Batch {
     /// The picture to bind. Without one, the colored letters are bound.
     pub picture: Option<u64>,
+    /// Whether it needs the full version of the GPU program.
+    pub rich: bool,
     pub instances: Range<u32>,
 }
 
@@ -35,145 +47,251 @@ pub(crate) struct Batch {
 pub(crate) struct Batches {
     pub bytes: Vec<u8>,
     pub batches: Vec<Batch>,
+    pub gradients: Gradients,
 }
 
+/// One thing to draw. Lengths are physical pixels, before it is turned.
 struct Instance {
+    kind: Kind,
     area: Area,
-    clip: Area,
-    colors: [Color; 3],
+    paint: Paint,
+    border_color: Color,
     radius: f32,
     border_width: f32,
     blur: f32,
-    kind: Kind,
+    /// The part of a texture to show.
     source: [f32; 4],
 }
 
+impl Instance {
+    fn new(kind: Kind, area: Area, paint: Paint) -> Self {
+        Self {
+            kind,
+            area,
+            paint,
+            border_color: CLEAR,
+            radius: 0.0,
+            border_width: 0.0,
+            blur: 0.0,
+            source: WHOLE,
+        }
+    }
+
+    fn is_rich(&self) -> bool {
+        matches!(self.kind, Kind::Mask | Kind::Cutout) || self.paint.is_rich()
+    }
+}
+
+const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// What shows through a mask.
+enum Ink {
+    Paint(Paint),
+    /// The picture with this number, and how it lies behind the mask.
+    Picture(Paint, u64),
+}
+
+/// How an instance is turned, and where it may show.
+struct Place {
+    space: Space,
+    clip: Area,
+    clip_radius: f32,
+    clip_space: Space,
+    window: Area,
+    scale: f32,
+}
+
+impl Place {
+    fn new(primitive: &Primitive, Screen { scale, window }: Screen) -> Self {
+        let clip = &primitive.clip;
+        let clip_space = Space::new(&clip.transform, scale);
+        Self {
+            space: Space::new(&primitive.transform, scale),
+            clip: clip_space.area(clip.area),
+            clip_radius: clip.radius * clip_space.zoom,
+            clip_space,
+            window,
+            scale,
+        }
+    }
+
+    fn is_rich(&self) -> bool {
+        self.space.is_turned() || self.clip_space.is_turned() || self.clip_radius > 0.0
+    }
+
+    /// The pixels that can show, seen from the turned drawing.
+    fn visible(&self) -> Area {
+        let shown = self.clip_space.on_screen(self.clip).intersect(self.window);
+        self.space.before_turning(shown)
+    }
+}
+
+/// What is the same for everything in a frame.
+#[derive(Clone, Copy)]
+pub(crate) struct Screen {
+    /// Physical pixels in one logical pixel.
+    pub scale: f32,
+    /// The whole window in physical pixels.
+    pub window: Area,
+}
+
 impl Batches {
-    /// Rebuilds the lists. Fails when the letters don't fit the atlas, which then has to grow.
+    /// Rebuilds the lists. Fails when something doesn't fit the atlas, which then has to change.
     pub fn fill(
         &mut self,
         primitives: &[Primitive],
-        scale: f32,
-        letters: &mut Letters,
+        screen: Screen,
+        tools: &mut Tools,
     ) -> Result<(), Full> {
         self.bytes.clear();
         self.batches.clear();
+        self.gradients.clear();
         for primitive in primitives {
-            match primitive {
-                Primitive::Shape(shape) => self.shape(shape, scale),
-                Primitive::Text {
-                    text,
-                    origin,
-                    zoom,
-                    color,
-                    clip,
-                } => {
-                    let place = TextPlace {
-                        origin: Point::new(origin.x * scale, origin.y * scale),
-                        zoom: *zoom,
-                        color: *color,
-                        clip: physical(*clip, scale),
-                    };
-                    self.text(text, &place, letters)?;
+            let place = Place::new(primitive, screen);
+            match &primitive.drawing {
+                Drawing::Shape(shape) => self.shape(shape, &place),
+                Drawing::Text { text, origin, fill } => {
+                    self.text(text, *origin, fill, &place, tools)?;
                 }
-                Primitive::Image {
+                Drawing::Path { path, stroke, fill } => {
+                    if !fill.is_invisible() {
+                        let paint = self.gradients.paint(fill, || path.bounds(), &place.space);
+                        self.mask(path, *stroke, Ink::Paint(paint), &place, tools)?;
+                    }
+                }
+                Drawing::Image {
                     image,
                     area,
                     radius,
                     opacity,
-                    clip,
                 } => {
+                    let area = place.space.area(*area);
                     let instance = Instance {
-                        area: physical(*area, scale),
-                        clip: physical(*clip, scale),
-                        colors: [CLEAR.alpha(*opacity), CLEAR, CLEAR],
-                        radius: radius * scale,
-                        border_width: 0.0,
-                        blur: 0.0,
-                        kind: Kind::Picture,
-                        source: [0.0, 0.0, 1.0, 1.0],
+                        radius: radius * place.space.zoom,
+                        ..Instance::new(Kind::Picture, area, Paint::picture(area, *opacity))
                     };
-                    self.push(&instance, Some(image.id()));
+                    self.push(&instance, &place, Some(image.id()));
+                }
+                Drawing::Cutout {
+                    image,
+                    area,
+                    path,
+                    opacity,
+                } => {
+                    let paint = Paint::picture(place.space.area(*area), *opacity);
+                    self.mask(path, None, Ink::Picture(paint, image.id()), &place, tools)?;
                 }
             }
         }
         Ok(())
     }
 
-    fn shape(&mut self, shape: &Shape, scale: f32) {
-        let angle = shape.fill.angle.to_radians();
+    fn shape(&mut self, shape: &Shape, place: &Place) {
+        let zoom = place.space.zoom;
+        let paint = self
+            .gradients
+            .paint(&shape.fill, || shape.area, &place.space);
         let instance = Instance {
-            area: physical(shape.area, scale),
-            clip: physical(shape.clip, scale),
-            colors: [shape.fill.from, shape.fill.to, shape.border.color],
-            radius: shape.radius * scale,
+            border_color: shape.border.color,
+            radius: shape.radius * zoom,
             // A line thinner than a pixel would flicker, so it gets a whole one.
             border_width: if shape.border.width > 0.0 {
-                (shape.border.width * scale).max(1.0)
+                (shape.border.width * zoom).max(1.0)
             } else {
                 0.0
             },
-            blur: shape.blur * scale,
-            kind: Kind::Shape,
-            source: [angle.cos(), angle.sin(), 0.0, 0.0],
+            blur: shape.blur * zoom,
+            ..Instance::new(Kind::Shape, place.space.area(shape.area), paint)
         };
-        self.push(&instance, None);
+        self.push(&instance, place, None);
+    }
+
+    fn mask(
+        &mut self,
+        path: &Path,
+        stroke: Option<Stroke>,
+        ink: Ink,
+        place: &Place,
+        tools: &mut Tools,
+    ) -> Result<(), Full> {
+        let space = &place.space;
+        let job = Job::new(path, stroke, space.zoom, place.visible(), |point| {
+            space.point(point)
+        });
+        let Some(job) = job else {
+            return Ok(());
+        };
+        let (kind, paint, picture) = match ink {
+            Ink::Paint(paint) => (Kind::Mask, paint, None),
+            Ink::Picture(paint, picture) => (Kind::Cutout, paint, Some(picture)),
+        };
+        let instance = Instance {
+            source: tools.atlas.mask(tools.queue, &job)?,
+            ..Instance::new(kind, job.region, paint)
+        };
+        self.push(&instance, place, picture);
+        Ok(())
     }
 
     fn text(
         &mut self,
         text: &ShapedText,
-        place: &TextPlace,
-        letters: &mut Letters,
+        origin: Point,
+        fill: &Fill,
+        place: &Place,
+        tools: &mut Tools,
     ) -> Result<(), Full> {
+        let area = Area::new(origin.x, origin.y, text.size.width, text.size.height);
+        let paint = self.gradients.paint(fill, || area, &place.space);
+        let corner = place.space.point(origin);
+        // Letters are shaped at the size of the window, so only what comes on top is left.
+        let zoom = place.space.zoom / place.scale;
+        let drawn = drawn_zoom(zoom);
+        let turned = place.space.is_turned();
         for run in &text.runs {
             for glyph in &run.glyphs {
-                let x = place.origin.x + glyph.x * place.zoom;
-                // Letters always stand on a whole pixel. A blurry baseline is what looks cheap.
-                let y = (place.origin.y + glyph.y * place.zoom).round();
-                let steps = (x * f32::from(SHIFTS)).round() as i64;
-                let shift = steps.rem_euclid(i64::from(SHIFTS)) as u8;
-                let column = steps.div_euclid(i64::from(SHIFTS)) as f32;
+                let at = Point::new(corner.x + glyph.x * zoom, corner.y + glyph.y * zoom);
+                let (at, shift) = if turned { (at, 0) } else { settle(at) };
                 let key = GlyphKey {
                     font: run.font,
-                    size: run.size.to_bits(),
+                    size: (run.size * drawn).to_bits(),
                     glyph: glyph.id,
                     shift,
                 };
-                let Some(spot) = letters.atlas.spot(letters.queue, letters.engine, key)? else {
-                    continue;
-                };
-                self.push(&letter(&spot, Point::new(column, y), place), None);
+                if let Some(spot) = tools.atlas.letter(tools.queue, tools.engine, key)? {
+                    self.push(&letter(&spot, at, zoom / drawn, paint), place, None);
+                }
             }
         }
         Ok(())
     }
 
-    fn push(&mut self, instance: &Instance, picture: Option<u64>) {
-        let Instance {
-            area,
-            clip,
-            colors,
-            source,
-            ..
-        } = instance;
+    fn push(&mut self, instance: &Instance, place: &Place, picture: Option<u64>) {
+        let Instance { area, paint, .. } = instance;
+        let clip = place.clip;
         if area.width <= 0.0 || area.height <= 0.0 || clip.width <= 0.0 || clip.height <= 0.0 {
             return;
         }
         let index = (self.bytes.len() as u64 / INSTANCE_BYTES) as u32;
-        let numbers = [
+        let [a, b, c] = paint.details;
+        let frame = paint.frame;
+        let numbers: [[f32; 4]; NUMBERS / 4] = [
             [area.x, area.y, area.width, area.height],
-            [clip.x, clip.y, clip.right(), clip.bottom()],
-            channels(colors[0]),
-            channels(colors[1]),
-            channels(colors[2]),
+            [clip.x, clip.y, clip.width, clip.height],
+            paint.from,
+            paint.to,
+            channels(instance.border_color),
             [
                 instance.radius,
                 instance.border_width,
                 instance.blur,
-                instance.kind as u8 as f32,
+                instance.kind as u8 as f32 + paint.course * COURSE_STEP,
             ],
-            *source,
+            instance.source,
+            [frame.x, frame.y, frame.width, frame.height],
+            [a, b, c, place.clip_radius],
+            place.space.numbers(),
+            place.clip_space.numbers(),
         ];
         self.bytes.extend(
             numbers
@@ -182,115 +300,133 @@ impl Batches {
                 .flat_map(|number| number.to_ne_bytes()),
         );
 
-        // Shapes and plain letters never look at the picture, so they fit in any batch.
-        let picks_texture = matches!(instance.kind, Kind::ColoredLetter | Kind::Picture);
+        // The others never look at the picture, so they fit in any batch.
+        let picks_texture = matches!(
+            instance.kind,
+            Kind::ColoredLetter | Kind::Picture | Kind::Cutout
+        );
+        let rich = instance.is_rich() || place.is_rich();
         match self.batches.last_mut() {
-            Some(last) if !picks_texture || last.picture == picture => {
+            // The full version can draw plain things too, so they never end a rich batch.
+            Some(last) if (!picks_texture || last.picture == picture) && (!rich || last.rich) => {
                 last.instances.end = index + 1;
             }
             _ => self.batches.push(Batch {
                 picture,
+                rich,
                 instances: index..index + 1,
             }),
         }
     }
 }
 
-/// What it takes to turn text into pictures of letters.
-pub(crate) struct Letters<'a> {
+/// What it takes to turn text and paths into pictures of them.
+pub(crate) struct Tools<'a> {
     pub atlas: &'a mut Atlas,
     pub queue: &'a wgpu::Queue,
     pub engine: &'a mut dyn TextEngine,
 }
 
-struct TextPlace {
-    origin: Point,
-    zoom: f32,
-    color: Color,
-    clip: Area,
+/// Four sizes between a letter and one twice as large.
+const SIZES_PER_DOUBLING: f32 = 4.0;
+
+/**
+    The zoom at which letters are drawn anew. Between two of these they are stretched a little,
+    so growing text doesn't need new pictures for every frame, and large text is still sharp.
+*/
+fn drawn_zoom(zoom: f32) -> f32 {
+    ((zoom.log2() * SIZES_PER_DOUBLING).round() / SIZES_PER_DOUBLING).exp2()
 }
 
-fn letter(spot: &Spot, corner: Point, place: &TextPlace) -> Instance {
+/**
+    Moves a letter to the nearest place it is drawn for: a whole pixel, and a number of quarters to
+    the right of it. A baseline between two pixels is blurry, which is what looks cheap.
+*/
+fn settle(at: Point) -> (Point, u8) {
+    let steps = (at.x * f32::from(SHIFTS)).round() as i64;
+    let shift = steps.rem_euclid(i64::from(SHIFTS)) as u8;
+    let column = steps.div_euclid(i64::from(SHIFTS)) as f32;
+    (Point::new(column, at.y.round()), shift)
+}
+
+fn letter(spot: &Spot, at: Point, stretch: f32, paint: Paint) -> Instance {
     let area = Area::new(
-        corner.x + spot.left * place.zoom,
-        corner.y - spot.top * place.zoom,
-        spot.width * place.zoom,
-        spot.height * place.zoom,
+        at.x + spot.left * stretch,
+        at.y - spot.top * stretch,
+        spot.width * stretch,
+        spot.height * stretch,
     );
+    let kind = if spot.colored {
+        Kind::ColoredLetter
+    } else {
+        Kind::Letter
+    };
     Instance {
-        area,
-        clip: place.clip,
-        colors: [place.color, CLEAR, CLEAR],
-        radius: 0.0,
-        border_width: 0.0,
-        blur: 0.0,
-        kind: if spot.colored {
-            Kind::ColoredLetter
-        } else {
-            Kind::Letter
-        },
         source: spot.texture,
+        ..Instance::new(kind, area, paint)
     }
-}
-
-fn physical(area: Area, scale: f32) -> Area {
-    Area::new(
-        area.x * scale,
-        area.y * scale,
-        area.width * scale,
-        area.height * scale,
-    )
-}
-
-fn channels(color: Color) -> [f32; 4] {
-    [color.red, color.green, color.blue, color.opacity]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kroma_core::color::WHITE;
+    use kroma_core::paint::Clip;
+    use kroma_core::transform::STILL;
 
     const AREA: Area = Area::new(0.0, 0.0, 10.0, 10.0);
+    const SCREEN: Screen = Screen {
+        scale: 1.0,
+        window: AREA,
+    };
 
-    fn instance(kind: Kind) -> Instance {
-        Instance {
-            area: AREA,
-            clip: AREA,
-            colors: [CLEAR; 3],
-            radius: 0.0,
-            border_width: 0.0,
-            blur: 0.0,
-            kind,
-            source: [0.0; 4],
-        }
+    fn place(clip: Area) -> Place {
+        let primitive = Primitive {
+            drawing: Drawing::Shape(Shape {
+                area: AREA,
+                fill: WHITE.into(),
+                border: kroma_core::style::Border::default(),
+                radius: 0.0,
+                blur: 0.0,
+            }),
+            transform: STILL,
+            clip: Clip {
+                area: clip,
+                radius: 0.0,
+                transform: STILL,
+            },
+        };
+        Place::new(&primitive, SCREEN)
+    }
+
+    fn instance(kind: Kind, area: Area) -> Instance {
+        Instance::new(kind, area, Paint::picture(AREA, 1.0))
     }
 
     #[test]
-    fn only_a_new_picture_starts_a_new_batch() {
+    fn only_a_new_picture_or_a_rich_thing_starts_a_new_batch() {
         let mut batches = Batches::default();
         for (kind, picture) in [
             (Kind::Shape, None),
             (Kind::Letter, None),
             (Kind::Picture, Some(1)),
-            (Kind::Shape, None),
-            (Kind::Picture, Some(1)),
+            (Kind::Mask, None),
+            (Kind::Cutout, Some(1)),
             (Kind::Picture, Some(2)),
         ] {
-            batches.push(&instance(kind), picture);
+            batches.push(&instance(kind, AREA), &place(AREA), picture);
         }
+        let batch = |picture, rich, instances| Batch {
+            picture,
+            rich,
+            instances,
+        };
         let expected = [
-            Batch {
-                picture: None,
-                instances: 0..2,
-            },
-            Batch {
-                picture: Some(1),
-                instances: 2..5,
-            },
-            Batch {
-                picture: Some(2),
-                instances: 5..6,
-            },
+            batch(None, false, 0..2),
+            batch(Some(1), false, 2..3),
+            batch(None, true, 3..4),
+            batch(Some(1), true, 4..5),
+            batch(Some(2), false, 5..6),
         ];
         assert_eq!(batches.batches, expected);
         assert_eq!(batches.bytes.len() as u64, 6 * INSTANCE_BYTES);
@@ -299,20 +435,21 @@ mod tests {
     #[test]
     fn empty_and_hidden_things_are_skipped() {
         let mut batches = Batches::default();
-        batches.push(
-            &Instance {
-                area: Area::default(),
-                ..instance(Kind::Shape)
-            },
-            None,
-        );
-        batches.push(
-            &Instance {
-                clip: Area::default(),
-                ..instance(Kind::Shape)
-            },
-            None,
-        );
+        batches.push(&instance(Kind::Shape, Area::default()), &place(AREA), None);
+        batches.push(&instance(Kind::Shape, AREA), &place(Area::default()), None);
         assert!(batches.batches.is_empty());
+    }
+
+    #[test]
+    fn letters_are_drawn_anew_only_when_much_larger() {
+        for (zoom, drawn) in [(1.0, 1.0), (0.95, 1.0), (1.05, 1.0), (2.0, 2.0), (0.5, 0.5)] {
+            assert_eq!(drawn_zoom(zoom), drawn, "{zoom}");
+        }
+    }
+
+    #[test]
+    fn letters_settle_on_quarters_of_a_pixel() {
+        assert_eq!(settle(Point::new(3.3, 7.6)), (Point::new(3.0, 8.0), 1));
+        assert_eq!(settle(Point::new(-0.25, 0.0)), (Point::new(-1.0, 0.0), 3));
     }
 }

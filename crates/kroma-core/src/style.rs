@@ -1,54 +1,8 @@
 //! How a control looks: the options people set, and the finished values a look draws with.
 
 use crate::color::{CLEAR, Color};
+use crate::fill::Fill;
 use crate::geometry::{Insets, Size};
-
-/// What an area is filled with. A single color is a gradient with two equal ends.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Fill {
-    /// The color at the start.
-    pub from: Color,
-    /// The color at the end.
-    pub to: Color,
-    /// Where the gradient heads, in degrees. 0 runs left to right and 90 runs top to bottom.
-    pub angle: f32,
-}
-
-impl Fill {
-    /// A gradient between two colors.
-    pub const fn gradient(from: Color, to: Color, angle: f32) -> Self {
-        Self { from, to, angle }
-    }
-
-    /// Whether the whole area has one color.
-    pub fn is_solid(&self) -> bool {
-        self.from == self.to
-    }
-
-    fn mix(self, other: Self, amount: f32) -> Self {
-        // A solid color has no direction, so it takes over the one it blends with.
-        let angle = match (self.is_solid(), other.is_solid()) {
-            (true, _) => other.angle,
-            (false, true) => self.angle,
-            (false, false) => blend(self.angle, other.angle, amount),
-        };
-        Self {
-            from: self.from.mix(other.from, amount),
-            to: self.to.mix(other.to, amount),
-            angle,
-        }
-    }
-}
-
-impl From<Color> for Fill {
-    fn from(color: Color) -> Self {
-        Self {
-            from: color,
-            to: color,
-            angle: 0.0,
-        }
-    }
-}
 
 /// A line along the inside of an edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,6 +45,7 @@ pub struct Style {
     pub(crate) shadow: Option<Shadow>,
     pub(crate) opacity: Option<f32>,
     pub(crate) scale: Option<f32>,
+    pub(crate) turn: Option<f32>,
     pub(crate) padding: Option<Insets>,
     pub(crate) min_size: Option<Size>,
     pub(crate) font_size: Option<f32>,
@@ -136,15 +91,21 @@ impl Style {
         self
     }
 
-    /// Fades the whole control. 0 is invisible and 1 is solid.
+    /// Fades the control and what is in it. 0 is invisible and 1 is solid.
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = Some(opacity);
         self
     }
 
-    /// Draws the control larger or smaller without moving anything around it.
+    /// Draws the control and what is in it larger or smaller, without moving anything around it.
     pub fn scale(mut self, scale: f32) -> Self {
         self.scale = Some(scale);
+        self
+    }
+
+    /// Turns the control and what is in it clockwise, without moving anything around it.
+    pub fn turn(mut self, degrees: f32) -> Self {
+        self.turn = Some(degrees);
         self
     }
 
@@ -204,6 +165,7 @@ impl Style {
             shadow: self.shadow.or(below.shadow),
             opacity: self.opacity.or(below.opacity),
             scale: self.scale.or(below.scale),
+            turn: self.turn.or(below.turn),
             padding: self.padding.or(below.padding),
             min_size: self.min_size.or(below.min_size),
             font_size: self.font_size.or(below.font_size),
@@ -220,15 +182,18 @@ impl Style {
         if disabled {
             return resting.with_state(self.disabled.as_deref());
         }
-        let hovered = resting.with_state(self.hovered.as_deref());
+        if hover == 0.0 && press == 0.0 {
+            return resting;
+        }
+        let hovered = resting.clone().with_state(self.hovered.as_deref());
         // A press happens on top of a hover, so options a press leaves out stay hovered.
-        let pressed = hovered.with_state(self.pressed.as_deref());
-        resting.mix(hovered, hover).mix(pressed, press)
+        let pressed = hovered.clone().with_state(self.pressed.as_deref());
+        resting.mix(&hovered, hover).mix(&pressed, press)
     }
 }
 
 /// Every value filled in, ready to draw.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Visual {
     /// Background.
     pub fill: Fill,
@@ -244,6 +209,8 @@ pub struct Visual {
     pub opacity: f32,
     /// Size on screen compared to the size in the layout.
     pub scale: f32,
+    /// How far it is turned clockwise, in degrees.
+    pub turn: f32,
 }
 
 impl Default for Visual {
@@ -256,6 +223,7 @@ impl Default for Visual {
             shadow: Shadow::default(),
             opacity: 1.0,
             scale: 1.0,
+            turn: 0.0,
         }
     }
 }
@@ -263,26 +231,30 @@ impl Default for Visual {
 impl Visual {
     fn with(self, style: &Style) -> Self {
         Self {
-            fill: style.fill.unwrap_or(self.fill),
+            fill: style.fill.clone().unwrap_or(self.fill),
             text: style.text.unwrap_or(self.text),
             border: style.border.unwrap_or(self.border),
             radius: style.radius.unwrap_or(self.radius),
             shadow: style.shadow.unwrap_or(self.shadow),
             opacity: style.opacity.unwrap_or(self.opacity),
             scale: style.scale.unwrap_or(self.scale),
+            turn: style.turn.unwrap_or(self.turn),
         }
     }
 
     fn with_state(self, style: Option<&Style>) -> Self {
-        style.map_or(self, |style| self.with(style))
+        match style {
+            Some(style) => self.with(style),
+            None => self,
+        }
     }
 
-    fn mix(self, other: Self, amount: f32) -> Self {
-        if amount <= 0.0 || self == other {
+    fn mix(self, other: &Self, amount: f32) -> Self {
+        if amount <= 0.0 || self == *other {
             return self;
         }
         Self {
-            fill: self.fill.mix(other.fill, amount),
+            fill: self.fill.mix(&other.fill, amount),
             text: self.text.mix(other.text, amount),
             border: Border {
                 width: blend(self.border.width, other.border.width, amount),
@@ -296,6 +268,7 @@ impl Visual {
             },
             opacity: blend(self.opacity, other.opacity, amount),
             scale: blend(self.scale, other.scale, amount),
+            turn: blend(self.turn, other.turn, amount),
         }
     }
 }
@@ -307,7 +280,7 @@ fn blend(from: f32, to: f32, amount: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::{BLACK, WHITE, rgb};
+    use crate::color::{BLACK, WHITE};
 
     #[test]
     fn the_upper_style_wins_and_the_rest_stays() {
@@ -344,13 +317,5 @@ mod tests {
             .disabled(|s| s.opacity(0.4));
         let visual = style.resolve(1.0, 1.0, true);
         assert_eq!((visual.scale, visual.opacity), (1.0, 0.4));
-    }
-
-    #[test]
-    fn a_solid_color_blends_into_a_gradient() {
-        let gradient = Fill::gradient(rgb(0xff0000), rgb(0x0000ff), 90.0);
-        let half = Fill::from(rgb(0xff0000)).mix(gradient, 0.5);
-        assert_eq!(half.angle, 90.0);
-        assert_eq!(half.from, rgb(0xff0000));
     }
 }

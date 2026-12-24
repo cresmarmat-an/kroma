@@ -4,6 +4,9 @@ use std::collections::HashMap;
 
 use crate::geometry::{Area, Point};
 use crate::id::Id;
+use crate::paint::Clip;
+use crate::path::Path;
+use crate::transform::{STILL, Transform};
 
 /// What moves on the screen. Every finger is its own pointer.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -80,11 +83,38 @@ pub enum Sense {
 }
 
 /// An element that can be hit, where the last frame drew it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Target {
     pub id: Id,
+    /// Where it is before it is turned or resized.
     pub area: Area,
     pub sense: Sense,
+    pub transform: Transform,
+    /// The part that reacts, measured from the top left corner of the area.
+    pub form: Option<Path>,
+    /// What is cut off by something around it can't be hit either.
+    pub clip: Option<Clip>,
+}
+
+impl Target {
+    fn contains(&self, position: Point) -> bool {
+        let point = self.transform.undo(position);
+        self.is_visible_at(position)
+            && self.area.contains(point)
+            && self.form.as_ref().is_none_or(|form| {
+                form.contains(Point::new(point.x - self.area.x, point.y - self.area.y))
+            })
+    }
+
+    fn is_visible_at(&self, position: Point) -> bool {
+        self.clip
+            .is_none_or(|clip| clip.area.contains(clip.transform.undo(position)))
+    }
+
+    /// How far away the element's area is, as the user sees it.
+    fn distance_to(&self, position: Point) -> f32 {
+        self.area.distance_to(self.transform.undo(position)) * self.transform.scale
+    }
 }
 
 /// What happened to one element since the last frame.
@@ -134,7 +164,7 @@ impl Input {
     pub fn handle(&mut self, event: Event, targets: &[Target]) -> Changes {
         let before = self.appearance(targets);
         match event {
-            Event::Moved(pointer, position) => self.moved(pointer, position),
+            Event::Moved(pointer, position) => self.moved(pointer, position, targets),
             Event::Down(pointer) => self.down(pointer, targets),
             Event::Up(pointer) => self.up(pointer, targets),
             Event::Left(pointer) => {
@@ -258,21 +288,24 @@ impl Input {
         target.sense == Sense::Drag || reaches(pointer, contact.position, target)
     }
 
-    fn moved(&mut self, pointer: Pointer, position: Point) {
+    fn moved(&mut self, pointer: Pointer, position: Point, targets: &[Target]) {
         let contact = self.contacts.entry(pointer).or_insert(Contact {
             position,
             pressed: None,
         });
-        let moved = Point::new(
-            position.x - contact.position.x,
-            position.y - contact.position.y,
-        );
-        contact.position = position;
-        if let Some(id) = contact.pressed.filter(|_| moved != Point::default()) {
-            let dragged = &mut self.interact(id).dragged;
-            dragged.x += moved.x;
-            dragged.y += moved.y;
-        }
+        let before = std::mem::replace(&mut contact.position, position);
+        let Some(id) = contact.pressed.filter(|_| before != position) else {
+            return;
+        };
+        // On a turned slider, along the slider is what counts.
+        let transform = targets
+            .iter()
+            .find(|target| target.id == id)
+            .map_or(STILL, |target| target.transform);
+        let (from, to) = (transform.undo(before), transform.undo(position));
+        let dragged = &mut self.interact(id).dragged;
+        dragged.x += to.x - from.x;
+        dragged.y += to.y - from.y;
     }
 
     fn down(&mut self, pointer: Pointer, targets: &[Target]) {
@@ -355,28 +388,26 @@ fn hit(pointer: Pointer, position: Point, targets: &[Target]) -> Option<&Target>
     let exact = targets
         .iter()
         .rev()
-        .find(|target| target.area.contains(position));
+        .find(|target| target.contains(position));
     if exact.is_some() || pointer == Pointer::Mouse {
         return exact;
     }
     targets
         .iter()
         .filter(|target| reaches(pointer, position, target))
-        .min_by(|a, b| {
-            a.area
-                .distance_to(position)
-                .total_cmp(&b.area.distance_to(position))
-        })
+        .min_by(|a, b| a.distance_to(position).total_cmp(&b.distance_to(position)))
 }
 
 fn reaches(pointer: Pointer, position: Point, target: &Target) -> bool {
-    if target.area.contains(position) {
+    if target.contains(position) {
         return true;
     }
-    let small = target.area.width.min(target.area.height) < COMFORTABLE_TARGET;
+    let small =
+        target.area.width.min(target.area.height) * target.transform.scale < COMFORTABLE_TARGET;
     matches!(pointer, Pointer::Finger(_))
         && small
-        && target.area.distance_to(position) <= FINGER_REACH
+        && target.is_visible_at(position)
+        && target.distance_to(position) <= FINGER_REACH
 }
 
 #[cfg(test)]
@@ -397,6 +428,9 @@ mod tests {
                 id: id(number),
                 area,
                 sense,
+                transform: STILL,
+                form: None,
+                clip: None,
             }
         };
         [

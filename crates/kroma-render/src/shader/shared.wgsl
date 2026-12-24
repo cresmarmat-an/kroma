@@ -1,7 +1,10 @@
 /*
-    Draws every part of a frame: rounded boxes, shadows, letters and pictures. Each instance is one
-    of them. Positions are physical pixels, and colors stay in sRGB values from start to end, which
-    is how design tools and browsers blend them.
+    What both versions of the GPU program share. Each instance is one thing to draw: a rounded box,
+    a shadow, a letter, a picture or a shape of any form. Positions are physical pixels, and colors
+    stay in sRGB values from start to end, which is how design tools and browsers blend them.
+
+    A version adds the `Corner` that goes from one stage to the other, the function `fill_color`,
+    and the two entry points `place` and `paint`.
 */
 
 struct Window {
@@ -17,51 +20,50 @@ const SHAPE: u32 = 0u;
 const LETTER: u32 = 1u;
 const COLORED_LETTER: u32 = 2u;
 const PICTURE: u32 = 3u;
+// The kind and the course of the gradient come in one number, this far apart.
+const COURSE_STEP: u32 = 8u;
 
 struct Instance {
-    // Left, top, width, height.
+    // Left, top, width, height, before turning.
     @location(0) area: vec4f,
-    // Left, top, right, bottom.
+    // The same for what cuts it off, which may be turned differently.
     @location(1) clip: vec4f,
+    // The first color, or the first stop and how many there are.
     @location(2) fill_from: vec4f,
     @location(3) fill_to: vec4f,
     @location(4) border: vec4f,
-    // Corner radius, border width, blur, kind.
+    // Corner radius, border width, blur, and the kind with the course of the gradient.
     @location(5) details: vec4f,
-    // The part of the texture to show, or the direction of the gradient.
+    // The part of the texture to show.
     @location(6) source: vec4f,
+    // What the gradient or the picture is stretched over.
+    @location(7) frame: vec4f,
+    // Three numbers that depend on the course, and the corner radius of the clip.
+    @location(8) course: vec4f,
+    // Cosine, sine, and how far to move after turning.
+    @location(9) turn: vec4f,
+    @location(10) clip_turn: vec4f,
 }
 
-struct Corner {
-    @builtin(position) position: vec4f,
-    @location(0) @interpolate(flat) area: vec4f,
-    @location(1) @interpolate(flat) fill_from: vec4f,
-    @location(2) @interpolate(flat) fill_to: vec4f,
-    @location(3) @interpolate(flat) border: vec4f,
-    @location(4) @interpolate(flat) details: vec4f,
-    @location(5) @interpolate(flat) source: vec4f,
-    @location(6) pixel: vec2f,
-}
-
-@vertex
-fn place(@builtin(vertex_index) index: u32, instance: Instance) -> Corner {
-    let corner = vec2f(f32(index & 1u), f32(index >> 1u));
-    // Soft edges reach past the area, and even a sharp one needs a pixel to fade out in.
-    let reach = select(0.0, instance.details.z * 1.5 + 1.0, u32(instance.details.w) == SHAPE);
+/*
+    A corner of the box an instance is drawn in, before turning. Soft edges reach past the area, and
+    even a sharp one needs a pixel to fade out in. The edge of a mask or a letter is in its texture.
+*/
+fn corner_of(index: u32, instance: Instance) -> vec2f {
+    let kind = u32(instance.details.w) % COURSE_STEP;
+    let has_edge = kind == SHAPE || kind == PICTURE;
+    let reach = select(0.0, instance.details.z * 1.5 + 1.0, has_edge);
     let low = instance.area.xy - reach;
     let high = instance.area.xy + instance.area.zw + reach;
-    let pixel = clamp(mix(low, high, corner), instance.clip.xy, instance.clip.zw);
+    return mix(low, high, vec2f(f32(index & 1u), f32(index >> 1u)));
+}
 
-    var out: Corner;
-    out.position = vec4f(pixel / window.size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-    out.area = instance.area;
-    out.fill_from = instance.fill_from;
-    out.fill_to = instance.fill_to;
-    out.border = instance.border;
-    out.details = instance.details;
-    out.source = instance.source;
-    out.pixel = pixel;
-    return out;
+fn cut_off(pixel: vec2f, instance: Instance) -> vec2f {
+    return clamp(pixel, instance.clip.xy, instance.clip.xy + instance.clip.zw);
+}
+
+fn on_window(pixel: vec2f) -> vec4f {
+    return vec4f(pixel / window.size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
 }
 
 // Distance from the edge of a rounded box around zero. Negative is inside.
@@ -113,11 +115,10 @@ fn draw_shape(in: Corner) -> vec4f {
     let radius = min(in.details.x, min(half_size.x, half_size.y));
     if in.details.z > 0.0 {
         // Design tools give the blur as the full width of the soft edge, which is two deviations.
-        return weighted(in.fill_from, shadow(point, half_size, radius, in.details.z * 0.5));
+        return fill_color(in) * shadow(point, half_size, radius, in.details.z * 0.5);
     }
 
-    let along = dot(point / max(half_size, vec2f(0.001)), in.source.xy) * 0.5 + 0.5;
-    let fill = mix(weighted(in.fill_from, 1.0), weighted(in.fill_to, 1.0), clamp(along, 0.0, 1.0));
+    let fill = fill_color(in);
     let edge = distance_to_edge(point, half_size, radius);
     let covered = clamp(0.5 - edge, 0.0, 1.0);
     // The line lies on top of the fill, so a see-through line shows the fill and not the window.
@@ -132,24 +133,24 @@ fn texture_place(in: Corner) -> vec2f {
 
 fn draw_letter(in: Corner) -> vec4f {
     let covered = textureSampleLevel(letters, smooth_sampler, texture_place(in), 0.0).r;
+    let color = fill_color(in);
     // Light letters look thinner than dark ones when blended this way, so they get a little more.
-    let brightness = dot(in.fill_from.rgb, vec3f(0.299, 0.587, 0.114));
-    return weighted(in.fill_from, mix(covered, pow(covered, 0.75), brightness));
+    let brightness = dot(color.rgb, vec3f(0.299, 0.587, 0.114)) / max(color.a, 0.001);
+    return color * mix(covered, pow(covered, 0.75), brightness);
 }
 
-@fragment
-fn paint(in: Corner) -> @location(0) vec4f {
-    // Sampled for every kind, because the GPU has to compare neighbors to pick a level.
-    let sampled = textureSample(colored, smooth_sampler, texture_place(in));
-    switch u32(in.details.w) {
-        case LETTER: { return draw_letter(in); }
-        case COLORED_LETTER: { return sampled * in.fill_from.a; }
-        case PICTURE: {
-            let half_size = in.area.zw * 0.5;
-            let radius = min(in.details.x, min(half_size.x, half_size.y));
-            let edge = distance_to_edge(in.pixel - in.area.xy - half_size, half_size, radius);
-            return sampled * in.fill_from.a * clamp(0.5 - edge, 0.0, 1.0);
-        }
-        default: { return draw_shape(in); }
-    }
+fn draw_picture(in: Corner, sampled: vec4f) -> vec4f {
+    let half_size = in.area.zw * 0.5;
+    let radius = min(in.details.x, min(half_size.x, half_size.y));
+    let edge = distance_to_edge(in.pixel - in.area.xy - half_size, half_size, radius);
+    return sampled * in.fill_from.a * clamp(0.5 - edge, 0.0, 1.0);
+}
+
+// Where a pixel lies in the picture, or in the texture with the colored letters.
+fn colored_place(in: Corner, shows_picture: bool) -> vec2f {
+    return select(texture_place(in), (in.pixel - in.frame.xy) / in.frame.zw, shows_picture);
+}
+
+fn straight_direction(in: Corner, half_size: vec2f) -> vec2f {
+    return in.course.xy / half_size * 0.5;
 }

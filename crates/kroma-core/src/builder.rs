@@ -1,15 +1,17 @@
 //! What controls are built with. Kroma's own controls use nothing else.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
 use crate::element::{Element, Tree};
 use crate::geometry::{Area, Size};
+use crate::hash::FastHasher;
 use crate::id::Id;
 use crate::input::{Input, Interaction, Target};
 use crate::layout::BoxLayout;
 use crate::look::Look;
+use crate::path::Path;
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::theme::Theme;
@@ -53,7 +55,7 @@ impl Builder<'_> {
         when the list is sorted only if it has a key.
     */
     pub fn key(&mut self, key: impl Hash) {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::default();
         key.hash(&mut hasher);
         self.next_key = Some(hasher.finish());
     }
@@ -94,6 +96,16 @@ impl Builder<'_> {
     /// Sets how far outside its area an element may draw, in logical pixels.
     pub fn set_spill(&mut self, element: ElementRef, distance: f32) {
         self.tree.nodes[element.0].element.spill = Some(distance);
+    }
+
+    /// Makes only a part of an element react to the user, measured from its top left corner.
+    pub fn set_form(&mut self, element: ElementRef, form: Path) {
+        self.tree.nodes[element.0].element.form = Some(form);
+    }
+
+    /// Cuts off what is inside an element at its edge.
+    pub fn set_clips(&mut self, element: ElementRef, clips: bool) {
+        self.tree.nodes[element.0].element.clips = clips;
     }
 
     /// Changes an element's sizes and alignment.

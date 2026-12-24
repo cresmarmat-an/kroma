@@ -1,6 +1,6 @@
 //! Runs the app's code, works out the frame and remembers what has to last until the next one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -8,16 +8,18 @@ use crate::builder::Builder;
 use crate::color::Color;
 use crate::element::{Element, Node, Tree};
 use crate::geometry::{Area, Insets, Point, Size};
+use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::{Changes, Event, Input, Sense, Target};
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
 use crate::look::{State, panel_look};
 use crate::motion::Spring;
-use crate::paint::{Painter, Primitive};
+use crate::paint::{Clip, Painter, Primitive};
 use crate::semantics::{Role, SemanticNode};
 use crate::style::{Style, Visual};
 use crate::text::{TextCache, TextEngine};
 use crate::theme::Theme;
+use crate::transform::{STILL, Transform};
 
 /// The window as the app sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +50,51 @@ struct Motion {
     on: Spring,
 }
 
+/// What an element inherits from the ones around it.
+#[derive(Clone, Copy)]
+struct Place {
+    transform: Transform,
+    opacity: f32,
+    /// What the element itself may draw in, if something around it cuts it off.
+    clip: Option<Clip>,
+    /// The same for the elements inside it.
+    inner_clip: Option<Clip>,
+}
+
+impl Place {
+    /// The window itself.
+    const OUTSIDE: Self = Self {
+        transform: STILL,
+        opacity: 1.0,
+        clip: None,
+        inner_clip: None,
+    };
+
+    /// The place of an element with this look, in the element it sits in.
+    fn of(node: &Node, area: Area, visual: &Visual, around: &[Self]) -> Self {
+        let parent = node.parent.map_or(Self::OUTSIDE, |parent| around[parent]);
+        let own = Transform::around(area.center(), visual.scale, visual.turn);
+        let transform = own.then(&parent.transform);
+        let clip = parent.inner_clip;
+        let inner_clip = if node.element.clips {
+            let edge = Clip {
+                area,
+                radius: visual.radius,
+                transform,
+            };
+            Some(clip.map_or(edge, |clip| edge.inside(&clip)))
+        } else {
+            clip
+        };
+        Self {
+            transform,
+            opacity: visual.opacity * parent.opacity,
+            clip,
+            inner_clip,
+        }
+    }
+}
+
 /// Code that describes the window.
 pub type View<'a> = dyn FnMut(&mut Builder) + 'a;
 
@@ -60,8 +107,10 @@ pub struct Engine {
     solver: Solver,
     boxes: Vec<LayoutBox>,
     areas: Vec<Area>,
+    resting: Vec<Place>,
+    places: Vec<Place>,
     text: TextCache,
-    motions: HashMap<Id, Motion>,
+    motions: FastMap<Id, Motion>,
     primitives: Vec<Primitive>,
     viewport: Option<Viewport>,
     wake_after: Option<Duration>,
@@ -87,8 +136,10 @@ impl Engine {
             solver: Solver::default(),
             boxes: Vec::new(),
             areas: Vec::new(),
+            resting: Vec::new(),
+            places: Vec::new(),
             text: TextCache::default(),
-            motions: HashMap::new(),
+            motions: FastMap::default(),
             primitives: Vec::new(),
             viewport: None,
             wake_after: None,
@@ -162,12 +213,12 @@ impl Engine {
                 area.height * scale,
             )
         };
-        let describe = |(node, area): (&Node, &Area)| SemanticNode {
+        let describe = |((node, area), place): ((&Node, &Area), &Place)| SemanticNode {
             id: node.id,
             parent: node.parent.map(|parent| self.tree.nodes[parent].id),
             role: node.element.role,
             label: node.element.label.clone(),
-            area: scaled(*area),
+            area: scaled(place.transform.bounds(*area)),
             value: node.element.value,
             on: node.element.on,
             disabled: node.element.disabled,
@@ -177,6 +228,7 @@ impl Engine {
             .nodes
             .iter()
             .zip(&self.areas)
+            .zip(&self.resting)
             .map(describe)
             .collect()
     }
@@ -229,6 +281,7 @@ impl Engine {
             solver,
             boxes,
             areas,
+            resting,
             targets,
             ..
         } = self;
@@ -242,13 +295,24 @@ impl Engine {
         areas.clear();
         areas.extend(solved.iter().map(|area| snap(*area, viewport.scale)));
 
+        /*
+            Elements are hit where they rest. If one that shrinks when pressed were hit where it
+            is drawn, a press near its edge would push it out from under the mouse.
+        */
+        resting.clear();
         targets.clear();
         for (node, area) in tree.nodes.iter().zip(areas.iter()) {
+            let visual = node.element.style.resolve(0.0, 0.0, node.element.disabled);
+            let place = Place::of(node, *area, &visual, resting);
+            resting.push(place);
             if node.element.sense != Sense::Nothing && !node.element.disabled {
                 targets.push(Target {
                     id: node.id,
                     area: *area,
                     sense: node.element.sense,
+                    transform: place.transform,
+                    form: node.element.form.clone(),
+                    clip: place.clip,
                 });
             }
         }
@@ -258,7 +322,8 @@ impl Engine {
     fn advance(&mut self, seconds: f32) -> bool {
         let hovered = self.input.hovered(&self.targets);
         let mut moving = false;
-        let mut kept = HashMap::with_capacity(self.motions.len());
+        let mut kept = FastMap::default();
+        kept.reserve(self.motions.len());
         for node in &self.tree.nodes {
             let on = as_amount(node.element.on == Some(true));
             if node.element.sense == Sense::Nothing && node.element.on.is_none() {
@@ -290,6 +355,7 @@ impl Engine {
         let Self {
             tree,
             areas,
+            places,
             primitives,
             text,
             motions,
@@ -299,7 +365,12 @@ impl Engine {
             ..
         } = self;
         primitives.clear();
-        let window = Area::new(0.0, 0.0, viewport.size.width, viewport.size.height);
+        places.clear();
+        let window = Clip {
+            area: Area::new(0.0, 0.0, viewport.size.width, viewport.size.height),
+            radius: 0.0,
+            transform: STILL,
+        };
         let hovered = input.hovered(targets);
         for (node, &area) in tree.nodes.iter().zip(areas.iter()) {
             let element = &node.element;
@@ -331,21 +402,34 @@ impl Engine {
                 theme: &node.theme,
             };
             let spill = element.spill.unwrap_or_else(|| element.look.spill(&state));
+            let place = Place::of(node, area, &visual, places);
+            places.push(place);
+            let spilled = Clip {
+                area: area.grow(spill),
+                radius: 0.0,
+                transform: place.transform,
+            };
             let mut painter = Painter {
                 list: &mut *primitives,
                 cache: &mut *text,
                 engine: &mut *engine,
                 font: node.text_spec(),
-                clip: area.grow(spill).intersect(window),
-                opacity: visual.opacity,
-                zoom: visual.scale,
-                pivot: area.center(),
+                // One cut has to do, and the one that was asked for matters more.
+                clip: place.clip.unwrap_or_else(|| spilled.inside(&window)),
+                opacity: place.opacity,
+                transform: place.transform,
                 pixel: 1.0 / viewport.scale,
             };
             element.look.draw(&mut painter, &state);
             if state.focused && !element.look.draws_focus() {
-                painter.clip = window;
-                draw_focus_ring(&mut painter, &state);
+                painter.clip = place.clip.unwrap_or(window);
+                match &element.form {
+                    Some(form) => {
+                        let form = form.clone().moved(area.x, area.y);
+                        painter.stroke(&form, FOCUS_RING_WIDTH, state.theme.accent);
+                    }
+                    None => draw_focus_ring(&mut painter, &state),
+                }
             }
         }
     }
@@ -381,6 +465,8 @@ fn window_element(theme: &Theme) -> Element {
         style: Style::new(),
         look: Rc::new(panel_look),
         spill: None,
+        form: None,
+        clips: false,
         fits_label: false,
         sense: Sense::Nothing,
         value: None,
@@ -407,10 +493,9 @@ fn as_amount(flag: bool) -> f32 {
 
 /// Only a solid background can be judged. Behind anything see-through could be any color.
 fn unreadable(element: &Element, visual: &Visual) -> Option<String> {
-    let behind = visual.fill.from;
+    let behind = visual.fill.solid()?;
     let judged = element.fits_label
         && !element.disabled
-        && visual.fill.is_solid()
         && behind.opacity == 1.0
         && visual.text.opacity == 1.0;
     let contrast = behind.contrast(visual.text);

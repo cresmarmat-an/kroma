@@ -79,7 +79,14 @@ impl Line {
 }
 
 impl<'a> Pass<'a, '_> {
+    /// The children that line up, without the ones that have a place of their own.
     fn children(&self, parent: usize) -> impl Iterator<Item = usize> + use<'a> {
+        let boxes = self.boxes;
+        self.all_children(parent)
+            .filter(move |&child| boxes[child].layout.place.is_none())
+    }
+
+    fn all_children(&self, parent: usize) -> impl Iterator<Item = usize> + use<'a> {
         let boxes = self.boxes;
         let mut next = parent + 1;
         std::iter::from_fn(move || {
@@ -265,6 +272,15 @@ impl<'a> Pass<'a, '_> {
             Direction::Row => self.place_row(index, inner, &layout, areas),
             Direction::Column => self.place_column(index, inner, &layout, areas),
         }
+        for child in self.all_children(index) {
+            let Some(place) = self.boxes[child].layout.place else {
+                continue;
+            };
+            let width = self.cross_width(child, inner.width, Align::Start);
+            let height = self.cross_height(child, width, inner.height, Align::Start);
+            let area = Area::new(inner.x + place.x, inner.y + place.y, width, height);
+            self.place(child, area, areas);
+        }
     }
 
     fn place_row(&mut self, index: usize, inner: Area, layout: &BoxLayout, areas: &mut [Area]) {
@@ -369,7 +385,7 @@ fn across(align: Align, spare: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Insets;
+    use crate::geometry::{Insets, Point};
 
     fn leaf(width: f32, height: f32) -> LayoutBox {
         let layout = BoxLayout {
@@ -471,6 +487,21 @@ mod tests {
         };
         let areas = solve(&parent(layout, &[leaf(300.0, 300.0)]), 100.0, 100.0);
         assert_eq!((areas[1].x, areas[1].y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_box_with_a_place_takes_no_room() {
+        let mut free = leaf(30.0, 30.0);
+        free.layout.place = Some(Point::new(-5.0, 40.0));
+        let layout = BoxLayout {
+            gap: 5.0,
+            padding: Insets::all(10.0),
+            ..BoxLayout::default()
+        };
+        let children = [leaf(20.0, 10.0), free, leaf(20.0, 10.0)];
+        let areas = solve(&parent(layout, &children), 200.0, 200.0);
+        assert_eq!(areas[2], Area::new(5.0, 50.0, 30.0, 30.0));
+        assert_eq!(areas[3], Area::new(10.0, 25.0, 20.0, 10.0));
     }
 
     #[test]

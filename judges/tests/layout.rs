@@ -74,6 +74,7 @@ fn random_layout(dice: &mut Dice, leaf: bool) -> BoxLayout {
         } else {
             Size::new(f32::INFINITY, f32::INFINITY)
         },
+        place: None,
     };
     // taffy counts a size beyond its limit in full when it sizes the parent. Browsers don't.
     if let Length::Px(width) = &mut layout.width {

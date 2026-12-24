@@ -1,12 +1,13 @@
 //! The list of elements the app's code describes for one frame.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::Sense;
 use crate::layout::{BoxLayout, LayoutBox};
 use crate::look::Look;
+use crate::path::Path;
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::TextSpec;
@@ -29,6 +30,10 @@ pub struct Element {
     pub look: Rc<dyn Look>,
     /// How far outside its area it may draw. Without a number, the look decides.
     pub spill: Option<f32>,
+    /// The part of it that can be hit, measured from its top left corner. Without one, all of it.
+    pub form: Option<Path>,
+    /// Whether what is inside it is cut off at its edge.
+    pub clips: bool,
     /// Whether it is as large as its label.
     pub fits_label: bool,
     /// What it reacts to.
@@ -94,7 +99,7 @@ pub(crate) struct Tree {
 struct Open {
     node: usize,
     /// How many children of each name there are, which tells siblings apart.
-    counts: HashMap<&'static str, usize>,
+    counts: FastMap<&'static str, usize>,
 }
 
 impl Tree {
@@ -117,7 +122,7 @@ impl Tree {
         });
         self.open.push(Open {
             node: index,
-            counts: HashMap::new(),
+            counts: FastMap::default(),
         });
         index
     }
@@ -158,6 +163,8 @@ mod tests {
             style: Style::new(),
             look: Rc::new(panel_look),
             spill: None,
+            form: None,
+            clips: false,
             fits_label: false,
             sense: Sense::Nothing,
             value: None,

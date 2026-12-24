@@ -33,6 +33,8 @@ fn blank(name: &'static str, role: Role, label: &str) -> Element {
         style: Style::new(),
         look: Rc::new(panel_look),
         spill: None,
+        form: None,
+        clips: false,
         fits_label: false,
         sense: Sense::Nothing,
         value: None,

@@ -29,12 +29,15 @@ pub use image::{ImageError, png};
 pub use ui::Ui;
 
 pub use kroma_core::color::{BLACK, CLEAR, Color, WHITE, rgb};
+pub use kroma_core::fill::Fill;
 pub use kroma_core::geometry::{Area, Insets, Point, Size};
+pub use kroma_core::image::{Image, WrongPixelCount};
 pub use kroma_core::layout::{Align, Justify, Length};
 pub use kroma_core::look::{Look, State};
-pub use kroma_core::paint::{Image, Painter, TextPlace, WrongPixelCount};
+pub use kroma_core::paint::{Painter, TextPlace};
+pub use kroma_core::path::{Path, Stroke, SvgPathError};
 pub use kroma_core::semantics::{Role, Value};
-pub use kroma_core::style::{Border, Fill, Shadow, Style, Visual};
+pub use kroma_core::style::{Border, Shadow, Style, Visual};
 pub use kroma_core::theme::{BUILT_IN_FONT, SYSTEM_FONT, Theme};
 
 /// What Android hands to an app when it starts.

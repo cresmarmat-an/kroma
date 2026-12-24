@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kroma_core::paint::Image;
+use kroma_core::image::Image;
 
 struct Picture {
     view: wgpu::TextureView,

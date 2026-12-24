@@ -1,0 +1,279 @@
+//! Draws with every tool a look has, and checks the pixels that come out.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use kroma::testing::{Screenshot, TestError, Tester};
+use kroma::{
+    Area, BLACK, Color, Fill, Image, Painter, Path, Point, Role, State, Stroke, Style, WHITE, rgb,
+};
+
+const RED: Color = rgb(0xff0000);
+const BLUE: Color = rgb(0x0000ff);
+const SIDE: f32 = 100.0;
+
+/// What a look draws on a black square of 100 by 100 that fills the window.
+fn draw(look: impl Fn(&mut Painter) + 'static) -> Result<Screenshot, TestError> {
+    let look = Rc::new(look);
+    Tester::new(move |ui| {
+        let look = look.clone();
+        let edge = ui.theme().spacing * 3.0;
+        ui.at(-edge, -edge, |ui| {
+            ui.custom(Role::Image, "Canvas").size(SIDE, SIDE).draw(
+                move |paint: &mut Painter, canvas: &State| {
+                    paint.rect(canvas.area, BLACK);
+                    look(paint);
+                },
+            );
+        });
+    })
+    .window(SIDE, SIDE, 1.0)
+    .screenshot()
+}
+
+/// Checks pixels against colors, and allows for the rounding of different GPUs.
+fn check(picture: &Screenshot, expected: &[(u32, u32, Color)]) {
+    for &(x, y, color) in expected {
+        let found = picture.pixel(x, y).expect("the pixel is in the picture");
+        let wanted = [color.red, color.green, color.blue].map(|part| (part * 255.0).round() as i32);
+        let close = found
+            .iter()
+            .zip(wanted)
+            .all(|(&found, wanted)| (i32::from(found) - wanted).abs() <= 4);
+        assert!(close, "({x}, {y}) is {found:?} and not {wanted:?}");
+    }
+}
+
+#[test]
+fn shapes_of_any_form_can_be_filled_and_drawn_as_lines() -> Result<(), TestError> {
+    let picture = draw(|paint| {
+        let triangle = Path::polygon(&[(10.0, 10.0), (50.0, 10.0), (10.0, 50.0)].map(Point::from));
+        paint.fill(&triangle, WHITE);
+        paint.stroke(&Path::arc((70.0, 70.0), 20.0, 0.0, 90.0), 6.0, RED);
+        paint.line((60.0, 10.0), (90.0, 40.0), 4.0, BLUE);
+    })?;
+    check(
+        &picture,
+        &[
+            (15, 15, WHITE),
+            (45, 45, BLACK),
+            (84, 84, RED),
+            (70, 70, BLACK),
+            (55, 55, BLACK),
+            (75, 25, BLUE),
+            (85, 15, BLACK),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn holes_stay_empty() -> Result<(), TestError> {
+    let picture = draw(|paint| {
+        let ring = Path::circle((50.0, 50.0), 40.0).hole(&Path::circle((50.0, 50.0), 20.0));
+        paint.fill(&ring, WHITE);
+    })?;
+    check(&picture, &[(50, 20, WHITE), (50, 50, BLACK), (5, 5, BLACK)]);
+    Ok(())
+}
+
+#[test]
+fn gradients_run_through_all_their_colors() -> Result<(), TestError> {
+    let picture = draw(|paint| {
+        let stripes = [(0.0, RED), (0.5, RED), (0.5, BLUE), (1.0, WHITE)];
+        paint.rounded(
+            Area::new(0.0, 0.0, 100.0, 30.0),
+            0.0,
+            Fill::straight(0.0, stripes),
+        );
+        let quarters = [(0.0, RED), (0.5, RED), (0.5, BLUE), (1.0, BLUE)];
+        paint.fill(
+            &Path::circle((25.0, 65.0), 25.0),
+            Fill::around(0.0, quarters),
+        );
+        let target = [(0.0, WHITE), (0.5, WHITE), (0.5, RED), (1.0, RED)];
+        paint.circle(Point::new(75.0, 65.0), 25.0, Fill::outward(target));
+    })?;
+    check(
+        &picture,
+        &[
+            (10, 10, RED),
+            (52, 10, BLUE.mix(WHITE, 0.05)),
+            (75, 10, BLUE.mix(WHITE, 0.51)),
+            (25, 80, RED),
+            (25, 50, BLUE),
+            (75, 65, WHITE),
+            (75, 45, RED),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn turned_things_end_up_turned() -> Result<(), TestError> {
+    let picture = draw(|paint| {
+        paint.turned(90.0, (50.0, 50.0), |paint| {
+            paint.rect(Area::new(10.0, 45.0, 40.0, 10.0), RED);
+            paint.fill(&Path::circle((80.0, 50.0), 10.0), BLUE);
+        });
+        paint.turned(45.0, (50.0, 50.0), |paint| {
+            paint.rect(Area::new(45.0, 45.0, 10.0, 10.0), WHITE);
+        });
+    })?;
+    check(
+        &picture,
+        &[
+            (50, 20, RED),
+            (20, 50, BLACK),
+            (50, 80, BLUE),
+            (50, 45, WHITE),
+            (45, 57, BLACK),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn round_cuts_apply_to_everything_inside() -> Result<(), TestError> {
+    let picture = draw(|paint| {
+        paint.clipped(Area::new(10.0, 10.0, 80.0, 80.0), 40.0, |paint| {
+            paint.rect(Area::new(0.0, 0.0, 100.0, 100.0), RED);
+            paint.turned(45.0, (50.0, 50.0), |paint| {
+                paint.rect(Area::new(0.0, 45.0, 100.0, 10.0), WHITE);
+            });
+        });
+    })?;
+    check(
+        &picture,
+        &[
+            (50, 12, RED),
+            (50, 50, WHITE),
+            (25, 25, WHITE),
+            (15, 15, BLACK),
+            (5, 50, BLACK),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn pictures_fill_any_form_without_being_squeezed() -> Result<(), TestError> {
+    // Twice as wide as tall: the left half is red and the right half is blue.
+    let half = |color: [u8; 4]| std::iter::repeat_n(color, 20).flatten();
+    let row: Vec<u8> = half([255, 0, 0, 255])
+        .chain(half([0, 0, 255, 255]))
+        .collect();
+    let image = Image::from_rgba(40, 20, row.repeat(20)).expect("the size is right");
+    let picture = draw(move |paint| {
+        paint.picture(&Path::circle((50.0, 50.0), 40.0), &image);
+    })?;
+    check(
+        &picture,
+        &[
+            (30, 50, RED),
+            (70, 50, BLUE),
+            (12, 12, BLACK),
+            (88, 88, BLACK),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn a_wheel_of_slices_reacts_slice_by_slice() -> Result<(), TestError> {
+    let last = Rc::new(Cell::new(None));
+    let seen = last.clone();
+    let mut app = Tester::new(move |ui| {
+        for quarter in 0..4 {
+            let start = quarter as f32 * 90.0;
+            let slice = Path::slice((50.0, 50.0), 20.0, 50.0, start, start + 90.0);
+            ui.at(0.0, 0.0, |ui| {
+                let clicked = ui
+                    .custom(Role::Button, format!("Slice {quarter}"))
+                    .size(SIDE, SIDE)
+                    .draw(|_: &mut Painter, _: &State| {})
+                    .form(slice)
+                    .clicked();
+                if clicked {
+                    last.set(Some(quarter));
+                }
+            });
+        }
+    });
+    let corner = app.area("Slice 0")?;
+    let mut click = |x: f32, y: f32| {
+        use kroma_core::input::{Event, Pointer};
+        seen.set(None);
+        app.send(&[
+            Event::Moved(Pointer::Mouse, Point::new(corner.x + x, corner.y + y)),
+            Event::Down(Pointer::Mouse),
+            Event::Up(Pointer::Mouse),
+        ]);
+        seen.get()
+    };
+    assert_eq!(click(75.0, 75.0), Some(0));
+    assert_eq!(click(25.0, 75.0), Some(1));
+    assert_eq!(click(25.0, 25.0), Some(2));
+    assert_eq!(click(75.0, 25.0), Some(3));
+    assert_eq!(click(50.0, 50.0), None, "the hole in the middle");
+    assert_eq!(click(2.0, 2.0), None, "outside the ring");
+    Ok(())
+}
+
+#[test]
+fn containers_cut_off_what_sticks_out() -> Result<(), TestError> {
+    let mut app = Tester::new(|ui| {
+        ui.column(|ui| {
+            ui.at(-20.0, -20.0, |ui| {
+                ui.custom(Role::Image, "Big")
+                    .size(200.0, 200.0)
+                    .draw(|paint: &mut Painter, big: &State| paint.rect(big.area, RED));
+            });
+        })
+        .width(60.0)
+        .height(60.0)
+        .style(Style::new().radius(30.0))
+        .clip();
+    })
+    .window(SIDE, SIDE, 1.0);
+    let background = kroma::Theme::dark().background;
+    let edge = kroma::Theme::dark().spacing as u32 * 3;
+    let picture = app.screenshot()?;
+    check(
+        &picture,
+        &[
+            (edge + 30, edge + 30, RED),
+            (edge + 2, edge + 2, background),
+            (edge + 65, edge + 30, background),
+        ],
+    );
+    Ok(())
+}
+
+/// A page full of moving paths must not run out of room for them.
+#[test]
+fn many_different_paths_keep_showing() -> Result<(), TestError> {
+    let frame = Rc::new(Cell::new(0));
+    let shown = frame.clone();
+    let mut app = Tester::new(move |ui| {
+        let step = shown.get() as f32;
+        let edge = ui.theme().spacing * 3.0;
+        ui.at(-edge, -edge, |ui| {
+            ui.custom(Role::Image, "Canvas").size(400.0, 400.0).draw(
+                move |paint: &mut Painter, _: &State| {
+                    let circle = Path::circle((200.0, 200.0), 150.0 + step);
+                    paint.fill(&circle, WHITE);
+                    paint.stroke(&circle, Stroke::new(8.0), RED);
+                },
+            );
+        });
+    });
+    for step in 0..30 {
+        frame.set(step);
+        app.send(&[kroma_core::input::Event::Blurred]);
+        app = app.window(720.0 + step as f32, 480.0, 1.0);
+        let picture = app.screenshot()?;
+        check(&picture, &[(200, 200, WHITE), (200, 50 - step, RED)]);
+    }
+    Ok(())
+}
