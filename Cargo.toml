@@ -20,6 +20,7 @@ kroma-text = { version = "0.1.0", path = "crates/kroma-text" }
 accesskit = "0.25.2"
 accesskit_winit = "0.34.3"
 fontique = "0.14.0"
+jni = "0.22.5"
 parley = "0.14.0"
 png = "0.18.1"
 swash = "0.2.11"

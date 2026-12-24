@@ -1,6 +1,8 @@
 //! Opens Kroma's window and passes on what the user does in it. The window library and the
 //! screen reader library are only named in here.
 
+#[cfg(target_os = "android")]
+mod android;
 mod app;
 mod events;
 mod reader;
@@ -81,8 +83,10 @@ pub fn run(
 ) -> Result<(), ShellError> {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let mut events = EventLoop::with_user_event();
-    events.with_android_app(android);
-    start(events, options, text, view)
+    events.with_android_app(android.clone());
+    start(events, options, text, view)?;
+    android::end_process(&android);
+    Ok(())
 }
 
 fn start(

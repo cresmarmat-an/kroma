@@ -18,6 +18,7 @@ LEAST_YELLOW = 1000
 STARTS = 12
 SECONDS_TO_OPEN = 60
 SECONDS_BEFORE_TOUCH = 3
+SECONDS_TO_CLOSE = 3
 SECONDS_FOR_KEYBOARD = 5
 # The screen's own header: width, height, pixel format and color space.
 HEADER_BYTES = 16
@@ -93,6 +94,19 @@ def explain(folder):
     print("\n".join(told[-LOG_LINES:]))
 
 
+def open_again_after_closing():
+    """Back closes the screen. Android once waited forever for the app to let go of it."""
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(SECONDS_TO_CLOSE)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(SECONDS_TO_CLOSE)
+    if Screen().count(BLOCK_YELLOW) >= LEAST_YELLOW:
+        raise RuntimeError("Back didn't close it")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
+    wait_until_drawn()
+    print("it closed with Back and opened again")
+
+
 def try_out(apk, folder):
     adb("install", "-r", apk)
     adb("logcat", "-c")
@@ -121,6 +135,7 @@ def try_out(apk, folder):
     if Screen().top(TYPING_FIELD_ENDS) == empty_field:
         raise RuntimeError("the typed letters didn't show")
     print("typed letters showed")
+    open_again_after_closing()
 
 
 def main():

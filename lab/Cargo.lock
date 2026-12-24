@@ -1274,6 +1274,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
+ "jni",
  "kroma-core",
  "kroma-render",
  "kroma-text",

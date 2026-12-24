@@ -105,8 +105,8 @@ jobs:
       - name: Open the programs and take their pictures
         shell: pwsh
         run: |
-          # The counter's light background, and the yellow of the block buttons.
-          $programs = @{ counter = 'F6F6F8'; looks = 'FFC857'; 'kroma-check' = 'FFC857' }
+          # The counter's light background, the yellow button, and the check's dark card.
+          $programs = @{ counter = 'F6F6F8'; looks = 'FFC857'; 'kroma-check' = '1E1E23' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
       - uses: actions/upload-artifact@v7

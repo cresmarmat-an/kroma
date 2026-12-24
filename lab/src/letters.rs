@@ -2,7 +2,7 @@
 
 use kroma::{Painter, Role, SYSTEM_FONT, State, Style, TextPlace, Ui};
 
-const SIZES: [f32; 5] = [11.0, 13.0, 15.0, 18.0, 24.0];
+const SIZES: [f32; 4] = [11.0, 13.0, 15.0, 20.0];
 const WORDS: &str = "Illuminated 0123 agree";
 const SCALE_LABEL: &str = "Screen scale";
 

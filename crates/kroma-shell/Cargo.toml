@@ -19,6 +19,7 @@ accesskit.workspace = true
 accesskit_winit.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [lints]

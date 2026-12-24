@@ -211,6 +211,14 @@ impl ApplicationHandler<Message> for App {
         self.last_frame = None;
     }
 
+    #[cfg(target_os = "android")]
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        use winit::platform::android::ActiveEventLoopExtAndroid;
+        if self.open.is_none() && crate::android::screen_is_gone(events.android_app()) {
+            events.exit();
+        }
+    }
+
     fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
             self.engine.refresh();
