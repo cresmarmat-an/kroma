@@ -142,10 +142,13 @@ impl Page {
     }
 }
 
-/// The O of the name for the tab, in deep colors for light tabs and in bright ones for dark tabs.
+/**
+    The O of the name for the tab, in deep colors for light tabs and in bright ones for dark tabs.
+    Some browsers take the last one whatever the tab looks like, and the deep colors show on both.
+*/
 fn icons() -> String {
     let mut links = String::new();
-    for theme in ["light", "dark"] {
+    for theme in ["dark", "light"] {
         for side in [16, 32, 48] {
             links += &format!(
                 "<link rel=\"icon\" type=\"image/png\" sizes=\"{side}x{side}\" media=\"(prefers-color-scheme: {theme})\" href=\"pictures/icon-{theme}-{side}.png\">\n"
