@@ -25,9 +25,9 @@ impl ScreenReader {
     }
 
     /// Describes the window again, if anyone listens.
-    pub fn update(&mut self, engine: &Engine, title: &str, scale: f64) {
+    pub fn update(&mut self, engine: &Engine, title: &str) {
         self.0
-            .update_if_active(|| describe::describe(engine, title, scale));
+            .update_if_active(|| describe::describe(engine, title));
     }
 
     /// What a message asks for.

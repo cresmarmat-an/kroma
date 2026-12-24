@@ -169,8 +169,7 @@ impl App {
 
     fn tell_screen_reader(&mut self) {
         if let Some(open) = &mut self.open {
-            let scale = open.window.scale_factor();
-            open.reader.update(&self.engine, &self.options.title, scale);
+            open.reader.update(&self.engine, &self.options.title);
         }
     }
 

@@ -20,7 +20,7 @@ impl ScreenReader {
 
     pub fn window_changed(&mut self, _: &Window, _: &WindowEvent) {}
 
-    pub fn update(&mut self, _: &Engine, _: &str, _: f64) {}
+    pub fn update(&mut self, _: &Engine, _: &str) {}
 
     pub fn read(message: &Message) -> Option<Request> {
         match *message {}
