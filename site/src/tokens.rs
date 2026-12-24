@@ -2,11 +2,16 @@
 
 use kroma::{Color, Theme};
 
-/// The colors and distances of both themes as CSS variables.
+/**
+    The colors and distances of both themes as CSS variables. The script needs both backgrounds
+    at once, to keep a picked color visible when the computer switches between light and dark.
+*/
 pub fn css() -> String {
     format!(
-        ":root {{\n  color-scheme: light dark;\n{}}}\n\
+        ":root {{\n  color-scheme: light dark;\n  --light-background: {};\n  --dark-background: {};\n{}}}\n\
          @media (prefers-color-scheme: dark) {{\n:root {{\n{}}}\n}}\n",
+        hex(Theme::light().background),
+        hex(Theme::dark().background),
         variables(&Theme::light()),
         variables(&Theme::dark()),
     )
@@ -22,6 +27,11 @@ fn variables(theme: &Theme) -> String {
         ("quiet", theme.text_quiet),
         ("theme-accent", theme.accent),
         ("on-theme-accent", theme.accent.readable_text()),
+        // Black if that one is white, and the other way around.
+        (
+            "off-theme-accent",
+            theme.accent.readable_text().readable_text(),
+        ),
     ];
     let mut css: String = colors
         .iter()

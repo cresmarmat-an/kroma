@@ -19,8 +19,12 @@ const RINGS: [(f32, f32); 5] = [
 /// The empty middle, and how wide a ring is.
 const HOLE: f32 = 104.0;
 const RING: f32 = 42.0;
-/// How far a chosen color moves out of its ring.
-const PUSH: f32 = 10.0;
+/// Empty space between two colors: along a ring's edge, and in degrees.
+const GAP: f32 = 1.5;
+const DEGREES_GAP: f32 = 0.5;
+/// How far inside a color the line of a chosen one runs, and its width.
+const INSIDE: f32 = 5.0;
+const LINE: f32 = 3.0;
 
 fn main() -> kroma::Result {
     let mut picked = None;
@@ -55,38 +59,49 @@ fn swatch(
     let (lightness, chroma) = RINGS[ring];
     let from = hue as f32 * DEGREES_EACH;
     let color = from_oklch(lightness, chroma, from);
-    let inner = HOLE + RING * ring as f32;
-    let slice = Path::slice(
-        MIDDLE,
-        inner + 1.5,
-        inner + RING - 1.5,
-        from + 0.5,
-        from + DEGREES_EACH - 0.5,
-    );
-    let shape = slice.clone();
-    let lifted = color == chosen;
+    let form = slice(ring, from, 0.0);
+    let (shape, line) = (form.clone(), slice(ring, from, INSIDE));
+    let picked = color == chosen;
     let mut clicked = false;
     ui.at(0.0, 0.0, |ui| {
         clicked = ui
             .custom(Role::Button, hex(color))
             .size(SIZE, SIZE)
             .draw(move |paint: &mut Painter, swatch: &State| {
-                let away = (from + DEGREES_EACH / 2.0).to_radians();
-                let push = if lifted {
-                    PUSH
+                let (x, y) = (swatch.area.x, swatch.area.y);
+                paint.fill(&shape.clone().moved(x, y), color);
+                // Under the mouse, the line is there but faint.
+                let strength = if picked {
+                    1.0
                 } else {
-                    PUSH / 2.0 * swatch.hover_amount
+                    0.5 * swatch.hover_amount
                 };
-                let shape = shape.clone().moved(
-                    swatch.area.x + away.cos() * push,
-                    swatch.area.y + away.sin() * push,
-                );
-                paint.fill(&shape, color);
+                let ink = color.readable_text().alpha(strength);
+                paint.stroke(&line.clone().moved(x, y), LINE, ink);
             })
-            .form(slice)
+            .form(form)
             .clicked();
     });
     clicked.then_some(color)
+}
+
+/**
+    The form of one color, made smaller by the same distance on every
+    side. Near the middle that takes more degrees than further out.
+*/
+fn slice(ring: usize, from: f32, inside: f32) -> Path {
+    let inner = HOLE + RING * ring as f32 + GAP + inside;
+    let outer = HOLE + RING * (ring + 1) as f32 - GAP - inside;
+    let ends = |radius: f32| {
+        let space =
+            DEGREES_GAP + (inside / radius).asin().to_degrees();
+        (from + space, from + DEGREES_EACH - space)
+    };
+    let ((start, end), (near_start, near_end)) =
+        (ends(outer), ends(inner));
+    Path::arc(MIDDLE, outer, start, end)
+        .arc_around(MIDDLE, inner, near_end, near_start)
+        .close()
 }
 
 /// The chosen color, with its number written on it.

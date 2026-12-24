@@ -34,11 +34,11 @@ description: An easy UI framework in Rust, for apps and tools of every kind. A w
 <h2>Nothing has to be a box</h2>
 <p>This wheel is <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/wheel.rs">a Kroma program</a> with 120 buttons, each in the form of a slice. Only the shape you see reacts to the mouse, and the keyboard and screen readers reach every one.</p>
 <p class="live-only" hidden>Pick a color, and this site wears it.</p>
-<p id="pick-line" hidden>In your app that is <code></code></p>
+<p id="pick-line" class="live-only waiting" hidden>In your app that is <code>theme.accent(rgb(0x000000))</code></p>
 </div>
 <div class="wheel">
 {{picture wheel | A color wheel of five rings, each cut into 24 slices, from pale colors in the middle to deep ones outside}}
-<svg viewBox="0 0 688 688" aria-hidden="true"><path class="slice"/><circle cx="344" cy="344" r="90" fill="none"/><text x="344" y="344"></text></svg>
+<svg viewBox="0 0 688 688" aria-hidden="true"><path class="near"/><path class="picked"/><circle cx="344" cy="344" r="91" fill="none"/><text x="344" y="344"></text></svg>
 <div class="unseen" hidden>
 <label>Hue of this site <input type="range" min="0" max="23" value="16"></label>
 <label>Shade of this site <input type="range" min="0" max="4" value="3"></label>

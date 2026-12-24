@@ -129,6 +129,13 @@ impl Act {
             Self::Hover(label) => tester.hover(label)?,
             Self::Drag(label, x, y) => tester.drag(label, *x, *y)?,
             Self::Scroll(label, x, y) => tester.scroll(label, *x, *y)?,
+            Self::ClickAt(x, y) => tester.send(&[
+                Event::Moved(Pointer::Mouse, Point::new(*x, *y)),
+                Event::Down(Pointer::Mouse),
+                Event::Up(Pointer::Mouse),
+            ]),
+            Self::Press(label) => tester.press(label)?,
+            Self::Release => tester.release(),
             Self::Leave => tester.send(&[Event::Moved(Pointer::Mouse, OUTSIDE)]),
         }
         Ok(())

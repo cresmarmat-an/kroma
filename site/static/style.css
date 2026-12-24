@@ -8,6 +8,11 @@
 :root {
   --accent: var(--theme-accent);
   --on-accent: var(--on-theme-accent);
+  --off-accent: var(--off-theme-accent);
+  /* What the accent moves toward under the mouse, so that the text on it stays readable. */
+  --shade: var(--off-accent);
+  /* The accent where it has to show on the background. The script makes a pale pick darker. */
+  --line: var(--line-on-light, var(--theme-accent));
   /* Everything lines up with a column of 80rem in the middle, or with the edges of a phone. */
   --edge: max(clamp(1.25rem, 4vw, 4rem), (100vw - 80rem) / 2);
   --code: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -20,6 +25,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --line: var(--line-on-dark, var(--theme-accent));
     --keyword: #c9a0ff;
     --string: #8fd694;
     --number: #ffb27a;
@@ -58,14 +64,14 @@ ul, ol, dl, dd { margin: 0; padding: 0; }
 
 a {
   color: inherit;
-  text-decoration-color: var(--accent);
+  text-decoration-color: var(--line);
   text-decoration-thickness: 0.12em;
   text-underline-offset: 0.2em;
 }
 a:hover { text-decoration-thickness: 0.2em; }
 
 :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--line);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -81,6 +87,7 @@ code { font: 0.9em/1.6 var(--code); }
 }
 
 .skip {
+  text-decoration: none;
   position: absolute;
   left: 1rem;
   top: -5rem;
@@ -111,11 +118,15 @@ code { font: 0.9em/1.6 var(--code); }
   text-decoration: none;
 }
 .top ul { display: flex; flex-wrap: wrap; gap: 0 1.5rem; list-style: none; }
-.top li a { display: block; padding: 0.35rem 0; color: var(--quiet); text-decoration: none; }
+.top li a { position: relative; display: block; padding: 0.35rem 0; color: var(--quiet); text-decoration: none; }
 .top li a:hover { color: var(--text); }
-.top [aria-current] {
-  color: var(--text);
-  box-shadow: 0 2px var(--accent);
+.top li [aria-current] { color: var(--text); }
+.top li [aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--line);
 }
 
 footer {
@@ -135,15 +146,20 @@ main { padding: 0 var(--edge); }
   border-radius: var(--radius);
   background: var(--control);
   font-weight: 550;
+  text-align: center;
   text-decoration: none;
 }
-.button:hover { background: color-mix(in srgb, var(--control), var(--text) 7%); }
-.button.main { border-color: transparent; background: var(--accent); color: var(--on-accent); }
-.button.main:hover { background: color-mix(in srgb, var(--accent), var(--on-accent) 14%); }
+.button:hover, .copy:hover { background: color-mix(in srgb, var(--control), var(--text) 7%); }
+.button:active, .copy:active { background: color-mix(in srgb, var(--control), var(--text) 16%); }
+.button.main { border-color: var(--line); background: var(--accent); color: var(--on-accent); }
+.button.main:hover { background: color-mix(in srgb, var(--accent), var(--shade) 14%); }
+.button.main:active { background: color-mix(in srgb, var(--accent), var(--shade) 26%); }
 .buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 
 .quiet { color: var(--quiet); }
 .window img { border: 1px solid var(--outline); border-radius: 12px; }
+a.window:hover img { border-color: var(--line); }
+a.window:focus-visible, pre:focus-visible { border-radius: 12px; }
 
 /* Code */
 
@@ -168,7 +184,7 @@ pre:not(:has(.line)) { padding-inline: 1.25rem; }
   text-decoration: none;
 }
 ins.line {
-  border-color: var(--accent);
+  border-color: var(--line);
   background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 .keyword { color: var(--keyword); }
@@ -192,6 +208,10 @@ ins.line {
 @media (hover: hover) {
   .copy { opacity: 0; }
   .code:hover .copy, .copy:focus-visible { opacity: 1; }
+}
+/* On a touch screen the button is always there, so it can't lie on the code. */
+@media (hover: none) {
+  .copy { position: static; display: block; margin: 0.5rem 0 0 auto; }
 }
 
 /* Home */
@@ -221,8 +241,10 @@ ins.line {
 .wheel { position: relative; touch-action: manipulation; }
 .wheel img { width: 100%; }
 .wheel svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.wheel.live { cursor: pointer; }
-.wheel .slice { stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
+.wheel.on-color { cursor: pointer; }
+.waiting { visibility: hidden; }
+.wheel path { fill: none; stroke-width: 3; }
+.wheel .near { stroke-opacity: 0.5; }
 .wheel text { font: 650 26px Inter, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .unseen {
   position: absolute;
@@ -233,7 +255,7 @@ ins.line {
   white-space: nowrap;
 }
 .wheel:has(.unseen :focus-visible) {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--line);
   border-radius: 50%;
 }
 
@@ -251,7 +273,8 @@ ins.line {
 }
 .part .pair { margin-top: 2.5rem; }
 
-.counter { position: relative; }
+/* No wider than its picture, or the button would not lie on the one in the picture. */
+.counter { position: relative; width: fit-content; }
 .counter button {
   position: absolute;
   padding: 0;
@@ -277,11 +300,14 @@ ins.line {
 .facts dt { font-size: 1.1875rem; font-weight: 650; letter-spacing: -0.015em; }
 .facts dd { margin-top: 0.35rem; color: var(--quiet); }
 
-.early { padding: clamp(1.75rem, 5vw, 4rem); border-radius: 20px; background: var(--accent); color: var(--on-accent); }
+.early { border: 1px solid var(--line); padding: clamp(1.75rem, 5vw, 4rem); border-radius: 20px; background: var(--accent); color: var(--on-accent); }
 .early > p { margin-bottom: 2rem; }
 .early a { text-decoration-color: currentColor; }
 .early :focus-visible { outline-color: var(--on-accent); }
 .early .button { border-color: transparent; background: var(--on-accent); color: var(--accent); }
+.early .button:is(:hover, :active) { color: var(--off-accent); }
+.early .button:hover { background: color-mix(in srgb, var(--on-accent), var(--accent) 18%); }
+.early .button:active { background: color-mix(in srgb, var(--on-accent), var(--accent) 32%); }
 
 /* Pages to read */
 
@@ -297,7 +323,9 @@ ins.line {
   align-self: start;
   max-height: 100vh;
   overflow-y: auto;
-  padding: clamp(2.5rem, 5.6vw, 4.6rem) 0 2rem;
+  /* The room at the sides is for the line around a link that the keyboard is on. */
+  margin-inline: -0.5rem;
+  padding: clamp(2.5rem, 5.6vw, 4.6rem) 0.5rem 2rem;
   font-size: 0.9375rem;
   line-height: 1.4;
 }
@@ -328,7 +356,8 @@ article .pair > .window, article .pair > .side { position: sticky; top: 1.5rem; 
   background: var(--surface);
   text-decoration: none;
 }
-.next a:hover { border-color: var(--accent); }
+.next a:hover { border-color: var(--line); }
+.next a:active { background: color-mix(in srgb, var(--surface), var(--text) 5%); }
 .next strong { display: block; font-weight: 650; }
 .next span { color: var(--quiet); }
 

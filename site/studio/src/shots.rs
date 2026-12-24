@@ -8,6 +8,11 @@ pub enum Act {
     Hover(&'static str),
     Drag(&'static str, f32, f32),
     Scroll(&'static str, f32, f32),
+    /// Clicks a place, for controls that aren't boxes.
+    ClickAt(f32, f32),
+    /// Holds a control down, until [`Act::Release`].
+    Press(&'static str),
+    Release,
     /// Moves the mouse out of the window.
     Leave,
 }
@@ -37,6 +42,10 @@ pub fn of(program: &str) -> Vec<Shot> {
         "dial_2" => vec![shot(program, vec![Act::Drag("Minutes", 0.0, -64.0)])],
         "style_2" => vec![shot(program, vec![Act::Hover("Start")])],
         "style_3" => vec![shot(program, vec![])],
+        "wheel" => vec![
+            shot(program, vec![]),
+            shot("wheel-picked", vec![Act::ClickAt(497.0, 543.0), Act::Leave]),
+        ],
         "list" => vec![shot(
             program,
             vec![
@@ -71,7 +80,7 @@ fn shot(name: impl Into<String>, acts: Vec<Act>) -> Shot {
     }
 }
 
-/// The counter at every number, with the mouse away from its button and on it.
+/// The counter at every number, with its button alone, under the mouse and held down.
 fn counter() -> Vec<Shot> {
     let small = |shot: Shot| Shot {
         size: Some(Size::new(360.0, 150.0)),
@@ -80,14 +89,16 @@ fn counter() -> Vec<Shot> {
     };
     let mut shots = Vec::new();
     for count in 0..=MOST_CLICKS {
-        let mut acts = vec![Act::Leave];
-        if count > 0 {
-            acts.insert(0, Act::Click("Add one"));
-        }
+        // Letting go of the button counts, from the second round on.
+        let acts = vec![Act::Release, Act::Leave];
         shots.push(small(shot(format!("counter-{count}"), acts)));
         shots.push(small(shot(
             format!("counter-{count}-over"),
             vec![Act::Hover("Add one")],
+        )));
+        shots.push(small(shot(
+            format!("counter-{count}-down"),
+            vec![Act::Press("Add one")],
         )));
     }
     shots
