@@ -20,8 +20,8 @@ SECONDS_FOR_KEYBOARD = 5
 # The screen's own header: width, height, pixel format and color space.
 HEADER_BYTES = 16
 # Where things are, as shares of the screen's width and height.
-TYPING_FIELD = (0.5, 0.09)
-TYPING_FIELD_ENDS = 0.16
+TYPING_FIELD = (0.5, 0.15)
+TYPING_FIELD_ENDS = 0.21
 LOG_LINES = 80
 LOG_WORDS = [APP, "Rust", "AndroidRuntime", "DEBUG", "kroma", "ulkan"]
 MIDDLE_ROW_KEYS = [(0.2, 0.83), (0.4, 0.83), (0.6, 0.83)]
