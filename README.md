@@ -53,8 +53,8 @@ Kroma is at its first window: nothing is on crates.io, and the API will still ch
 - **Works:** text, buttons, toggles, sliders, pictures, rows, columns, cards, themes, motion,
   mouse, touch, keyboard focus and screen reader names.
 - **Missing:** text fields, scrolling, menus, tables, docking and 3D views.
-- **Systems:** Windows and Linux are tested on every push. Android and macOS have the code paths
-  but no finished support.
+- **Systems:** Windows and Linux are tested on every push. On Android a check app opens, draws and
+  takes typed text in an emulator, but there is no finished support. macOS has never been tried.
 
 ## Trying it
 
@@ -87,6 +87,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cd judges && cargo test --release    # Kroma's layout against taffy's
 tools/crate-count.sh                 # outside crates per system
 ```
+
+[`bench`](bench) has the same counter in egui, iced, Slint and GPUI, with what each one measured.
+[`lab`](lab) has the checks that need a person's eyes and fingers.
 
 The font inside Kroma is Inter, under the [SIL Open Font License](crates/kroma-text/fonts/OFL.txt).
 Kroma itself is under the [MIT license](LICENSE).

@@ -17,6 +17,7 @@ BLOCK_YELLOW = bytes([0xFF, 0xC8, 0x57, 0xFF])
 LEAST_YELLOW = 1000
 STARTS = 12
 SECONDS_TO_OPEN = 60
+SECONDS_BEFORE_TOUCH = 3
 SECONDS_FOR_KEYBOARD = 5
 # The screen's own header: width, height, pixel format and color space.
 HEADER_BYTES = 16
@@ -98,11 +99,13 @@ def try_out(apk, folder):
     # A phone that starts an app is busy in a different way each time, so once proves little.
     for _ in range(STARTS):
         adb("shell", "am", "force-stop", APP)
-        adb("shell", "am", "start", "-n", f"{APP}/.LabActivity")
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
         screen = wait_until_drawn()
     save_picture(folder, "opened")
     print(f"it opened and drew its buttons {STARTS} times")
 
+    # A window shows a moment before it takes touches.
+    time.sleep(SECONDS_BEFORE_TOUCH)
     tap(screen, TYPING_FIELD)
     time.sleep(SECONDS_FOR_KEYBOARD)
     save_picture(folder, "keyboard")
