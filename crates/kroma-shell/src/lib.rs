@@ -1,9 +1,9 @@
 //! Opens Kroma's window and passes on what the user does in it. The window library and the
 //! screen reader library are only named in here.
 
-mod access;
 mod app;
 mod events;
+mod reader;
 
 use std::fmt;
 
@@ -15,6 +15,7 @@ use kroma_text::Text;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 use app::App;
+use reader::Message;
 
 /// What Android hands to an app when it starts.
 #[cfg(target_os = "android")]
@@ -85,7 +86,7 @@ pub fn run(
 }
 
 fn start(
-    mut events: winit::event_loop::EventLoopBuilder<accesskit_winit::Event>,
+    mut events: winit::event_loop::EventLoopBuilder<Message>,
     options: Options,
     text: Text,
     view: impl FnMut(&mut Builder) + 'static,

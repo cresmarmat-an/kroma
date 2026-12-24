@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use accesskit_winit::{Adapter, Event as AccessEvent, WindowEvent as AccessWindowEvent};
 use kroma_core::engine::{Engine, View, Viewport};
 use kroma_core::geometry::Size;
 use kroma_core::theme::Theme;
@@ -16,7 +15,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{Theme as SystemTheme, Window, WindowId};
 
-use crate::{Options, ShellError, access, events};
+use crate::reader::{Message, Request, ScreenReader};
+use crate::{Options, ShellError, events};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
@@ -27,14 +27,14 @@ const MOST_RESTARTS: u32 = 3;
 struct Open {
     window: Arc<Window>,
     renderer: WindowRenderer,
-    access: Adapter,
+    reader: ScreenReader,
 }
 
 pub(crate) struct App {
     options: Options,
     text: Text,
     view: Box<View<'static>>,
-    proxy: EventLoopProxy<AccessEvent>,
+    proxy: EventLoopProxy<Message>,
     engine: Engine,
     open: Option<Open>,
     modifiers: ModifiersState,
@@ -48,7 +48,7 @@ impl App {
         options: Options,
         text: Text,
         view: Box<View<'static>>,
-        proxy: EventLoopProxy<AccessEvent>,
+        proxy: EventLoopProxy<Message>,
     ) -> Self {
         let theme = options.theme.clone().unwrap_or_else(Theme::light);
         Self {
@@ -81,13 +81,13 @@ impl App {
             .create_window(attributes)
             .map_err(|error| ShellError::NoWindow(error.to_string()))?;
         let window = Arc::new(window);
-        let access = Adapter::with_event_loop_proxy(events, &window, self.proxy.clone());
+        let reader = ScreenReader::new(events, &window, self.proxy.clone());
         let renderer = connect(events, &window)?;
         self.follow_system_theme(window.theme());
         self.open = Some(Open {
             window,
             renderer,
-            access,
+            reader,
         });
         self.draw(events);
         if let Some(open) = &self.open {
@@ -169,11 +169,8 @@ impl App {
 
     fn tell_screen_reader(&mut self) {
         if let Some(open) = &mut self.open {
-            let Self {
-                engine, options, ..
-            } = self;
-            open.access
-                .update_if_active(|| access::describe(engine, &options.title));
+            let scale = open.window.scale_factor();
+            open.reader.update(&self.engine, &self.options.title, scale);
         }
     }
 
@@ -200,7 +197,7 @@ fn connect(events: &ActiveEventLoop, window: &Arc<Window>) -> Result<WindowRende
     )?)
 }
 
-impl ApplicationHandler<AccessEvent> for App {
+impl ApplicationHandler<Message> for App {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.open.is_none()
             && let Err(error) = self.open_window(events)
@@ -222,21 +219,25 @@ impl ApplicationHandler<AccessEvent> for App {
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, event: AccessEvent) {
-        match event.window_event {
-            AccessWindowEvent::InitialTreeRequested => self.tell_screen_reader(),
-            AccessWindowEvent::ActionRequested(request) => {
-                if access::translate(&request).is_some_and(|event| self.engine.handle(event)) {
-                    self.redraw();
-                }
+    fn user_event(&mut self, _: &ActiveEventLoop, message: Message) {
+        let Some(request) = ScreenReader::read(&message) else {
+            return;
+        };
+        let changed = match request {
+            Request::Describe => {
+                self.tell_screen_reader();
+                false
             }
-            AccessWindowEvent::AccessibilityDeactivated => {}
+            Request::Act(event) => self.engine.handle(event),
+        };
+        if changed {
+            self.redraw();
         }
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.open else { return };
-        open.access.process_event(&open.window, &event);
+        open.reader.window_changed(&open.window, &event);
         let scale = open.window.scale_factor();
         match event {
             WindowEvent::CloseRequested => events.exit(),

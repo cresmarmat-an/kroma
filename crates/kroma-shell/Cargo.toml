@@ -8,12 +8,15 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-accesskit.workspace = true
-accesskit_winit.workspace = true
 kroma-core.workspace = true
 kroma-render.workspace = true
 kroma-text.workspace = true
 winit.workspace = true
+
+# The Android side of this library only works with a second Android library, GameActivity.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+accesskit.workspace = true
+accesskit_winit.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { workspace = true, features = ["android-native-activity"] }

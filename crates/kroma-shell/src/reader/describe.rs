@@ -1,8 +1,8 @@
-//! Tells screen readers what is in the window, and passes on what they ask for.
+//! Puts Kroma's elements into the screen reader library's words, and its requests into Kroma's.
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Node, NodeId, Rect, Role as ReaderRole, Toggled, TreeId,
-    TreeInfo, TreeUpdate,
+    Action, ActionData, ActionRequest, Affine, Node, NodeId, Rect, Role as ReaderRole, Toggled,
+    TreeId, TreeInfo, TreeUpdate,
 };
 use kroma_core::engine::Engine;
 use kroma_core::id::Id;
@@ -10,7 +10,7 @@ use kroma_core::input::Event;
 use kroma_core::semantics::{Role, SemanticNode};
 
 /// The whole window as the screen reader library wants it.
-pub(crate) fn describe(engine: &Engine, title: &str) -> TreeUpdate {
+pub(super) fn describe(engine: &Engine, title: &str, scale: f64) -> TreeUpdate {
     let elements = engine.semantics();
     let mut nodes: Vec<(NodeId, Node)> = elements
         .iter()
@@ -30,6 +30,8 @@ pub(crate) fn describe(engine: &Engine, title: &str) -> TreeUpdate {
     if let Some((_, window)) = nodes.first_mut() {
         window.set_role(ReaderRole::Window);
         window.set_label(title);
+        // The elements are measured in logical pixels, and screen readers point at real ones.
+        window.set_transform(Affine::scale(scale));
     }
     TreeUpdate {
         nodes,
@@ -40,7 +42,7 @@ pub(crate) fn describe(engine: &Engine, title: &str) -> TreeUpdate {
 }
 
 /// What a screen reader's request means to the elements.
-pub(crate) fn translate(request: &ActionRequest) -> Option<Event> {
+pub(super) fn translate(request: &ActionRequest) -> Option<Event> {
     let id = Id::from_number(request.target_node.0);
     match (request.action, &request.data) {
         (Action::Click, _) => Some(Event::Activate(id)),
