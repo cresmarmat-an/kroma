@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 APP = "dev.kroma.lab"
@@ -21,6 +22,8 @@ HEADER_BYTES = 16
 # Where things are, as shares of the screen's width and height.
 TYPING_FIELD = (0.5, 0.09)
 TYPING_FIELD_ENDS = 0.16
+LOG_LINES = 80
+LOG_WORDS = [APP, "Rust", "AndroidRuntime", "DEBUG", "kroma", "ulkan"]
 MIDDLE_ROW_KEYS = [(0.2, 0.83), (0.4, 0.83), (0.6, 0.83)]
 
 
@@ -64,10 +67,27 @@ def wait_until_drawn():
     raise RuntimeError(f"the phone check drew nothing in {SECONDS_TO_OPEN} s")
 
 
+def explain(folder):
+    """Prints what the phone showed and said, for someone who can only read the log."""
+    save_picture(folder, "failed")
+    screen = Screen()
+    colors = Counter(
+        screen.pixels[place : place + 4].hex() for place in range(0, len(screen.pixels), 4)
+    )
+    print(f"screen {screen.width}x{screen.height}, most common colors {colors.most_common(6)}")
+    windows = adb("shell", "dumpsys", "window").decode(errors="replace")
+    print("\n".join(line for line in windows.splitlines() if "mCurrentFocus" in line))
+    process = subprocess.run(["adb", "shell", "pidof", APP], capture_output=True).stdout.split()
+    print("the app is running" if process else "the app is gone")
+    log = adb("logcat", "-d", "-v", "brief").decode(errors="replace").splitlines()
+    told = [line for line in log if any(word in line for word in LOG_WORDS)]
+    print("\n".join(told[-LOG_LINES:]))
+
+
 def try_out(apk, folder):
     adb("install", "-r", apk)
     adb("logcat", "-c")
-    adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
+    print(adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity").decode().strip())
     screen = wait_until_drawn()
     save_picture(folder, "opened")
     print("it opened and drew its buttons")
@@ -95,9 +115,7 @@ def main():
     try:
         try_out(apk, folder)
     except (RuntimeError, subprocess.CalledProcessError) as error:
-        save_picture(folder, "failed")
-        log = adb("logcat", "-d", "RustStdoutStderr:V", "AndroidRuntime:E", "DEBUG:F", "*:S")
-        print(log.decode(errors="replace")[-6000:])
+        explain(folder)
         sys.exit(f"failed: {error}")
 
 
