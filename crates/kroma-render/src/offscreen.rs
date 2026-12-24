@@ -3,7 +3,7 @@
 use kroma_core::text::TextEngine;
 
 use crate::Scene;
-use crate::gpu::{Gpu, RenderError};
+use crate::gpu::{self, Gpu, RenderError};
 use crate::renderer::Renderer;
 
 /// Draws scenes into memory.
@@ -16,7 +16,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 impl Offscreen {
     /// Connects to a GPU without opening a window.
     pub fn new() -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = gpu::start(None);
         let gpu = Gpu::connect(&instance, None)?;
         Ok(Self {
             renderer: Renderer::new(gpu, FORMAT),
@@ -100,9 +100,37 @@ impl Offscreen {
             .get_mapped_range()
             .map_err(|error| failed(error.to_string()))?;
         let rows = mapped.chunks_exact(padded_row as usize);
-        Ok(rows
+        let mut pixels: Vec<u8> = rows
             .flat_map(|padded| &padded[..row as usize])
             .copied()
-            .collect())
+            .collect();
+        for pixel in pixels.as_chunks_mut().0 {
+            *pixel = straight(*pixel);
+        }
+        Ok(pixels)
+    }
+}
+
+/// The GPU works with colors that are already dimmed by their opacity. Picture files don't.
+fn straight([red, green, blue, opacity]: [u8; 4]) -> [u8; 4] {
+    let whole = u32::from(opacity);
+    let part = |dimmed: u8| match whole {
+        0 => 0,
+        // Rounding on the GPU can leave a color a little brighter than its opacity allows.
+        _ => ((u32::from(dimmed) * 255 + whole / 2) / whole).min(255) as u8,
+    };
+    [part(red), part(green), part(blue), opacity]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn see_through_colors_keep_their_brightness() {
+        assert_eq!(straight([128, 64, 0, 128]), [255, 128, 0, 128]);
+        assert_eq!(straight([10, 20, 30, 255]), [10, 20, 30, 255]);
+        assert_eq!(straight([0, 0, 0, 0]), [0, 0, 0, 0]);
+        assert_eq!(straight([201, 0, 0, 200]), [255, 0, 0, 200]);
     }
 }

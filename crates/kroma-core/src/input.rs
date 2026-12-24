@@ -332,6 +332,14 @@ impl Input {
         self.contacts.get(&pointer)?.pressed
     }
 
+    /// Where the pointer is that holds an element down.
+    pub fn holding(&self, id: Id) -> Option<Point> {
+        let mut contacts = self.contacts.values();
+        contacts
+            .find(|contact| contact.pressed == Some(id))
+            .map(|contact| contact.position)
+    }
+
     /// Whether a pointer holds something that is meant to be dragged.
     pub fn drags(&self, pointer: Pointer, targets: &[Target]) -> bool {
         let pressed = self

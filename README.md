@@ -1,14 +1,29 @@
-<p align="center">
-  <img src="assets/icon.svg" alt="Kroma icon" width="128" height="128" />
-</p>
-
-<h1 align="center">Kroma</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/title-dark.png" />
+    <img src="assets/title-light.png" alt="Kroma" width="440" />
+  </picture>
+</h1>
 
 <p align="center">
   <a href="https://github.com/cresmarmat-an/kroma/actions/workflows/ci.yml"><img src="https://github.com/cresmarmat-an/kroma/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
 </p>
 
 <p align="center">An easy, GPU-drawn UI framework in Rust for desktop apps and tools.</p>
+
+<p align="center">
+  <img src="assets/ember.png" alt="Ember, an editor for game effects: presets on the left, connected nodes with a burning campfire in the middle, a color wheel and sliders on the right, and a timeline below" width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/ember-nodes.png" alt="Close-up of three nodes: waves of noise, turbulence values, and a violet gradient with four handles" width="32%" />
+  <img src="assets/ember-output.png" alt="Close-up of the output node with a teal flame" width="32%" />
+  <img src="assets/ember-wheel.png" alt="Close-up of four color swatches above a color wheel" width="32%" />
+</p>
+
+This is [Ember](crates/kroma/examples/ember), an example app that edits game effects. Kroma draws
+every pixel, the flame and the name at the top included. The nodes, the wheel, the timeline and the
+search all work: `cargo run --release --example ember`.
 
 A whole Kroma app is one function and your own plain variables:
 
@@ -66,13 +81,14 @@ There are four levels, and you only go as deep as you need:
 
 Kroma is at its first window: nothing is on crates.io, and the API will still change.
 
-- **Works:** text, text fields, buttons, toggles, sliders, pictures, rows, columns, cards, scrolling, lists
-  of any length, themes, motion, mouse, touch, keyboard focus and screen reader names.
+- **Works:** text, text fields, buttons, toggles, sliders, pictures, rows, columns, cards,
+  scrolling, lists of any length, themes, motion, mouse, touch, keyboard focus and screen reader names.
 - **Missing controls:** text fields with several lines, menus, tables, docking and 3D views.
 - **Missing effects:** glass blur, your own shaders, shadows under paths, blend modes, and text
   that is italic, spaced out or bent along a path.
 - **Systems:** Windows and Linux are tested on every push. On Android a check app opens, draws and
-  takes typed text in an emulator, but there is no finished support. macOS has never been tried.
+  takes typed text in an emulator, but there is no finished support. On macOS and iPhones only
+  building has been checked so far.
 
 ## Trying it
 
@@ -80,6 +96,7 @@ You need Rust 1.96 or later. On Linux you also need a Vulkan or OpenGL driver, w
 desktop has.
 
 ```sh
+cargo run --release --example ember
 cargo run --release --example counter
 cargo run --release --example looks
 cargo run --release --example console

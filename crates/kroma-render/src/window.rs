@@ -3,7 +3,7 @@
 use kroma_core::text::TextEngine;
 
 use crate::Scene;
-use crate::gpu::{Gpu, RenderError};
+use crate::gpu::{self, Gpu, RenderError};
 use crate::renderer::Renderer;
 
 /// What became of a frame.
@@ -37,11 +37,7 @@ impl WindowRenderer {
         width: u32,
         height: u32,
     ) -> Result<Self, RenderError> {
-        let mut options = wgpu::InstanceDescriptor::new_without_display_handle();
-        if let Some(display) = display {
-            options = options.with_display_handle(display);
-        }
-        let instance = wgpu::Instance::new(options);
+        let instance = gpu::start(display);
         let surface = instance
             .create_surface(window)
             .map_err(|error| RenderError::NoSurface(error.to_string()))?;

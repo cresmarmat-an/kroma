@@ -33,6 +33,20 @@ impl fmt::Display for RenderError {
 
 impl std::error::Error for RenderError {}
 
+/// Starts the GPU library. `display` is the system's connection to the screen, if there is one.
+pub(crate) fn start(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
+    let mut options = wgpu::InstanceDescriptor::new_without_display_handle();
+    options.display = display;
+    if cfg!(target_abi = "sim") {
+        /*
+            The library tries out a rare feature when it starts, and an iPhone simulator ends the
+            app for that. This flag leaves the feature alone, and Kroma never needs it.
+        */
+        options.flags |= wgpu::InstanceFlags::STRICT_WEBGPU_COMPLIANCE;
+    }
+    wgpu::Instance::new(options)
+}
+
 /// A working connection to a GPU.
 pub(crate) struct Gpu {
     pub adapter: wgpu::Adapter,

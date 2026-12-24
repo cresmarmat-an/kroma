@@ -195,3 +195,20 @@ fn text_is_as_sharp_as_the_pixels_allow() -> Result<(), TestError> {
     );
     Ok(())
 }
+
+#[test]
+fn a_held_control_knows_where_the_pointer_is() -> Result<(), TestError> {
+    let (seen, wrote) = shared(None);
+    let mut app = Tester::new(move |ui| {
+        let mut pad = ui.custom(Role::Slider, "Pad").size(100.0, 60.0);
+        wrote.set(pad.held_at().map(|point| (point.x, point.y)));
+        pad.draw(|_: &mut Painter, _: &State| {});
+    });
+    assert_eq!(seen.get(), None);
+
+    app.press("Pad")?;
+    assert_eq!(seen.get(), Some((50.0, 30.0)));
+    app.release();
+    assert_eq!(seen.get(), None);
+    Ok(())
+}

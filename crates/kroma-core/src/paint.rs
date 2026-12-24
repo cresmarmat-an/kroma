@@ -136,7 +136,8 @@ impl Painter<'_> {
     }
 
     /// Draws a circle.
-    pub fn circle(&mut self, center: Point, radius: f32, fill: impl Into<Fill>) {
+    pub fn circle(&mut self, center: impl Into<Point>, radius: f32, fill: impl Into<Fill>) {
+        let center = center.into();
         let size = radius * 2.0;
         self.rounded(
             Area::new(center.x - radius, center.y - radius, size, size),

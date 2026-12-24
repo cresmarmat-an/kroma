@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 
 use kroma_core::builder::{Builder, ElementRef};
 use kroma_core::element::Element;
+use kroma_core::geometry::Point;
 use kroma_core::input::Sense;
 use kroma_core::layout::Length;
 use kroma_core::look::Look;
@@ -94,6 +95,11 @@ impl<'a, 'b> Custom<'a, 'b> {
     /// How far it was dragged to the right since the last frame, in logical pixels.
     pub fn dragged_across(&self) -> f32 {
         self.builder.interaction(self.element).dragged.x
+    }
+
+    /// Where a pointer holds it down, measured from its top left corner.
+    pub fn held_at(&mut self) -> Option<Point> {
+        self.builder.held_at(self.element)
     }
 
     /// Finishes the control with the way it is drawn.

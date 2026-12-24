@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::edit::{Editors, Shown};
 use crate::element::{Element, Tree};
-use crate::geometry::{Area, Size};
+use crate::geometry::{Area, Point, Size};
 use crate::hash::FastHasher;
 use crate::id::Id;
 use crate::input::{Input, Interaction, Target};
@@ -234,6 +234,15 @@ impl Builder<'_> {
     /// Whether the user has just pressed Enter in a text field.
     pub fn is_submitted(&self, element: ElementRef) -> bool {
         self.tree.nodes[element.0].element.submitted
+    }
+
+    /// Where a pointer holds an element down, from the element's top left corner.
+    pub fn held_at(&mut self, element: ElementRef) -> Option<Point> {
+        *self.reads_hover = true;
+        let id = self.id(element);
+        let target = self.targets.iter().find(|target| target.id == id)?;
+        let point = target.transform.undo(self.input.holding(id)?);
+        Some(Point::new(point.x - target.area.x, point.y - target.area.y))
     }
 
     /// Sets the number an element reports to screen readers and to its look.
