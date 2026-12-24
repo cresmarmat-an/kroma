@@ -1,0 +1,165 @@
+//! Draws a scene into any texture.
+
+use kroma_core::paint::Primitive;
+use kroma_core::text::TextEngine;
+
+use crate::Scene;
+use crate::atlas::Atlas;
+use crate::batch::{Batches, INSTANCE_BYTES, Letters};
+use crate::gpu::Gpu;
+use crate::pictures::Pictures;
+use crate::pipeline::{Pipeline, UNIFORM_BYTES};
+
+/// Everything on the GPU that lasts from frame to frame.
+pub(crate) struct Renderer {
+    pub gpu: Gpu,
+    pipeline: Pipeline,
+    window: wgpu::Buffer,
+    instances: wgpu::Buffer,
+    atlas: Atlas,
+    pictures: Pictures,
+    batches: Batches,
+}
+
+/// Room for this many things before the buffer has to grow.
+const FIRST_INSTANCES: u64 = 256;
+
+impl Renderer {
+    pub fn new(gpu: Gpu, format: wgpu::TextureFormat) -> Self {
+        let device = &gpu.device;
+        let window = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kroma window"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            pipeline: Pipeline::new(device, format),
+            window,
+            instances: instance_buffer(device, FIRST_INSTANCES * INSTANCE_BYTES),
+            atlas: Atlas::new(device),
+            pictures: Pictures::default(),
+            batches: Batches::default(),
+            gpu,
+        }
+    }
+
+    /// Draws a scene over the whole texture and hands it to the GPU.
+    pub fn draw(&mut self, scene: Scene, engine: &mut dyn TextEngine, target: &wgpu::Texture) {
+        self.collect(scene, engine);
+        self.send(target.width(), target.height());
+
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("kroma"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("kroma"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear_color(scene)),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..wgpu::RenderPassDescriptor::default()
+            });
+            pass.set_pipeline(&self.pipeline.pipeline);
+            pass.set_vertex_buffer(0, self.instances.slice(..));
+            for batch in &self.batches.batches {
+                pass.set_bind_group(0, &self.bind(batch.picture), &[]);
+                pass.draw(0..4, batch.instances.clone());
+            }
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+    }
+
+    /// Turns the scene into batches, making the letter atlas larger until everything fits.
+    fn collect(&mut self, scene: Scene, engine: &mut dyn TextEngine) {
+        let Gpu { device, queue, .. } = &self.gpu;
+        self.pictures.begin_frame();
+        for primitive in scene.primitives {
+            if let Primitive::Image { image, .. } = primitive {
+                self.pictures.load(device, queue, image);
+            }
+        }
+        loop {
+            let mut letters = Letters {
+                atlas: &mut self.atlas,
+                queue,
+                engine: &mut *engine,
+            };
+            let filled = self
+                .batches
+                .fill(scene.primitives, scene.scale, &mut letters);
+            // An atlas that can't grow is still emptied once, which drops letters not in use.
+            if filled.is_ok() || !self.atlas.enlarge(device) {
+                break;
+            }
+        }
+    }
+
+    fn send(&mut self, width: u32, height: u32) {
+        let Gpu { device, queue, .. } = &self.gpu;
+        let window = [width as f32, height as f32, 0.0, 0.0].map(f32::to_ne_bytes);
+        queue.write_buffer(&self.window, 0, window.as_flattened());
+        let needed = self.batches.bytes.len() as u64;
+        if needed > self.instances.size() {
+            self.instances = instance_buffer(device, needed.next_power_of_two());
+        }
+        if needed > 0 {
+            queue.write_buffer(&self.instances, 0, &self.batches.bytes);
+        }
+    }
+
+    fn bind(&self, picture: Option<u64>) -> wgpu::BindGroup {
+        let [plain, colored] = self.atlas.views();
+        let colored = picture
+            .and_then(|id| self.pictures.view(id))
+            .unwrap_or(&colored);
+        let resources = [
+            self.window.as_entire_binding(),
+            wgpu::BindingResource::Sampler(&self.pipeline.sampler),
+            wgpu::BindingResource::TextureView(&plain),
+            wgpu::BindingResource::TextureView(colored),
+        ];
+        let mut binding = 0..;
+        let entries = resources.map(|resource| wgpu::BindGroupEntry {
+            binding: binding.next().unwrap_or_default(),
+            resource,
+        });
+        self.gpu
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("kroma"),
+                layout: &self.pipeline.bindings,
+                entries: &entries,
+            })
+    }
+}
+
+fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("kroma instances"),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn clear_color(scene: Scene) -> wgpu::Color {
+    let color = scene.background;
+    let weigh = |part: f32| f64::from(part * color.opacity);
+    wgpu::Color {
+        r: weigh(color.red),
+        g: weigh(color.green),
+        b: weigh(color.blue),
+        a: f64::from(color.opacity),
+    }
+}

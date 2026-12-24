@@ -1,0 +1,107 @@
+//! Finds a GPU, and falls back to drawing on the processor when there is none.
+
+use std::fmt;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+
+/// Why nothing can be drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RenderError {
+    /// The computer offers no way to draw, not even a slow one.
+    NoAdapter(String),
+    /// The graphics driver refused to start.
+    NoDevice(String),
+    /// The window can't be drawn to.
+    NoSurface(String),
+    /// Reading a picture back from the GPU failed.
+    NoReadback(String),
+}
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::NoAdapter(cause) => write!(formatter, "no graphics adapter was found: {cause}"),
+            Self::NoDevice(cause) => write!(formatter, "the graphics driver didn't start: {cause}"),
+            Self::NoSurface(cause) => write!(formatter, "the window can't be drawn to: {cause}"),
+            Self::NoReadback(cause) => write!(formatter, "the picture can't be read: {cause}"),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+/// A working connection to a GPU.
+pub(crate) struct Gpu {
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    lost: Arc<AtomicBool>,
+}
+
+impl Gpu {
+    /// Connects to the best adapter that can show `surface`, or to any if there is none.
+    pub fn connect(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface>,
+    ) -> Result<Self, RenderError> {
+        let request = |force_fallback_adapter| {
+            wait(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                // UI is light work. A laptop's saving GPU does it and leaves the battery alone.
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter,
+                compatible_surface: surface,
+                apply_limit_buckets: false,
+            }))
+        };
+        let adapter = request(false)
+            .or_else(|_| request(true))
+            .map_err(|error| RenderError::NoAdapter(error.to_string()))?;
+        let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        let (device, queue) = wait(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("kroma"),
+            required_limits: limits,
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..wgpu::DeviceDescriptor::default()
+        }))
+        .map_err(|error| RenderError::NoDevice(error.to_string()))?;
+
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |_, _| flag.store(true, Ordering::Release));
+        Ok(Self {
+            adapter,
+            device,
+            queue,
+            lost,
+        })
+    }
+
+    /// Whether the driver was updated, crashed or unplugged, so everything has to be made anew.
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
+    }
+}
+
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Runs a future to its end on this thread.
+pub(crate) fn wait<T>(future: impl Future<Output = T>) -> T {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(result) => return result,
+            Poll::Pending => thread::park(),
+        }
+    }
+}
