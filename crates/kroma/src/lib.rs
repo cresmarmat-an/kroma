@@ -33,7 +33,7 @@ pub use kroma_core::fill::Fill;
 pub use kroma_core::geometry::{Area, Insets, Point, Size};
 pub use kroma_core::image::{Image, WrongPixelCount};
 pub use kroma_core::layout::{Align, Justify, Length};
-pub use kroma_core::look::{Look, State};
+pub use kroma_core::look::{Field, Look, State};
 pub use kroma_core::paint::{Painter, TextPlace};
 pub use kroma_core::path::{Path, Stroke, SvgPathError};
 pub use kroma_core::semantics::{Role, Value};

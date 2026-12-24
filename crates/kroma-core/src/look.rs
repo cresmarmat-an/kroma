@@ -1,5 +1,6 @@
 //! How a control is drawn, kept apart from what it does.
 
+use crate::edit::Shown;
 use crate::geometry::{Area, Insets};
 use crate::paint::{Painter, TextPlace};
 use crate::semantics::Value;
@@ -27,6 +28,8 @@ pub struct State<'a> {
     pub on: bool,
     /// Its number, for controls that have one.
     pub value: Option<Value>,
+    /// What it shows if it is a text field. [`Painter::field`] draws that.
+    pub field: Option<Field<'a>>,
     /// How far into being hovered it is, from 0 to 1. This one moves smoothly.
     pub hover_amount: f32,
     /// How far into being pressed it is, from 0 to 1. This one moves smoothly.
@@ -37,6 +40,30 @@ pub struct State<'a> {
     pub style: &'a Visual,
     /// The theme around the control.
     pub theme: &'a Theme,
+}
+
+/// What a text field shows right now.
+#[derive(Clone, Copy, Debug)]
+pub struct Field<'a> {
+    pub(crate) shown: &'a Shown,
+    /// How far a line that is too long has moved to the left.
+    pub(crate) moved: f32,
+    /// Whether the user is in the field, so its selection shows.
+    pub(crate) edited: bool,
+    /// Whether the caret isn't blinked away right now.
+    pub(crate) caret_shows: bool,
+}
+
+impl<'a> Field<'a> {
+    /// The text, or a dot for each letter of a secret.
+    pub fn text(&self) -> &'a str {
+        &self.shown.text
+    }
+
+    /// What an empty field says about what belongs in it.
+    pub fn hint(&self) -> &'a str {
+        &self.shown.hint
+    }
 }
 
 impl State<'_> {
@@ -93,6 +120,31 @@ pub fn label_look(paint: &mut Painter, state: &State) {
     paint.panel(state.area, state.style);
     paint.text(state.content(), state.label, state.style.text);
 }
+
+/// The look of a text field: the background, the text, and an edge that shows where typing goes.
+pub struct FieldLook;
+
+impl Look for FieldLook {
+    fn draw(&self, paint: &mut Painter, state: &State) {
+        paint.panel(state.area, state.style);
+        paint.field(state);
+        if state.focused {
+            paint.outline(
+                state.area,
+                state.style.radius,
+                FIELD_EDGE,
+                state.theme.accent,
+            );
+        }
+    }
+
+    fn draws_focus(&self) -> bool {
+        true
+    }
+}
+
+/// The edge of a text field that has the keyboard, in logical pixels.
+const FIELD_EDGE: f32 = 2.0;
 
 /// The look of the handle that shows how far something is scrolled. It gets wider for the mouse.
 pub fn scroll_bar_look(paint: &mut Painter, handle: &State) {

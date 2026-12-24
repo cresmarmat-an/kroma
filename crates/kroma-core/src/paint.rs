@@ -3,9 +3,11 @@
 use std::rc::Rc;
 
 use crate::color::{CLEAR, Color};
+use crate::edit::Shown;
 use crate::fill::Fill;
 use crate::geometry::{Area, Point, Size};
 use crate::image::Image;
+use crate::look::{Field, State};
 use crate::path::{Path, Stroke};
 use crate::style::{Border, Shadow, Visual};
 use crate::text::{ShapedText, TextCache, TextEngine, TextSpec};
@@ -233,6 +235,84 @@ impl Painter<'_> {
         });
     }
 
+    /**
+        Writes the text of a text field, with its hint, its selection and its caret. It goes
+        between the paddings of the control's style, because that is where clicks look for it.
+    */
+    pub fn field(&mut self, state: &State) {
+        let Some(field) = &state.field else {
+            return;
+        };
+        let inside = state.content();
+        let room = Area::new(
+            inside.x,
+            state.area.y,
+            inside.width + CARET_WIDTH,
+            state.area.height,
+        );
+        self.clipped(room, 0.0, |paint| paint.field_line(field, state, inside));
+    }
+
+    fn field_line(&mut self, field: &Field, state: &State, inside: Area) {
+        let Shown {
+            text,
+            selected,
+            caret,
+            composing,
+            ..
+        } = field.shown;
+        let spec = TextSpec {
+            text: text.clone(),
+            ..self.font.clone()
+        };
+        let line = self.cache.line(self.engine, &spec);
+        let left = inside.x - field.moved;
+        let top = self.whole(inside.center().y - line.height / 2.0);
+        let stretch = |(from, to): (f32, f32), y: f32, height: f32| {
+            Area::new(left + from, y, to - from, height)
+        };
+        if field.edited {
+            for part in line.stretches(selected) {
+                let color = state.theme.accent.alpha(SELECTION_OPACITY);
+                self.rect(stretch(part, top, line.height), color);
+            }
+        }
+        if text.is_empty() {
+            let hint = field.shown.hint.clone();
+            self.words(Point::new(left, top), hint, state.theme.text_quiet);
+        } else {
+            self.words(Point::new(left, top), text.clone(), state.style.text);
+        }
+        for part in line.stretches(composing) {
+            let bottom = top + line.height;
+            self.rect(stretch(part, bottom, 1.0), state.style.text);
+        }
+        if field.caret_shows {
+            let x = self.whole(left + line.x(*caret));
+            let width = self.whole(CARET_WIDTH).max(self.pixel);
+            self.rect(Area::new(x, top, width, line.height), state.style.text);
+        }
+    }
+
+    /// The closest whole physical pixel.
+    fn whole(&self, length: f32) -> f32 {
+        (length / self.pixel).round() * self.pixel
+    }
+
+    /// Writes one line that starts at a point.
+    fn words(&mut self, origin: Point, text: Rc<str>, color: Color) {
+        let spec = TextSpec {
+            text,
+            ..self.font.clone()
+        };
+        let shaped = self.cache.shape(self.engine, &spec, None);
+        self.push(Drawing::Text {
+            text: shaped,
+            origin,
+            fill: Fill::from(color).fade(self.opacity),
+        });
+    }
+
     /// Writes everything `draw` writes in another size and weight. 400 is normal and 700 is bold.
     pub fn lettered(&mut self, size: f32, weight: f32, draw: impl FnOnce(&mut Self)) {
         let other = TextSpec {
@@ -350,6 +430,11 @@ impl Painter<'_> {
         });
     }
 }
+
+/// Width of the caret in a text field, in logical pixels.
+pub(crate) const CARET_WIDTH: f32 = 1.5;
+/// How much of the theme's accent lies over selected text.
+const SELECTION_OPACITY: f32 = 0.3;
 
 impl Clip {
     /// Both clips at once, as far as one area can express that.

@@ -28,7 +28,7 @@ impl Engine {
                 let ids: Vec<Id> = under.iter().map(|(id, _)| *id).collect();
                 (self.scrolls.scroll(&ids, distance, smooth), None)
             }
-            Event::Down(pointer) => self.scroll_down(pointer, event),
+            Event::Down(pointer) | Event::DownAgain(pointer, _) => self.scroll_down(pointer, event),
             Event::Moved(pointer, position) => self.scroll_move(pointer, position, event),
             Event::Up(pointer) | Event::Left(pointer) => {
                 let scrolled = self.scrolls.release(pointer);
@@ -129,26 +129,14 @@ impl Engine {
             Key::PageDown => axis.point(page),
             Key::Home => return self.scrolls.go_to(nearest, false),
             Key::End => return self.scrolls.go_to(nearest, true),
-            Key::Tab | Key::Enter | Key::Space => return false,
+            Key::Tab | Key::Enter | Key::Space | Key::Backspace | Key::Delete => return false,
         };
         self.scrolls.scroll(&ids, distance, false)
     }
 
     /// Shows the element that the keyboard or a screen reader just went to.
-    pub(super) fn follow_focus(&mut self, event: Event) -> bool {
-        let went = matches!(
-            event,
-            Event::Focus(_)
-                | Event::Key {
-                    key: Key::Tab,
-                    down: true,
-                    ..
-                }
-        );
-        match self.input.focus() {
-            Some(focus) if went => self.reveal(focus),
-            _ => false,
-        }
+    pub(super) fn follow_focus(&mut self) -> bool {
+        self.input.focus().is_some_and(|focus| self.reveal(focus))
     }
 
     /// Scrolls everything around an element until it shows.
@@ -259,7 +247,7 @@ pub(super) fn draw_handle(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
     let theme = &node.theme;
     let default = Style::new().fill(theme.text_quiet.alpha(0.55));
     let held = scrolls.holds_handle(node.id);
-    let style = theme.style_of("scroll bar").over(default).resolve(
+    let style = theme.style_of("scroll_bar").over(default).resolve(
         near,
         if held { 1.0 } else { 0.0 },
         false,
@@ -272,6 +260,7 @@ pub(super) fn draw_handle(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
         hovered: near > 0.0,
         pressed: held,
         focused: false,
+        field: None,
         disabled: false,
         on: false,
         value: Some(Value {

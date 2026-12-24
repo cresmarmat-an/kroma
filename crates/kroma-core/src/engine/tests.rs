@@ -1,6 +1,7 @@
 use super::*;
 use crate::builder::ElementRef;
 use crate::color::{BLACK, WHITE};
+use crate::edit::TextLine;
 use crate::input::{Key, Pointer};
 use crate::look::label_look;
 use crate::path::Path;
@@ -17,6 +18,10 @@ impl TextEngine for Blocks {
             size,
             runs: Vec::new(),
         }
+    }
+
+    fn line(&mut self, _: &TextSpec, _: f32) -> TextLine {
+        TextLine::default()
     }
 
     fn draw(&mut self, _: u32, _: f32, _: u32, _: f32) -> GlyphImage {
@@ -139,7 +144,7 @@ fn focus_rings_are_drawn_over_any_look() {
     engine.handle(Event::Key {
         key: Key::Tab,
         down: true,
-        shift: false,
+        held: Held::default(),
     });
     assert_eq!(frame(&mut engine, &mut view).primitives.len(), before + 1);
 }

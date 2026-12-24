@@ -14,7 +14,7 @@ use super::Response;
 use crate::Ui;
 
 const LABEL_WEIGHT: f32 = 550.0;
-const DISABLED_OPACITY: f32 = 0.45;
+pub(super) const DISABLED_OPACITY: f32 = 0.45;
 /// How far a color moves towards black or white under the mouse, and when pressed.
 const HOVER_TINT: f32 = 0.07;
 const PRESS_TINT: f32 = 0.12;

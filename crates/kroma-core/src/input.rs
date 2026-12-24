@@ -1,6 +1,7 @@
 //! Turns mouse, finger and key events into clicks and drags on elements.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::geometry::{Area, Point};
 use crate::id::Id;
@@ -26,6 +27,10 @@ pub enum Key {
     Enter,
     /// Clicks when let go.
     Space,
+    /// Takes away the letter before the caret.
+    Backspace,
+    /// Takes away the letter after the caret.
+    Delete,
     /// Less.
     Left,
     /// More.
@@ -44,13 +49,39 @@ pub enum Key {
     PageDown,
 }
 
+/// Keys that change what other keys and clicks mean, while they are held.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Held {
+    /// Goes the other way, or selects on the way.
+    pub shift: bool,
+    /// Goes by words instead of letters. This is Ctrl, or Option on a Mac.
+    pub word: bool,
+}
+
+/// What a key combination asks a text field to do.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Shortcut {
+    /// Selects the whole text.
+    SelectAll,
+    /// Copies the selection.
+    Copy,
+    /// Copies the selection and takes it away.
+    Cut,
+    /// Takes back the last change.
+    Undo,
+    /// Makes a change again that was taken back.
+    Redo,
+}
+
 /// Something the user or a screen reader did.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A pointer is at a new place. A finger that touches down sends this first.
     Moved(Pointer, Point),
     /// The main mouse button or a finger went down where the pointer is.
     Down(Pointer),
+    /// It went down again in the same place soon after, for the second or third time in a row.
+    DownAgain(Pointer, u32),
     /// It was let go.
     Up(Pointer),
     /// The pointer left the window, or the system took the touch away.
@@ -71,11 +102,26 @@ pub enum Event {
         key: Key,
         /// Whether it went down.
         down: bool,
-        /// Whether Shift is held.
-        shift: bool,
+        /// What is held with it.
+        held: Held,
     },
+    /// Other keys are held now than before.
+    Held(Held),
+    /// Letters were typed, or put together from several keys.
+    Typed(Rc<str>),
+    /**
+        Letters that the keyboard may still turn into others, as when writing Chinese, and where
+        its own caret is among them. Empty text means that there are none any more.
+    */
+    Composing(Rc<str>, Option<usize>),
+    /// A key combination for the text field that has the keyboard.
+    Shortcut(Shortcut),
+    /// The user pasted this text.
+    Pasted(Rc<str>),
     /// The window lost the keyboard, so held keys and buttons are let go.
     Blurred,
+    /// The window has the keyboard again.
+    Returned,
     /// A screen reader clicked an element.
     Activate(Id),
     /// A screen reader moved the focus.
@@ -84,6 +130,8 @@ pub enum Event {
     Reveal(Id),
     /// A screen reader set a number.
     SetValue(Id, f32),
+    /// A screen reader put in another text.
+    SetText(Id, Rc<str>),
 }
 
 /// What an element reacts to.
@@ -96,6 +144,8 @@ pub enum Sense {
     Click,
     /// Dragging, and the arrow keys.
     Drag,
+    /// Typing, and selecting with the mouse and the arrow keys.
+    Edit,
 }
 
 /// An element that can be hit, where the last frame drew it.
@@ -174,19 +224,22 @@ pub(crate) struct Changes {
     pub interaction: bool,
     /// Something only looks different, such as a hovered button.
     pub appearance: bool,
+    /// The text field that a finger was let go on.
+    pub tapped: Option<Id>,
 }
 
 impl Input {
     pub fn handle(&mut self, event: Event, targets: &[Target]) -> Changes {
         let before = self.appearance(targets);
+        let mut tapped = None;
         match event {
             Event::Moved(pointer, position) => self.moved(pointer, position, targets),
-            Event::Down(pointer) => self.down(pointer, targets),
-            Event::Up(pointer) => self.up(pointer, targets),
+            Event::Down(pointer) | Event::DownAgain(pointer, _) => self.down(pointer, targets),
+            Event::Up(pointer) => tapped = self.up(pointer, targets),
             Event::Left(pointer) => {
                 self.contacts.remove(&pointer);
             }
-            Event::Key { key, down, shift } => self.key(key, down, shift, targets),
+            Event::Key { key, down, held } => self.key(key, down, held.shift, targets),
             Event::Blurred => {
                 self.space_held = None;
                 self.contacts
@@ -207,12 +260,21 @@ impl Input {
                 }
             }
             Event::SetValue(id, value) => self.interact(id).set = Some(value),
-            // Scrolling is not something that happens to a single element.
-            Event::Scrolled { .. } | Event::Reveal(_) => {}
+            // The engine handles scrolling and typing itself.
+            Event::Scrolled { .. }
+            | Event::Reveal(_)
+            | Event::Held(_)
+            | Event::Returned
+            | Event::Typed(_)
+            | Event::Composing(..)
+            | Event::Shortcut(_)
+            | Event::Pasted(_)
+            | Event::SetText(..) => {}
         }
         Changes {
             interaction: !self.interactions.is_empty(),
             appearance: before != self.appearance(targets),
+            tapped,
         }
     }
 
@@ -265,6 +327,11 @@ impl Input {
         self.contacts.get(&pointer).map(|contact| contact.position)
     }
 
+    /// The element that a pointer holds down.
+    pub fn held(&self, pointer: Pointer) -> Option<Id> {
+        self.contacts.get(&pointer)?.pressed
+    }
+
     /// Whether a pointer holds something that is meant to be dragged.
     pub fn drags(&self, pointer: Pointer, targets: &[Target]) -> bool {
         let pressed = self
@@ -291,10 +358,12 @@ impl Input {
             .map_or(Sense::Nothing, |target| target.sense);
         match key {
             Key::Tab => true,
-            Key::Enter | Key::Space => sense == Sense::Click,
-            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
-                sense == Sense::Drag
+            Key::Enter | Key::Space => matches!(sense, Sense::Click | Sense::Edit),
+            Key::Left | Key::Right | Key::Home | Key::End => {
+                matches!(sense, Sense::Drag | Sense::Edit)
             }
+            Key::Up | Key::Down => sense == Sense::Drag,
+            Key::Backspace | Key::Delete => sense == Sense::Edit,
             Key::PageUp | Key::PageDown => false,
         }
     }
@@ -371,24 +440,33 @@ impl Input {
         };
         let target = hit(pointer, contact.position, targets);
         contact.pressed = target.map(|target| target.id);
-        self.focus = contact.pressed;
-        self.focus_visible = false;
+        // A finger on a text field may want to scroll. If not, the field gets the keyboard later.
+        let waits =
+            pointer != Pointer::Mouse && target.is_some_and(|target| target.sense == Sense::Edit);
+        if !waits {
+            self.focus = contact.pressed;
+            self.focus_visible = false;
+        }
     }
 
-    fn up(&mut self, pointer: Pointer, targets: &[Target]) {
-        let Some(contact) = self.contacts.get_mut(&pointer) else {
-            return;
-        };
+    /// Lets go of a pointer, and returns the text field that a finger tapped.
+    fn up(&mut self, pointer: Pointer, targets: &[Target]) -> Option<Id> {
+        let contact = self.contacts.get_mut(&pointer)?;
         let (pressed, position) = (contact.pressed.take(), contact.position);
         let released_on = pressed
             .and_then(|id| targets.iter().find(|target| target.id == id))
-            .filter(|target| target.sense == Sense::Click && reaches(pointer, position, target));
-        if let Some(target) = released_on {
+            .filter(|target| reaches(pointer, position, target));
+        if let Some(target) = released_on.filter(|target| target.sense == Sense::Click) {
             self.interact(target.id).clicks += 1;
         }
-        if let Pointer::Finger(_) = pointer {
-            self.contacts.remove(&pointer);
+        if pointer == Pointer::Mouse {
+            return None;
         }
+        self.contacts.remove(&pointer);
+        let tapped = released_on.filter(|target| target.sense == Sense::Edit)?.id;
+        self.focus = Some(tapped);
+        self.focus_visible = false;
+        Some(tapped)
     }
 
     fn key(&mut self, key: Key, down: bool, shift: bool, targets: &[Target]) {
@@ -509,13 +587,13 @@ mod tests {
         Event::Key {
             key,
             down,
-            shift: false,
+            held: Held::default(),
         }
     }
 
     fn send(input: &mut Input, events: &[Event]) {
         for event in events {
-            input.handle(*event, &targets());
+            input.handle(event.clone(), &targets());
         }
     }
 
@@ -537,7 +615,7 @@ mod tests {
         let mut input = Input::default();
         let click = [Event::Down(MOUSE), Event::Up(MOUSE)];
         send(&mut input, &[Event::Moved(MOUSE, at(0))]);
-        send(&mut input, &[click, click].concat());
+        send(&mut input, &[click.clone(), click].concat());
         assert_eq!(clicks(&input, 0), 2);
         assert!(input.finish_interactions());
         assert_eq!(clicks(&input, 0), 1);
@@ -610,7 +688,10 @@ mod tests {
         let back = Event::Key {
             key: Key::Tab,
             down: true,
-            shift: true,
+            held: Held {
+                shift: true,
+                word: false,
+            },
         };
         send(&mut input, &[back]);
         assert_eq!(input.focus(), Some(id(2)));
@@ -669,7 +750,8 @@ mod tests {
             entered,
             Changes {
                 interaction: false,
-                appearance: true
+                appearance: true,
+                tapped: None,
             }
         );
         let within = input.handle(Event::Moved(MOUSE, Point::new(16.0, 16.0)), &targets());

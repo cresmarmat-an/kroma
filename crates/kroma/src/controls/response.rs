@@ -67,6 +67,27 @@ impl Response<'_, '_> {
         self.builder.interaction(self.element).clicks > 0
     }
 
+    /// Says what belongs in a text field, for as long as it is empty.
+    pub fn hint(self, hint: impl AsRef<str>) -> Self {
+        self.builder.set_hint(self.element, hint.as_ref());
+        self
+    }
+
+    /// Whether the user has just changed its text, its number, or whether it is on.
+    pub fn changed(&self) -> bool {
+        self.builder.is_changed(self.element)
+    }
+
+    /// Whether the user has just pressed Enter in a text field.
+    pub fn submitted(&self) -> bool {
+        self.builder.is_submitted(self.element)
+    }
+
+    /// Whether it has the keyboard.
+    pub fn focused(&self) -> bool {
+        self.builder.is_focused(self.element)
+    }
+
     /// Whether the mouse is over it.
     pub fn hovered(&mut self) -> bool {
         self.builder.is_hovered(self.element)

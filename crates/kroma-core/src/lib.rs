@@ -5,6 +5,7 @@
 
 pub mod builder;
 pub mod color;
+pub mod edit;
 pub mod element;
 pub mod engine;
 pub mod fill;

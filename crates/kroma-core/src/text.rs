@@ -3,6 +3,7 @@
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use crate::edit::TextLine;
 use crate::geometry::Size;
 use crate::hash::FastMap;
 
@@ -72,6 +73,9 @@ pub trait TextEngine {
     /// Breaks text into lines no wider than `max_width` logical pixels.
     fn shape(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> ShapedText;
 
+    /// Finds the letters of a text on one line, in logical pixels, so a caret can stand there.
+    fn line(&mut self, spec: &TextSpec, scale: f32) -> TextLine;
+
     /**
         Draws one letter. `shift` moves it right by a part of a pixel, from 0 up to 1. Letters
         with nothing to show, such as a space, give an empty picture.
@@ -97,15 +101,19 @@ impl Hash for Key {
     }
 }
 
-struct Entry {
-    shaped: Rc<ShapedText>,
+struct Entry<T> {
+    content: Rc<T>,
     last_used: u64,
 }
+
+type Entries<T> = FastMap<Key, Entry<T>>;
 
 /// Remembers shaped text while it stays on screen.
 #[derive(Default)]
 pub(crate) struct TextCache {
-    entries: FastMap<Key, Entry>,
+    texts: Entries<ShapedText>,
+    /// Only fields that are being edited need these.
+    lines: Entries<TextLine>,
     frame: u64,
     scale: f32,
 }
@@ -115,11 +123,12 @@ impl TextCache {
     pub fn begin_frame(&mut self, scale: f32) {
         if self.scale != scale {
             self.scale = scale;
-            self.entries.clear();
+            self.texts.clear();
+            self.lines.clear();
         }
         let last_frame = self.frame;
-        self.entries
-            .retain(|_, entry| entry.last_used >= last_frame);
+        self.texts.retain(|_, entry| entry.last_used >= last_frame);
+        self.lines.retain(|_, entry| entry.last_used >= last_frame);
         self.frame += 1;
     }
 
@@ -129,18 +138,38 @@ impl TextCache {
         spec: &TextSpec,
         max_width: Option<f32>,
     ) -> Rc<ShapedText> {
-        let key = Key {
-            spec: spec.clone(),
-            max_width,
-        };
-        let (frame, scale) = (self.frame, self.scale);
-        let entry = self.entries.entry(key).or_insert_with_key(|key| Entry {
-            shaped: Rc::new(engine.shape(&key.spec, max_width, scale)),
-            last_used: frame,
-        });
-        entry.last_used = frame;
-        entry.shaped.clone()
+        let scale = self.scale;
+        remember(&mut self.texts, self.frame, spec, max_width, || {
+            engine.shape(spec, max_width, scale)
+        })
     }
+
+    pub fn line(&mut self, engine: &mut dyn TextEngine, spec: &TextSpec) -> Rc<TextLine> {
+        let scale = self.scale;
+        remember(&mut self.lines, self.frame, spec, None, || {
+            engine.line(spec, scale)
+        })
+    }
+}
+
+/// Looks something up, or makes it if it isn't there.
+fn remember<T>(
+    entries: &mut Entries<T>,
+    frame: u64,
+    spec: &TextSpec,
+    max_width: Option<f32>,
+    make: impl FnOnce() -> T,
+) -> Rc<T> {
+    let key = Key {
+        spec: spec.clone(),
+        max_width,
+    };
+    let entry = entries.entry(key).or_insert_with(|| Entry {
+        content: Rc::new(make()),
+        last_used: frame,
+    });
+    entry.last_used = frame;
+    entry.content.clone()
 }
 
 #[cfg(test)]
@@ -154,6 +183,10 @@ mod tests {
         fn shape(&mut self, _: &TextSpec, _: Option<f32>, _: f32) -> ShapedText {
             self.0 += 1;
             ShapedText::default()
+        }
+
+        fn line(&mut self, _: &TextSpec, _: f32) -> TextLine {
+            TextLine::default()
         }
 
         fn draw(&mut self, _: u32, _: f32, _: u32, _: f32) -> GlyphImage {
@@ -187,9 +220,9 @@ mod tests {
         cache.shape(&mut engine, &spec("Hello"), None);
         cache.begin_frame(1.0);
         cache.begin_frame(1.0);
-        assert!(cache.entries.is_empty());
+        assert!(cache.texts.is_empty());
         cache.shape(&mut engine, &spec("Hello"), None);
         cache.begin_frame(2.0);
-        assert!(cache.entries.is_empty());
+        assert!(cache.texts.is_empty());
     }
 }

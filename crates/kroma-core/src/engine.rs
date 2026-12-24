@@ -1,5 +1,6 @@
 //! Runs the app's code, works out the frame and remembers what has to last until the next one.
 
+mod editing;
 mod place;
 mod scrolling;
 
@@ -9,21 +10,23 @@ use std::time::Duration;
 
 use crate::builder::{Builder, Stretch};
 use crate::color::Color;
+use crate::edit::Editors;
 use crate::element::{Element, Node, Tree};
 use crate::geometry::{Area, Insets, Point, Size};
 use crate::hash::FastMap;
 use crate::id::Id;
-use crate::input::{Changes, Event, Input, Sense, Target};
+use crate::input::{Changes, Event, Held, Input, Key, Sense, Target};
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
-use crate::look::State;
+use crate::look::{Field, State};
 use crate::motion::Spring;
-use crate::paint::{Clip, Painter, Primitive};
+use crate::paint::{CARET_WIDTH, Clip, Painter, Primitive};
 use crate::scroll::Scrolls;
 use crate::semantics::{Role, SemanticNode};
 use crate::style::Visual;
-use crate::text::{TextCache, TextEngine};
+use crate::text::{TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 use crate::transform::STILL;
+use editing::Blink;
 use place::Place;
 
 /// The window as the app sees it.
@@ -45,6 +48,18 @@ pub struct Frame<'a> {
     pub moving: bool,
     /// When to make another frame if nothing happens before.
     pub wake_after: Option<Duration>,
+    /// When to call [`Engine::blink`] and make another frame, if nothing happens before.
+    pub blink_after: Option<Duration>,
+}
+
+/// What the mouse should look like where it is.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Cursor {
+    /// The usual arrow.
+    #[default]
+    Arrow,
+    /// The upright bar that goes between letters.
+    Text,
 }
 
 /// Smooth values of one element.
@@ -72,6 +87,16 @@ pub struct Engine {
     text: TextCache,
     motions: FastMap<Id, Motion>,
     scrolls: Scrolls,
+    editors: Editors,
+    blink: Blink,
+    /// Whether the window has the keyboard.
+    active: bool,
+    /// Where the caret is in the window, in logical pixels.
+    caret: Option<Area>,
+    /// Where a finger was let go just now.
+    last_touch: Option<Point>,
+    /// The keys that are held now, for clicks.
+    held: Held,
     /// The parts of long lists that the app's code described.
     stretches: Vec<Stretch>,
     primitives: Vec<Primitive>,
@@ -104,6 +129,12 @@ impl Engine {
             text: TextCache::default(),
             motions: FastMap::default(),
             scrolls: Scrolls::default(),
+            editors: Editors::default(),
+            blink: Blink::START,
+            active: true,
+            caret: None,
+            last_touch: None,
+            held: Held::default(),
             stretches: Vec::new(),
             primitives: Vec::new(),
             viewport: None,
@@ -129,17 +160,56 @@ impl Engine {
 
     /// Takes in something the user did. Returns whether a new frame is needed to show it.
     pub fn handle(&mut self, event: Event) -> bool {
+        let (edited, rest) = self.edit_with(event);
+        let Some(event) = rest else {
+            return edited;
+        };
         let (scrolled, rest) = self.scroll_with(event);
         let Some(event) = rest else {
             return scrolled;
         };
+        let activity = matches!(event, Event::Blurred | Event::Returned);
+        if activity {
+            self.active = event == Event::Returned;
+            self.blink = Blink::START;
+        }
+        match event {
+            Event::Held(held) => self.held = held,
+            Event::Blurred => self.held = Held::default(),
+            Event::Up(pointer) => self.last_touch = self.input.position(pointer),
+            _ => {}
+        }
+        let by_keyboard = match &event {
+            Event::Focus(_) => true,
+            Event::Key { key, down, .. } => *key == Key::Tab && *down,
+            _ => false,
+        };
+        let field = self.focused_field();
         let Changes {
             interaction,
             appearance,
-        } = self.input.handle(event, &self.targets);
+            tapped,
+        } = self.input.handle(event.clone(), &self.targets);
         self.stale |= interaction || (appearance && self.reads_hover);
-        let followed = self.follow_focus(event);
-        scrolled || followed || interaction || appearance
+        let refocused = self.change_field(field, by_keyboard);
+        self.point_with(&event, tapped);
+        let followed = by_keyboard && self.follow_focus();
+        scrolled || followed || interaction || appearance || refocused || activity
+    }
+
+    /// What the mouse should look like now.
+    pub fn cursor(&self) -> Cursor {
+        let under = self.input.hovered(&self.targets);
+        let target = self.targets.iter().find(|target| Some(target.id) == under);
+        match target {
+            Some(target) if target.sense == Sense::Edit => Cursor::Text,
+            _ => Cursor::Arrow,
+        }
+    }
+
+    /// Where the caret is in the window, in logical pixels, if the user is in a text field.
+    pub fn caret(&self) -> Option<Area> {
+        self.caret
     }
 
     /**
@@ -160,14 +230,15 @@ impl Engine {
         if self.stale {
             self.viewport = Some(viewport);
             self.stale = false;
-            self.describe(view, viewport);
+            self.describe(view, text, viewport);
             self.arrange(text, viewport);
             // The new layout may show another part of a list than the old one did.
             if self.is_past_a_stretch() {
-                self.describe(view, viewport);
+                self.describe(view, text, viewport);
                 self.arrange(text, viewport);
             }
             self.scrolls.forget_missing();
+            self.editors.forget_missing();
             self.find_targets(viewport);
             // What was under the mouse may have moved away from it.
             self.input.forget_missing(&self.targets);
@@ -181,6 +252,7 @@ impl Engine {
             background: self.theme.background,
             moving,
             wake_after: self.wake_after,
+            blink_after: self.caret.and_then(|_| self.blink.next()),
         }
     }
 
@@ -202,6 +274,12 @@ impl Engine {
             label: node.element.label.clone(),
             area: scaled(place.transform.bounds(*area)),
             value: node.element.value,
+            text: node.element.field.as_ref().map(|field| field.text.clone()),
+            secret: node
+                .element
+                .field
+                .as_ref()
+                .is_some_and(|field| field.secret),
             on: node.element.on,
             disabled: node.element.disabled,
             interactive: node.element.sense != Sense::Nothing && !node.element.disabled,
@@ -221,18 +299,19 @@ impl Engine {
     }
 
     /// Runs the app's code until every click is handled and the values on screen are fresh.
-    fn describe(&mut self, view: &mut View, viewport: Viewport) {
+    fn describe(&mut self, view: &mut View, text: &mut dyn TextEngine, viewport: Viewport) {
         for _ in 0..MOST_PASSES {
-            self.run_view(view, viewport);
-            if !self.input.finish_interactions() {
+            self.run_view(view, text, viewport);
+            // What came before a text field still shows its old text, so it needs another run too.
+            if !self.input.finish_interactions() & !self.editors.take_changed() {
                 return;
             }
         }
         while self.input.finish_interactions() {}
-        self.run_view(view, viewport);
+        self.run_view(view, text, viewport);
     }
 
-    fn run_view(&mut self, view: &mut View, viewport: Viewport) {
+    fn run_view(&mut self, view: &mut View, engine: &mut dyn TextEngine, viewport: Viewport) {
         self.tree.clear();
         self.wake_after = None;
         self.reads_hover = false;
@@ -245,6 +324,9 @@ impl Engine {
             reads_hover: &mut self.reads_hover,
             scrolls: &self.scrolls,
             stretches: &mut self.stretches,
+            editors: &mut self.editors,
+            text: &mut self.text,
+            engine,
             theme: self.theme.clone(),
             window: viewport.size,
             next_key: None,
@@ -365,8 +447,13 @@ impl Engine {
             targets,
             warned,
             scrolls,
+            editors,
+            blink,
+            active,
+            caret,
             ..
         } = self;
+        *caret = None;
         primitives.clear();
         places.clear();
         let window = Clip {
@@ -406,13 +493,54 @@ impl Engine {
             {
                 warn_once(warned, warning);
             }
+            let focused = input.focus() == Some(node.id);
+            let padding = element.style.padding.unwrap_or(element.layout.padding);
+            let place = Place::of(
+                node,
+                area,
+                &visual,
+                scrolling::offset(scrolls, node, viewport.scale),
+                places,
+            );
+            let field = element.field.as_ref().map(|shown| {
+                let inside = area.inset(padding);
+                let edited = focused && *active && !element.disabled;
+                let font = TextSpec {
+                    text: shown.text.clone(),
+                    ..node.text_spec()
+                };
+                let mut stands = None;
+                if focused {
+                    let line = brush.cache.line(brush.engine, &font);
+                    stands = Some((line.x(shown.caret), line.width()));
+                }
+                let moved = editors.place(
+                    node.id,
+                    &node.text_spec(),
+                    inside.x - area.x,
+                    inside.width,
+                    stands,
+                );
+                if let Some((x, _)) = stands.filter(|_| edited) {
+                    let bar = Area::new(inside.x + x - moved, inside.y, CARET_WIDTH, inside.height);
+                    *caret = Some(place.transform.bounds(bar));
+                }
+                Field {
+                    shown,
+                    moved,
+                    edited,
+                    caret_shows: edited && blink.shows,
+                }
+            });
             let state = State {
                 area,
-                padding: element.style.padding.unwrap_or(element.layout.padding),
+                padding,
                 label: &element.label,
                 hovered: hovered == Some(node.id),
                 pressed: input.is_pressed(node.id, targets),
-                focused: input.visible_focus() == Some(node.id),
+                // A text field always shows where typing goes, however the user got there.
+                focused: input.visible_focus() == Some(node.id) || (focused && field.is_some()),
+                field,
                 disabled: element.disabled,
                 on: element.on == Some(true),
                 value: element.value,
@@ -423,8 +551,6 @@ impl Engine {
                 theme: &node.theme,
             };
             let spill = element.spill.unwrap_or_else(|| element.look.spill(&state));
-            let scrolled = scrolling::offset(scrolls, node, viewport.scale);
-            let place = Place::of(node, area, &visual, scrolled, places);
             places.push(place);
             if place.hides(area.grow(spill), window.area) {
                 continue;

@@ -23,6 +23,8 @@ pub enum Role {
     Switch,
     /// Picks a number from a range.
     Slider,
+    /// Takes one line of text.
+    TextField,
 }
 
 impl Role {
@@ -30,7 +32,7 @@ impl Role {
     pub(crate) fn needs_label(self) -> bool {
         matches!(
             self,
-            Self::Image | Self::Button | Self::Switch | Self::Slider
+            Self::Image | Self::Button | Self::Switch | Self::Slider | Self::TextField
         )
     }
 }
@@ -73,6 +75,10 @@ pub struct SemanticNode {
     pub area: Area,
     /// Its number, if it has one.
     pub value: Option<Value>,
+    /// Its text, if it is a text field. A secret one only says how long it is.
+    pub text: Option<Rc<str>>,
+    /// Whether its text is a secret.
+    pub secret: bool,
     /// Whether it is on, for something that can be on or off.
     pub on: Option<bool>,
     /// Whether it can't be used right now.

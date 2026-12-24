@@ -55,7 +55,7 @@ impl<'b> Ui<'_, 'b> {
                         ..BoxLayout::default()
                     };
                     ui.key(index)
-                        .container("list row", place, Style::new(), |ui| row(ui, index));
+                        .container("list_row", place, Style::new(), |ui| row(ui, index));
                 }
             });
         })

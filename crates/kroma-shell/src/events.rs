@@ -1,14 +1,13 @@
 //! Translates the window library's events into Kroma's.
 
 use kroma_core::geometry::Point;
-use kroma_core::input::{Event, Key, Pointer};
+use kroma_core::input::{Event, Pointer};
 use winit::dpi::PhysicalPosition;
-use winit::event::{
-    ElementState, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
-};
-use winit::keyboard::{Key as WindowKey, NamedKey};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent};
 
-/// What a window event means to the elements. One touch can mean two things.
+use crate::keyboard;
+
+/// What a window event means to the elements, except for keys. One touch can mean two things.
 pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Event> {
     match event {
         WindowEvent::CursorMoved { position, .. } => {
@@ -25,9 +24,8 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
         }],
         WindowEvent::MouseWheel { delta, .. } => vec![translate_wheel(*delta, scale, shift)],
         WindowEvent::Touch(touch) => translate_touch(touch, scale),
-        WindowEvent::KeyboardInput { event, .. } => {
-            translate_key(event, shift).into_iter().collect()
-        }
+        WindowEvent::Ime(ime) => keyboard::translate_composed(ime).into_iter().collect(),
+        WindowEvent::Focused(true) => vec![Event::Returned],
         WindowEvent::Focused(false) => vec![Event::Blurred],
         _ => Vec::new(),
     }
@@ -36,6 +34,7 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
 /// Whether the user let go of Android's Back button, or finished its gesture.
 #[cfg(target_os = "android")]
 pub(crate) fn is_back(event: &WindowEvent) -> bool {
+    use winit::keyboard::{Key as WindowKey, NamedKey};
     matches!(
         event,
         WindowEvent::KeyboardInput { event, .. }
@@ -79,35 +78,6 @@ fn translate_touch(touch: &Touch, scale: f64) -> Vec<Event> {
     }
 }
 
-fn translate_key(event: &KeyEvent, shift: bool) -> Option<Event> {
-    let WindowKey::Named(name) = &event.logical_key else {
-        return None;
-    };
-    let key = match name {
-        NamedKey::Tab => Key::Tab,
-        NamedKey::Enter => Key::Enter,
-        NamedKey::Space => Key::Space,
-        NamedKey::ArrowLeft => Key::Left,
-        NamedKey::ArrowRight => Key::Right,
-        NamedKey::ArrowUp => Key::Up,
-        NamedKey::ArrowDown => Key::Down,
-        NamedKey::Home => Key::Home,
-        NamedKey::End => Key::End,
-        NamedKey::PageUp => Key::PageUp,
-        NamedKey::PageDown => Key::PageDown,
-        _ => return None,
-    };
-    // A held Enter would click a button many times a second. Held arrows should keep going.
-    if event.repeat && matches!(key, Key::Enter | Key::Space) {
-        return None;
-    }
-    Some(Event::Key {
-        key,
-        down: event.state == ElementState::Pressed,
-        shift,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +104,6 @@ mod tests {
 
     #[test]
     fn events_elements_do_not_care_about_are_dropped() {
-        assert!(translate(&WindowEvent::Focused(true), 1.0, false).is_empty());
+        assert!(translate(&WindowEvent::Destroyed, 1.0, false).is_empty());
     }
 }

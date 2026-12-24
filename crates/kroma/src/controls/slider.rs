@@ -58,6 +58,7 @@ impl<'b> Ui<'_, 'b> {
         let travel = (travel - HANDLE_RADIUS * 2.0).max(1.0);
         let moved = interaction.dragged.x / travel + interaction.steps * KEY_STEP;
         *value = adjust(limits, interaction.set, moved);
+        self.builder.set_changed(element, *value != limits.now);
         self.builder.set_value(
             element,
             Value {

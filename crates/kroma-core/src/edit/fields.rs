@@ -1,0 +1,146 @@
+//! The text fields of a window, and how the last frame drew them.
+
+use super::{Edit, Editor, Outcome, Shown, TextLine};
+use crate::hash::FastMap;
+use crate::id::Id;
+use crate::text::TextSpec;
+
+#[derive(Default)]
+struct Field {
+    editor: Editor,
+    /// The font the line was drawn in. Clicks are measured in the same one.
+    font: Option<TextSpec>,
+    /// Where the line starts, measured from the left edge of the field.
+    start: f32,
+    /// How far a line that is too long has moved to the left.
+    moved: f32,
+    /// Whether this frame describes the field.
+    described: bool,
+}
+
+/// Remembers every text field on screen.
+#[derive(Default)]
+pub(crate) struct Editors {
+    fields: FastMap<Id, Field>,
+    /// Text on its way to the clipboard.
+    pub copied: Option<String>,
+    /// Whether a text changed while the app's code ran, so what came before it is out of date.
+    changed: bool,
+}
+
+impl Editors {
+    pub fn wait(&mut self, id: Id, edit: Edit) {
+        self.fields.entry(id).or_default().editor.wait(edit);
+    }
+
+    pub fn rest(&mut self, id: Id) {
+        if let Some(field) = self.fields.get_mut(&id) {
+            field.editor.rest();
+        }
+    }
+
+    pub fn is_held(&self, id: Id) -> bool {
+        self.fields
+            .get(&id)
+            .is_some_and(|field| field.editor.is_held())
+    }
+
+    /// Lets go of the text that the mouse was selecting.
+    pub fn let_go(&mut self) {
+        for field in self.fields.values_mut() {
+            field.editor.let_go();
+        }
+    }
+
+    pub fn start(&self, id: Id) -> f32 {
+        self.fields.get(&id).map_or(0.0, |field| field.start)
+    }
+
+    /// Does what has been waiting for a field, and says what it shows then.
+    pub fn work(
+        &mut self,
+        id: Id,
+        text: &mut String,
+        secret: bool,
+        font: TextSpec,
+        measure: &mut dyn FnMut(&TextSpec) -> std::rc::Rc<TextLine>,
+    ) -> (Outcome, Shown) {
+        let field = self.fields.entry(id).or_default();
+        field.described = true;
+        let font = field.font.clone().unwrap_or(font);
+        let mut outcome = field.editor.work(text, secret, &mut |text| {
+            measure(&TextSpec {
+                text: text.into(),
+                ..font.clone()
+            })
+        });
+        self.changed |= outcome.changed;
+        if let Some(copied) = outcome.copied.take() {
+            self.copied = Some(copied);
+        }
+        (outcome, field.editor.shown(text, secret))
+    }
+
+    /// Whether a text changed since the last call.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// Forgets fields that are no longer on screen.
+    pub fn forget_missing(&mut self) {
+        self.fields
+            .retain(|_, field| std::mem::take(&mut field.described));
+    }
+
+    /**
+        Moves a line that is too long so that its caret shows, and returns how far. `indent` is
+        the space on the left of the text, and `caret` is nothing in a field without one.
+    */
+    pub fn place(
+        &mut self,
+        id: Id,
+        font: &TextSpec,
+        indent: f32,
+        width: f32,
+        caret: Option<(f32, f32)>,
+    ) -> f32 {
+        let field = self.fields.entry(id).or_default();
+        field.moved = match caret {
+            Some((caret, length)) => field
+                .moved
+                .min((length - width).max(0.0))
+                .clamp((caret - width).max(0.0), caret.max(0.0)),
+            None => 0.0,
+        };
+        field.start = indent - field.moved;
+        if field.font.as_ref() != Some(font) {
+            field.font = Some(font.clone());
+        }
+        field.moved
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_line_moves_only_as_far_as_its_caret_needs() {
+        let mut editors = Editors::default();
+        let font = TextSpec {
+            text: "".into(),
+            family: "".into(),
+            size: 14.0,
+            weight: 400.0,
+        };
+        let mut place = |caret| editors.place(Id::ROOT, &font, 8.0, 100.0, caret);
+        assert_eq!(place(Some((250.0, 250.0))), 150.0);
+        assert_eq!(place(Some((180.0, 250.0))), 150.0);
+        assert_eq!(place(Some((120.0, 250.0))), 120.0);
+        // Erasing at the end pulls the line back.
+        assert_eq!(place(Some((130.0, 130.0))), 30.0);
+        assert_eq!(place(Some((0.0, 0.0))), 0.0);
+        assert_eq!(place(None), 0.0);
+        assert_eq!(editors.start(Id::ROOT), 8.0);
+    }
+}

@@ -4,6 +4,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::edit::{Editors, Shown};
 use crate::element::{Element, Tree};
 use crate::geometry::{Area, Size};
 use crate::hash::FastHasher;
@@ -15,6 +16,7 @@ use crate::path::Path;
 use crate::scroll::{Scrolling, Scrolls};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
+use crate::text::{TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 
 /// Describes the elements of one frame, from top to bottom.
@@ -26,6 +28,9 @@ pub struct Builder<'a> {
     pub(crate) reads_hover: &'a mut bool,
     pub(crate) scrolls: &'a Scrolls,
     pub(crate) stretches: &'a mut Vec<Stretch>,
+    pub(crate) editors: &'a mut Editors,
+    pub(crate) text: &'a mut TextCache,
+    pub(crate) engine: &'a mut dyn TextEngine,
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
     pub(crate) next_key: Option<u64>,
@@ -181,6 +186,54 @@ impl Builder<'_> {
     pub fn is_pressed(&mut self, element: ElementRef) -> bool {
         *self.reads_hover = true;
         self.input.is_pressed(self.id(element), self.targets)
+    }
+
+    /**
+        Does what the user did in a text field, and shows the text. The element needs a
+        [`Element::field`], whose hint and secret stay as they are.
+    */
+    pub fn edit(&mut self, element: ElementRef, text: &mut String) {
+        let node = &mut self.tree.nodes[element.0];
+        let font = node.text_spec();
+        let Some(field) = &mut node.element.field else {
+            return;
+        };
+        let (cache, engine) = (&mut *self.text, &mut *self.engine);
+        let mut measure = |spec: &TextSpec| cache.line(engine, spec);
+        let (outcome, shown) = self
+            .editors
+            .work(node.id, text, field.secret, font, &mut measure);
+        let hint = std::mem::take(&mut field.hint);
+        *field = Shown { hint, ..shown };
+        node.element.changed = outcome.changed;
+        node.element.submitted = outcome.submitted;
+    }
+
+    /// Sets what an empty text field says about what belongs in it.
+    pub fn set_hint(&mut self, element: ElementRef, hint: &str) {
+        if let Some(field) = &mut self.tree.nodes[element.0].element.field {
+            field.hint = hint.into();
+        }
+    }
+
+    /// Whether an element has the keyboard.
+    pub fn is_focused(&self, element: ElementRef) -> bool {
+        self.input.focus() == Some(self.id(element))
+    }
+
+    /// Notes that the user has just changed what an element stands for.
+    pub fn set_changed(&mut self, element: ElementRef, changed: bool) {
+        self.tree.nodes[element.0].element.changed = changed;
+    }
+
+    /// Whether the user has just changed what an element stands for.
+    pub fn is_changed(&self, element: ElementRef) -> bool {
+        self.tree.nodes[element.0].element.changed
+    }
+
+    /// Whether the user has just pressed Enter in a text field.
+    pub fn is_submitted(&self, element: ElementRef) -> bool {
+        self.tree.nodes[element.0].element.submitted
     }
 
     /// Sets the number an element reports to screen readers and to its look.

@@ -29,7 +29,9 @@ impl<'b> Ui<'_, 'b> {
         let sense = match role {
             Role::Button | Role::Switch => Sense::Click,
             Role::Slider => Sense::Drag,
-            Role::Group | Role::Text | Role::Heading | Role::Image => Sense::Nothing,
+            Role::Group | Role::Text | Role::Heading | Role::Image | Role::TextField => {
+                Sense::Nothing
+            }
         };
         let element = self.builder.add(Element {
             sense,

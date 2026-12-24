@@ -4,6 +4,7 @@ mod faces;
 
 use std::borrow::Cow;
 
+use kroma_core::edit::{Cluster, TextLine};
 use kroma_core::geometry::Size;
 use kroma_core::text::{Glyph, GlyphImage, GlyphRun, ShapedText, TextEngine, TextSpec};
 use kroma_core::theme::{BUILT_IN_FONT, SYSTEM_FONT};
@@ -95,6 +96,22 @@ impl Text {
         layout
     }
 
+    /// Lays text out, with help from the computer's own fonts if the known ones aren't enough.
+    fn layout_with_all_fonts(
+        &mut self,
+        spec: &TextSpec,
+        max_width: Option<f32>,
+        scale: f32,
+    ) -> Layout<()> {
+        let layout = self.layout(spec, max_width, scale);
+        if !self.needs_system_fonts(spec, &layout) {
+            return layout;
+        }
+        self.fonts.collection.load_system_fonts();
+        self.knows_system_fonts = true;
+        self.layout(spec, max_width, scale)
+    }
+
     /// Whether the fonts known so far can't do what the text asks for.
     fn needs_system_fonts(&mut self, spec: &TextSpec, layout: &Layout<()>) -> bool {
         if self.knows_system_fonts {
@@ -112,13 +129,7 @@ impl Text {
 
 impl TextEngine for Text {
     fn shape(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> ShapedText {
-        let mut layout = self.layout(spec, max_width, scale);
-        if self.needs_system_fonts(spec, &layout) {
-            self.fonts.collection.load_system_fonts();
-            self.knows_system_fonts = true;
-            layout = self.layout(spec, max_width, scale);
-        }
-
+        let layout = self.layout_with_all_fonts(spec, max_width, scale);
         let mut runs = Vec::new();
         for item in layout.lines().flat_map(|line| line.items()) {
             let PositionedLayoutItem::GlyphRun(run) = item else {
@@ -142,6 +153,30 @@ impl TextEngine for Text {
         ShapedText {
             size: Size::new(whole(layout.width()), whole(layout.height())),
             runs,
+        }
+    }
+
+    fn line(&mut self, spec: &TextSpec, scale: f32) -> TextLine {
+        let layout = self.layout_with_all_fonts(spec, None, scale);
+        let Some(line) = layout.lines().next() else {
+            return TextLine::default();
+        };
+        let mut x = 0.0;
+        let clusters = line.runs().flat_map(|run| run.visual_clusters());
+        let clusters = clusters.map(|cluster| {
+            let (left, width) = (x, cluster.advance() / scale);
+            x += width;
+            Cluster {
+                bytes: cluster.text_range(),
+                x: left,
+                width,
+                backwards: cluster.is_rtl(),
+                starts_word: cluster.is_word_boundary(),
+            }
+        });
+        TextLine {
+            clusters: clusters.collect(),
+            height: line.metrics().line_height / scale,
         }
     }
 
@@ -267,6 +302,49 @@ mod tests {
         let shaped = Text::new().shape(&spec(""), None, 1.0);
         assert!(glyphs(&shaped).is_empty());
         assert_eq!(shaped.size.width, 0.0);
+    }
+
+    #[test]
+    fn a_line_knows_where_its_letters_are() {
+        let mut text = Text::new();
+        for scale in [1.0, 1.5] {
+            let line = text.line(&spec("Hi, e\u{301}👩‍🚀!"), scale);
+            let bytes: Vec<_> = line
+                .clusters
+                .iter()
+                .map(|cluster| cluster.bytes.clone())
+                .collect();
+            // An accent and an astronaut are one step for the caret each.
+            assert_eq!(bytes, [0..1, 1..2, 2..3, 3..4, 4..7, 7..18, 18..19]);
+            let words = line.clusters.iter().filter(|cluster| cluster.starts_word);
+            let words: Vec<_> = words.map(|cluster| cluster.bytes.start).collect();
+            assert_eq!(words[..4], [0, 2, 3, 4]);
+            let shaped = text.shape(&spec("Hi, e\u{301}👩‍🚀!"), None, scale);
+            assert!((line.width() - shaped.size.width).abs() < 1.0);
+            assert!((line.height - shaped.size.height).abs() < 1.0);
+        }
+    }
+
+    #[test]
+    fn text_read_from_the_right_is_listed_as_it_shows() {
+        let line = Text::new().line(&spec("aאב"), 1.0);
+        let starts: Vec<_> = line
+            .clusters
+            .iter()
+            .map(|cluster| cluster.bytes.start)
+            .collect();
+        assert_eq!(starts, [0, 3, 1]);
+        assert!(line.clusters[1].backwards);
+    }
+
+    #[test]
+    fn an_empty_field_is_as_high_as_a_full_one() {
+        let mut text = Text::new();
+        let full = text.shape(&spec("Agj"), None, 1.0);
+        assert_eq!(
+            text.shape(&spec(""), None, 1.0).size.height,
+            full.size.height
+        );
     }
 
     #[test]

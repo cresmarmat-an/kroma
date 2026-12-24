@@ -60,7 +60,7 @@ pub(crate) fn end_process(android: &AndroidApp) {
 }
 
 /// Hands over the Java object behind the app's screen.
-fn with_screen<T>(
+pub(crate) fn with_screen<T>(
     android: &AndroidApp,
     work: impl FnOnce(&mut Env, &JObject) -> Result<T>,
 ) -> Result<T> {

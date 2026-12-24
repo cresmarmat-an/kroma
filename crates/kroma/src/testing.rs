@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use kroma_core::engine::{Engine, View, Viewport};
 use kroma_core::geometry::{Area, Point, Size};
-use kroma_core::input::{Event, Key, Pointer};
+use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
 use kroma_core::semantics::SemanticNode;
 use kroma_core::theme::Theme;
 use kroma_render::{Offscreen, RenderError, Scene};
@@ -199,14 +199,35 @@ impl Tester {
         self.send(&[true, false].map(|down| Event::Key {
             key,
             down,
-            shift: false,
+            held: Held::default(),
         }));
+    }
+
+    /// Types text into the text field that has the keyboard.
+    pub fn type_text(&mut self, text: &str) {
+        let letters = text
+            .chars()
+            .map(|letter| Event::Typed(letter.to_string().into()));
+        self.send(&letters.collect::<Vec<_>>());
+    }
+
+    /// The text in the first text field with this label. A password is only dots.
+    pub fn text(&self, label: &str) -> Result<String, TestError> {
+        let text = self.find(label)?.text;
+        text.map(|text| text.to_string())
+            .ok_or_else(|| TestError::NotFound(label.to_owned()))
+    }
+
+    /// Copies what is selected, as Ctrl+C does.
+    pub fn copy(&mut self) -> Option<String> {
+        self.send(&[Event::Shortcut(Shortcut::Copy)]);
+        self.engine.take_copied()
     }
 
     /// Hands events straight to the window, as for several fingers at once.
     pub fn send(&mut self, events: &[Event]) {
         for event in events {
-            self.engine.handle(*event);
+            self.engine.handle(event.clone());
             self.settle();
         }
     }

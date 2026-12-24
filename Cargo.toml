@@ -23,9 +23,12 @@ fontique = "0.14.0"
 jni = "0.22.5"
 parley = "0.14.0"
 png = "0.18.1"
+# Newer versions bring a second copy of the Wayland library that winit uses.
+smithay-clipboard = "=0.7.2"
 swash = "0.2.11"
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
 winit = "0.30.13"
+x11rb = { version = "0.13.2", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"

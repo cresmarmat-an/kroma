@@ -4,7 +4,10 @@
 #[cfg(target_os = "android")]
 mod android;
 mod app;
+mod clicks;
+mod clipboard;
 mod events;
+mod keyboard;
 mod reader;
 
 use std::fmt;

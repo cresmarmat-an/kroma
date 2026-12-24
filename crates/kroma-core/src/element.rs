@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use crate::edit::Shown;
 use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::Sense;
@@ -45,6 +46,12 @@ pub struct Element {
     pub value: Option<Value>,
     /// Whether it is on, if it can be on or off.
     pub on: Option<bool>,
+    /// What it shows if text can be typed into it. It is then as high as one line.
+    pub field: Option<Shown>,
+    /// Whether the user has just changed its number, its text or whether it is on.
+    pub changed: bool,
+    /// Whether the user has just pressed Enter in it.
+    pub submitted: bool,
     /// Whether it can't be used right now.
     pub disabled: bool,
 }
@@ -67,6 +74,9 @@ impl Element {
             sense: Sense::Nothing,
             value: None,
             on: None,
+            field: None,
+            changed: false,
+            submitted: false,
             disabled: false,
         }
     }
@@ -88,6 +98,7 @@ impl Node {
             layout,
             style,
             fits_label,
+            field,
             ..
         } = &self.element;
         let layout = BoxLayout {
@@ -98,14 +109,26 @@ impl Node {
         LayoutBox {
             layout,
             end: self.end,
-            measured: *fits_label,
+            measured: *fits_label || field.is_some(),
         }
     }
 
+    /// The words that decide how large it is, in its own font.
     pub fn text_spec(&self) -> TextSpec {
-        let Element { label, style, .. } = &self.element;
+        let Element {
+            label,
+            style,
+            field,
+            ..
+        } = &self.element;
+        // The label of a text field is only its name.
+        let text = if field.is_some() {
+            Rc::default()
+        } else {
+            label.clone()
+        };
         TextSpec {
-            text: label.clone(),
+            text,
             family: self.theme.font.clone(),
             size: style.font_size.unwrap_or(self.theme.font_size),
             weight: style.font_weight.unwrap_or(NORMAL_WEIGHT),

@@ -49,6 +49,9 @@ pub(super) fn translate(request: &ActionRequest) -> Option<Event> {
         (Action::SetValue, Some(ActionData::NumericValue(value))) => {
             Some(Event::SetValue(id, *value as f32))
         }
+        (Action::SetValue, Some(ActionData::Value(text))) => {
+            Some(Event::SetText(id, text.as_ref().into()))
+        }
         _ => None,
     }
 }
@@ -66,6 +69,8 @@ fn node(element: &SemanticNode) -> Node {
         Role::Button => ReaderRole::Button,
         Role::Switch => ReaderRole::Switch,
         Role::Slider => ReaderRole::Slider,
+        Role::TextField if element.secret => ReaderRole::PasswordInput,
+        Role::TextField => ReaderRole::TextInput,
     });
     let area = element.area;
     node.set_bounds(Rect {
@@ -79,6 +84,10 @@ fn node(element: &SemanticNode) -> Node {
         node.set_value(&*element.label);
     } else if !element.label.is_empty() {
         node.set_label(&*element.label);
+    }
+    if let Some(text) = &element.text {
+        node.set_value(&**text);
+        node.add_action(Action::SetValue);
     }
     if let Some(on) = element.on {
         node.set_toggled(Toggled::from(on));

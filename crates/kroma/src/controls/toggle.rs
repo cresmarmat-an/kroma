@@ -13,13 +13,13 @@ use kroma_core::semantics::Role;
 use kroma_core::style::{Shadow, Style};
 
 use super::Response;
+use super::button::DISABLED_OPACITY;
 use crate::Ui;
 
 const TRACK_WIDTH: f32 = 36.0;
 const TRACK_HEIGHT: f32 = 20.0;
 const HANDLE_MARGIN: f32 = 3.0;
 const LABEL_GAP: f32 = 10.0;
-const DISABLED_OPACITY: f32 = 0.45;
 /// How much the handle stretches while it is held.
 const HANDLE_STRETCH: f32 = 4.0;
 
@@ -49,6 +49,7 @@ impl<'b> Ui<'_, 'b> {
         if self.builder.interaction(element).clicks > 0 {
             *on = !*on;
             self.builder.set_on(element, *on);
+            self.builder.set_changed(element, true);
         }
         Response {
             builder: self.builder,

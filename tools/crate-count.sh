@@ -14,5 +14,5 @@ check() {
 }
 
 check x86_64-pc-windows-msvc 139
-check x86_64-unknown-linux-gnu 238
+check x86_64-unknown-linux-gnu 239
 check aarch64-linux-android 156
