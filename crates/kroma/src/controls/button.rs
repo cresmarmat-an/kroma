@@ -10,7 +10,7 @@ use kroma_core::semantics::Role;
 use kroma_core::style::Style;
 use kroma_core::theme::Theme;
 
-use super::{Response, blank};
+use super::Response;
 use crate::Ui;
 
 const LABEL_WEIGHT: f32 = 550.0;
@@ -38,7 +38,7 @@ impl<'b> Ui<'_, 'b> {
             look: Rc::new(label_look),
             fits_label: true,
             sense: Sense::Click,
-            ..blank(name, Role::Button, label)
+            ..Element::new(name, Role::Button, label)
         });
         Response {
             builder: self.builder,

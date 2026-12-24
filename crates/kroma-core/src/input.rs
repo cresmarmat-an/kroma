@@ -38,6 +38,10 @@ pub enum Key {
     Home,
     /// The highest value.
     End,
+    /// One screen back.
+    PageUp,
+    /// One screen on.
+    PageDown,
 }
 
 /// Something the user or a screen reader did.
@@ -51,6 +55,16 @@ pub enum Event {
     Up(Pointer),
     /// The pointer left the window, or the system took the touch away.
     Left(Pointer),
+    /**
+        A wheel or a touchpad scrolled where the mouse is. Down and right are positive, in logical
+        pixels. A touchpad is `smooth` by itself, and a wheel comes in steps.
+    */
+    Scrolled {
+        /// How far.
+        distance: Point,
+        /// Whether to follow it exactly.
+        smooth: bool,
+    },
     /// A key changed.
     Key {
         /// Which one.
@@ -66,6 +80,8 @@ pub enum Event {
     Activate(Id),
     /// A screen reader moved the focus.
     Focus(Id),
+    /// A screen reader wants an element to be seen.
+    Reveal(Id),
     /// A screen reader set a number.
     SetValue(Id, f32),
 }
@@ -191,6 +207,8 @@ impl Input {
                 }
             }
             Event::SetValue(id, value) => self.interact(id).set = Some(value),
+            // Scrolling is not something that happens to a single element.
+            Event::Scrolled { .. } | Event::Reveal(_) => {}
         }
         Changes {
             interaction: !self.interactions.is_empty(),
@@ -240,6 +258,45 @@ impl Input {
 
     pub fn focus(&self) -> Option<Id> {
         self.focus
+    }
+
+    /// Where a pointer is, if it is in the window.
+    pub fn position(&self, pointer: Pointer) -> Option<Point> {
+        self.contacts.get(&pointer).map(|contact| contact.position)
+    }
+
+    /// Whether a pointer holds something that is meant to be dragged.
+    pub fn drags(&self, pointer: Pointer, targets: &[Target]) -> bool {
+        let pressed = self
+            .contacts
+            .get(&pointer)
+            .and_then(|contact| contact.pressed);
+        targets
+            .iter()
+            .any(|target| Some(target.id) == pressed && target.sense == Sense::Drag)
+    }
+
+    /// Makes a pointer press nothing any more, without a click.
+    pub fn let_go(&mut self, pointer: Pointer) {
+        if let Some(contact) = self.contacts.get_mut(&pointer) {
+            contact.pressed = None;
+        }
+    }
+
+    /// Whether the focused element does something with a key.
+    pub fn uses_key(&self, key: Key, targets: &[Target]) -> bool {
+        let sense = targets
+            .iter()
+            .find(|target| Some(target.id) == self.focus)
+            .map_or(Sense::Nothing, |target| target.sense);
+        match key {
+            Key::Tab => true,
+            Key::Enter | Key::Space => sense == Sense::Click,
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
+                sense == Sense::Drag
+            }
+            Key::PageUp | Key::PageDown => false,
+        }
     }
 
     pub fn interaction(&self, id: Id) -> Interaction {

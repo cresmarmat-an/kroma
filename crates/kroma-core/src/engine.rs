@@ -1,10 +1,13 @@
 //! Runs the app's code, works out the frame and remembers what has to last until the next one.
 
+mod place;
+mod scrolling;
+
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::builder::Builder;
+use crate::builder::{Builder, Stretch};
 use crate::color::Color;
 use crate::element::{Element, Node, Tree};
 use crate::geometry::{Area, Insets, Point, Size};
@@ -12,14 +15,16 @@ use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::{Changes, Event, Input, Sense, Target};
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
-use crate::look::{State, panel_look};
+use crate::look::State;
 use crate::motion::Spring;
 use crate::paint::{Clip, Painter, Primitive};
+use crate::scroll::Scrolls;
 use crate::semantics::{Role, SemanticNode};
-use crate::style::{Style, Visual};
+use crate::style::Visual;
 use crate::text::{TextCache, TextEngine};
 use crate::theme::Theme;
-use crate::transform::{STILL, Transform};
+use crate::transform::STILL;
+use place::Place;
 
 /// The window as the app sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,51 +55,6 @@ struct Motion {
     on: Spring,
 }
 
-/// What an element inherits from the ones around it.
-#[derive(Clone, Copy)]
-struct Place {
-    transform: Transform,
-    opacity: f32,
-    /// What the element itself may draw in, if something around it cuts it off.
-    clip: Option<Clip>,
-    /// The same for the elements inside it.
-    inner_clip: Option<Clip>,
-}
-
-impl Place {
-    /// The window itself.
-    const OUTSIDE: Self = Self {
-        transform: STILL,
-        opacity: 1.0,
-        clip: None,
-        inner_clip: None,
-    };
-
-    /// The place of an element with this look, in the element it sits in.
-    fn of(node: &Node, area: Area, visual: &Visual, around: &[Self]) -> Self {
-        let parent = node.parent.map_or(Self::OUTSIDE, |parent| around[parent]);
-        let own = Transform::around(area.center(), visual.scale, visual.turn);
-        let transform = own.then(&parent.transform);
-        let clip = parent.inner_clip;
-        let inner_clip = if node.element.clips {
-            let edge = Clip {
-                area,
-                radius: visual.radius,
-                transform,
-            };
-            Some(clip.map_or(edge, |clip| edge.inside(&clip)))
-        } else {
-            clip
-        };
-        Self {
-            transform,
-            opacity: visual.opacity * parent.opacity,
-            clip,
-            inner_clip,
-        }
-    }
-}
-
 /// Code that describes the window.
 pub type View<'a> = dyn FnMut(&mut Builder) + 'a;
 
@@ -111,6 +71,9 @@ pub struct Engine {
     places: Vec<Place>,
     text: TextCache,
     motions: FastMap<Id, Motion>,
+    scrolls: Scrolls,
+    /// The parts of long lists that the app's code described.
+    stretches: Vec<Stretch>,
     primitives: Vec<Primitive>,
     viewport: Option<Viewport>,
     wake_after: Option<Duration>,
@@ -140,6 +103,8 @@ impl Engine {
             places: Vec::new(),
             text: TextCache::default(),
             motions: FastMap::default(),
+            scrolls: Scrolls::default(),
+            stretches: Vec::new(),
             primitives: Vec::new(),
             viewport: None,
             wake_after: None,
@@ -164,12 +129,17 @@ impl Engine {
 
     /// Takes in something the user did. Returns whether a new frame is needed to show it.
     pub fn handle(&mut self, event: Event) -> bool {
+        let (scrolled, rest) = self.scroll_with(event);
+        let Some(event) = rest else {
+            return scrolled;
+        };
         let Changes {
             interaction,
             appearance,
         } = self.input.handle(event, &self.targets);
         self.stale |= interaction || (appearance && self.reads_hover);
-        interaction || appearance
+        let followed = self.follow_focus(event);
+        scrolled || followed || interaction || appearance
     }
 
     /**
@@ -184,15 +154,27 @@ impl Engine {
         elapsed: Duration,
     ) -> Frame<'_> {
         self.text.begin_frame(viewport.scale);
-        if self.stale || self.viewport != Some(viewport) {
+        let seconds = elapsed.as_secs_f32();
+        let scrolling = self.advance_scrolls(seconds);
+        self.stale |= self.viewport != Some(viewport) || self.is_past_a_stretch();
+        if self.stale {
             self.viewport = Some(viewport);
             self.stale = false;
             self.describe(view, viewport);
             self.arrange(text, viewport);
+            // The new layout may show another part of a list than the old one did.
+            if self.is_past_a_stretch() {
+                self.describe(view, viewport);
+                self.arrange(text, viewport);
+            }
+            self.scrolls.forget_missing();
+            self.find_targets(viewport);
             // What was under the mouse may have moved away from it.
             self.input.forget_missing(&self.targets);
+        } else if self.scrolls.take_moved() {
+            self.find_targets(viewport);
         }
-        let moving = self.advance(elapsed.as_secs_f32());
+        let moving = self.advance(seconds) | scrolling;
         self.paint(text, viewport);
         Frame {
             primitives: &self.primitives,
@@ -254,12 +236,15 @@ impl Engine {
         self.tree.clear();
         self.wake_after = None;
         self.reads_hover = false;
+        self.stretches.clear();
         let mut builder = Builder {
             tree: &mut self.tree,
             input: &self.input,
             targets: &self.targets,
             wake_after: &mut self.wake_after,
             reads_hover: &mut self.reads_hover,
+            scrolls: &self.scrolls,
+            stretches: &mut self.stretches,
             theme: self.theme.clone(),
             window: viewport.size,
             next_key: None,
@@ -281,8 +266,7 @@ impl Engine {
             solver,
             boxes,
             areas,
-            resting,
-            targets,
+            scrolls,
             ..
         } = self;
         boxes.clear();
@@ -295,6 +279,23 @@ impl Engine {
         areas.clear();
         areas.extend(solved.iter().map(|area| snap(*area, viewport.scale)));
 
+        for (index, node) in tree.nodes.iter().enumerate() {
+            if let Some(scrolling) = &node.element.scrolling {
+                scrolls.update(node.id, scrolling::room(tree, areas, index, scrolling));
+            }
+        }
+    }
+
+    /// Works out what can be hit, and where.
+    fn find_targets(&mut self, viewport: Viewport) {
+        let Self {
+            tree,
+            areas,
+            resting,
+            targets,
+            scrolls,
+            ..
+        } = self;
         /*
             Elements are hit where they rest. If one that shrinks when pressed were hit where it
             is drawn, a press near its edge would push it out from under the mouse.
@@ -303,7 +304,8 @@ impl Engine {
         targets.clear();
         for (node, area) in tree.nodes.iter().zip(areas.iter()) {
             let visual = node.element.style.resolve(0.0, 0.0, node.element.disabled);
-            let place = Place::of(node, *area, &visual, resting);
+            let scrolled = scrolling::offset(scrolls, node, viewport.scale);
+            let place = Place::of(node, *area, &visual, scrolled, resting);
             resting.push(place);
             if node.element.sense != Sense::Nothing && !node.element.disabled {
                 targets.push(Target {
@@ -362,6 +364,7 @@ impl Engine {
             input,
             targets,
             warned,
+            scrolls,
             ..
         } = self;
         primitives.clear();
@@ -371,9 +374,27 @@ impl Engine {
             radius: 0.0,
             transform: STILL,
         };
+        let mut brush = Brush {
+            list: primitives,
+            cache: text,
+            engine,
+            pixel: 1.0 / viewport.scale,
+        };
         let hovered = input.hovered(targets);
-        for (node, &area) in tree.nodes.iter().zip(areas.iter()) {
+        // Scrolling elements whose content is being drawn. Their handles go on top of it.
+        let mut open: Vec<usize> = Vec::new();
+        for (index, (node, &area)) in tree.nodes.iter().zip(areas.iter()).enumerate() {
+            while let Some(&around) = open.last()
+                && tree.nodes[around].end <= index
+            {
+                open.pop();
+                let mut paint = brush.painter(&tree.nodes[around], &places[around], window);
+                scrolling::draw_handle(scrolls, &tree.nodes[around], &mut paint);
+            }
             let element = &node.element;
+            if element.scrolling.is_some() {
+                open.push(index);
+            }
             let motion = motions.get(&node.id);
             let amount = |spring: fn(&Motion) -> &Spring| motion.map_or(0.0, |m| spring(m).value());
             let (hover_amount, press_amount) = (amount(|m| &m.hover), amount(|m| &m.press));
@@ -402,24 +423,22 @@ impl Engine {
                 theme: &node.theme,
             };
             let spill = element.spill.unwrap_or_else(|| element.look.spill(&state));
-            let place = Place::of(node, area, &visual, places);
+            let scrolled = scrolling::offset(scrolls, node, viewport.scale);
+            let place = Place::of(node, area, &visual, scrolled, places);
             places.push(place);
+            if place.hides(area.grow(spill), window.area) {
+                continue;
+            }
             let spilled = Clip {
                 area: area.grow(spill),
                 radius: 0.0,
                 transform: place.transform,
             };
-            let mut painter = Painter {
-                list: &mut *primitives,
-                cache: &mut *text,
-                engine: &mut *engine,
-                font: node.text_spec(),
-                // One cut has to do, and the one that was asked for matters more.
-                clip: place.clip.unwrap_or_else(|| spilled.inside(&window)),
-                opacity: place.opacity,
-                transform: place.transform,
-                pixel: 1.0 / viewport.scale,
-            };
+            let mut painter = brush.painter(node, &place, window);
+            if place.clip.is_none() {
+                // One cut has to do, and one that was asked for matters more than this one.
+                painter.clip = spilled.inside(&window);
+            }
             element.look.draw(&mut painter, &state);
             if state.focused && !element.look.draws_focus() {
                 painter.clip = place.clip.unwrap_or(window);
@@ -431,6 +450,34 @@ impl Engine {
                     None => draw_focus_ring(&mut painter, &state),
                 }
             }
+        }
+        while let Some(around) = open.pop() {
+            let mut paint = brush.painter(&tree.nodes[around], &places[around], window);
+            scrolling::draw_handle(scrolls, &tree.nodes[around], &mut paint);
+        }
+    }
+}
+
+/// What every painter of a frame shares.
+struct Brush<'a> {
+    list: &'a mut Vec<Primitive>,
+    cache: &'a mut TextCache,
+    engine: &'a mut dyn TextEngine,
+    pixel: f32,
+}
+
+impl Brush<'_> {
+    /// A painter for one element, which may draw wherever the elements around it let it.
+    fn painter(&mut self, node: &Node, place: &Place, window: Clip) -> Painter<'_> {
+        Painter {
+            list: self.list,
+            cache: self.cache,
+            engine: self.engine,
+            font: node.text_spec(),
+            clip: place.clip.unwrap_or(window),
+            opacity: place.opacity,
+            transform: place.transform,
+            pixel: self.pixel,
         }
     }
 }
@@ -458,20 +505,8 @@ fn window_element(theme: &Theme) -> Element {
         ..BoxLayout::default()
     };
     Element {
-        name: "window",
-        role: Role::Group,
-        label: "".into(),
         layout,
-        style: Style::new(),
-        look: Rc::new(panel_look),
-        spill: None,
-        form: None,
-        clips: false,
-        fits_label: false,
-        sense: Sense::Nothing,
-        value: None,
-        on: None,
-        disabled: false,
+        ..Element::new("window", Role::Group, "")
     }
 }
 

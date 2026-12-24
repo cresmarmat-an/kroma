@@ -9,7 +9,7 @@ use kroma_core::look::State;
 use kroma_core::paint::Painter;
 use kroma_core::semantics::Role;
 
-use super::{Response, blank};
+use super::Response;
 use crate::Ui;
 
 impl<'b> Ui<'_, 'b> {
@@ -30,7 +30,7 @@ impl<'b> Ui<'_, 'b> {
         let element = self.builder.add(Element {
             layout,
             look: Rc::new(look),
-            ..blank("image", Role::Image, description.as_ref())
+            ..Element::new("image", Role::Image, description.as_ref())
         });
         Response {
             builder: self.builder,

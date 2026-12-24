@@ -45,6 +45,7 @@ pub(super) fn translate(request: &ActionRequest) -> Option<Event> {
     match (request.action, &request.data) {
         (Action::Click, _) => Some(Event::Activate(id)),
         (Action::Focus, _) => Some(Event::Focus(id)),
+        (Action::ScrollIntoView, _) => Some(Event::Reveal(id)),
         (Action::SetValue, Some(ActionData::NumericValue(value))) => {
             Some(Event::SetValue(id, *value as f32))
         }
@@ -91,6 +92,7 @@ fn node(element: &SemanticNode) -> Node {
     if element.disabled {
         node.set_disabled();
     }
+    node.add_action(Action::ScrollIntoView);
     if element.interactive {
         node.add_action(Action::Focus);
         node.add_action(Action::Click);

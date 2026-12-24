@@ -12,7 +12,7 @@ use kroma_core::paint::{Painter, TextPlace};
 use kroma_core::semantics::Role;
 use kroma_core::style::{Shadow, Style};
 
-use super::{Response, blank};
+use super::Response;
 use crate::Ui;
 
 const TRACK_WIDTH: f32 = 36.0;
@@ -44,7 +44,7 @@ impl<'b> Ui<'_, 'b> {
             fits_label: true,
             sense: Sense::Click,
             on: Some(*on),
-            ..blank("toggle", Role::Switch, label.as_ref())
+            ..Element::new("toggle", Role::Switch, label.as_ref())
         });
         if self.builder.interaction(element).clicks > 0 {
             *on = !*on;

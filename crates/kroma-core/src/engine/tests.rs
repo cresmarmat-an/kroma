@@ -4,6 +4,7 @@ use crate::color::{BLACK, WHITE};
 use crate::input::{Key, Pointer};
 use crate::look::label_look;
 use crate::path::Path;
+use crate::style::Style;
 use crate::text::{GlyphImage, ShapedText, TextSpec};
 
 /// Text where every letter is 10 wide and 20 tall.
@@ -31,23 +32,14 @@ const FRAME: Duration = Duration::from_millis(16);
 
 fn button(ui: &mut Builder, label: &str) -> ElementRef {
     ui.add(Element {
-        name: "button",
-        role: Role::Button,
-        label: label.into(),
-        layout: BoxLayout::default(),
         style: Style::new()
             .fill(WHITE)
             .text(BLACK)
             .hovered(|s| s.scale(2.0)),
         look: Rc::new(label_look),
-        spill: None,
-        form: None,
-        clips: false,
         fits_label: true,
         sense: Sense::Click,
-        value: None,
-        on: None,
-        disabled: false,
+        ..Element::new("button", Role::Button, label)
     })
 }
 

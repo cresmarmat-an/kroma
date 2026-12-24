@@ -7,7 +7,7 @@ use kroma_core::look::text_look;
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
 
-use super::{Response, blank};
+use super::Response;
 use crate::Ui;
 
 const HEADING_SCALE: f32 = 1.6;
@@ -47,7 +47,7 @@ impl<'b> Ui<'_, 'b> {
             style,
             look: Rc::new(text_look),
             fits_label: true,
-            ..blank(name, role, text)
+            ..Element::new(name, role, text)
         });
         Response {
             builder: self.builder,

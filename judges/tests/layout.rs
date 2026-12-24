@@ -75,6 +75,7 @@ fn random_layout(dice: &mut Dice, leaf: bool) -> BoxLayout {
             Size::new(f32::INFINITY, f32::INFINITY)
         },
         place: None,
+        keeps_sizes: false,
     };
     // taffy counts a size beyond its limit in full when it sizes the parent. Browsers don't.
     if let Length::Px(width) = &mut layout.width {
@@ -103,6 +104,13 @@ fn grow_tree(dice: &mut Dice, depth: u32, parent: Option<BoxLayout>, boxes: &mut
             *length = Length::Auto;
         }
     }
+    /*
+        A filling box in a wrapping row that is too short for it gives way in Kroma, as it does in
+        a column. In CSS it sticks out.
+    */
+    if parent.is_some_and(|parent| parent.wrap) && matches!(layout.height, Length::Fill(_)) {
+        layout.height = Length::Auto;
+    }
     boxes.push(LayoutBox {
         layout,
         end: 0,
@@ -130,7 +138,7 @@ fn to_css(layout: &BoxLayout, parent: Option<&BoxLayout>) -> css::Style {
         },
         gap: css::length(layout.gap),
         padding: css::length(layout.padding.left),
-        align_content: css::AlignContent::START,
+        align_content: css::AlignContent::STRETCH,
         align_items: match layout.align {
             Align::Start => css::AlignItems::START,
             Align::Center => css::AlignItems::SAFE_CENTER,

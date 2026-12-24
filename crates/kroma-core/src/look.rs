@@ -94,6 +94,17 @@ pub fn label_look(paint: &mut Painter, state: &State) {
     paint.text(state.content(), state.label, state.style.text);
 }
 
+/// The look of the handle that shows how far something is scrolled. It gets wider for the mouse.
+pub fn scroll_bar_look(paint: &mut Painter, handle: &State) {
+    let thinner = SCROLL_BAR_GROWTH * (1.0 - handle.hover_amount.max(handle.press_amount));
+    let area = handle.area.shrink(thinner);
+    let radius = area.width.min(area.height) / 2.0;
+    paint.rounded(area, radius, &handle.style.fill);
+}
+
+/// How much each side of the handle grows under the mouse, in logical pixels.
+const SCROLL_BAR_GROWTH: f32 = 1.0;
+
 /// The look of something that only holds other elements.
 pub fn panel_look(paint: &mut Painter, state: &State) {
     paint.panel(state.area, state.style);

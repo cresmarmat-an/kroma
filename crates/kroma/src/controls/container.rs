@@ -7,13 +7,12 @@ use kroma_core::layout::{Align, BoxLayout, Direction, Justify, Length};
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
 
-use super::blank;
 use crate::Ui;
 
 /// A row, column or card that was just added.
 pub struct Container<'a, 'b> {
-    builder: &'a mut Builder<'b>,
-    element: ElementRef,
+    pub(super) builder: &'a mut Builder<'b>,
+    pub(super) element: ElementRef,
 }
 
 impl<'b> Ui<'_, 'b> {
@@ -76,11 +75,11 @@ impl<'b> Ui<'_, 'b> {
         };
         self.builder.add(Element {
             layout,
-            ..blank("spacer", Role::Group, "")
+            ..Element::new("spacer", Role::Group, "")
         });
     }
 
-    fn container(
+    pub(super) fn container(
         &mut self,
         name: &'static str,
         layout: BoxLayout,
@@ -90,7 +89,7 @@ impl<'b> Ui<'_, 'b> {
         let element = Element {
             layout,
             style,
-            ..blank(name, Role::Group, "")
+            ..Element::new(name, Role::Group, "")
         };
         let element = self
             .builder

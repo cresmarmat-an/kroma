@@ -184,6 +184,16 @@ impl Tester {
         Ok(())
     }
 
+    /// Turns the wheel over the first thing with this label. Down and right are positive.
+    pub fn scroll(&mut self, label: &str, x: f32, y: f32) -> Result<(), TestError> {
+        self.hover(label)?;
+        self.send(&[Event::Scrolled {
+            distance: Point::new(x, y),
+            smooth: false,
+        }]);
+        Ok(())
+    }
+
     /// Presses and lets go of a key.
     pub fn key(&mut self, key: Key) {
         self.send(&[true, false].map(|down| Event::Key {

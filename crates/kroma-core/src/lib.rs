@@ -18,6 +18,7 @@ pub mod look;
 pub mod motion;
 pub mod paint;
 pub mod path;
+pub mod scroll;
 pub mod semantics;
 pub mod style;
 pub mod text;

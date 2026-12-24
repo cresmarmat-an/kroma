@@ -9,8 +9,8 @@ use kroma_core::layout::Length;
 use kroma_core::look::Look;
 use kroma_core::semantics::{Role, Value};
 
+use super::Response;
 use super::slider::{KEY_STEP, adjust};
-use super::{Response, blank};
 use crate::Ui;
 
 /// A control under construction. Finish it with [`Custom::draw`].
@@ -33,7 +33,7 @@ impl<'b> Ui<'_, 'b> {
         };
         let element = self.builder.add(Element {
             sense,
-            ..blank("custom", role, label.as_ref())
+            ..Element::new("custom", role, label.as_ref())
         });
         Custom {
             builder: self.builder,

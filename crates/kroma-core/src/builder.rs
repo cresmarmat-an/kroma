@@ -12,6 +12,7 @@ use crate::input::{Input, Interaction, Target};
 use crate::layout::BoxLayout;
 use crate::look::Look;
 use crate::path::Path;
+use crate::scroll::{Scrolling, Scrolls};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::theme::Theme;
@@ -23,9 +24,19 @@ pub struct Builder<'a> {
     pub(crate) targets: &'a [Target],
     pub(crate) wake_after: &'a mut Option<Duration>,
     pub(crate) reads_hover: &'a mut bool,
+    pub(crate) scrolls: &'a Scrolls,
+    pub(crate) stretches: &'a mut Vec<Stretch>,
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
     pub(crate) next_key: Option<u64>,
+}
+
+/// The part of a long list that was described. Scrolling past it calls for more.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stretch {
+    pub id: Id,
+    pub from: f32,
+    pub to: f32,
 }
 
 /// Points at an element of the frame that is being described.
@@ -106,6 +117,38 @@ impl Builder<'_> {
     /// Cuts off what is inside an element at its edge.
     pub fn set_clips(&mut self, element: ElementRef, clips: bool) {
         self.tree.nodes[element.0].element.clips = clips;
+    }
+
+    /// Lets an element scroll what is inside it.
+    pub fn set_scrolling(&mut self, element: ElementRef, scrolling: Scrolling) {
+        self.tree.nodes[element.0].element.scrolling = Some(scrolling);
+    }
+
+    /// Changes how an element scrolls, if it does.
+    pub fn change_scrolling(&mut self, element: ElementRef, change: impl FnOnce(&mut Scrolling)) {
+        if let Some(scrolling) = &mut self.tree.nodes[element.0].element.scrolling {
+            change(scrolling);
+        }
+    }
+
+    /**
+        For a long list inside the scrolling element that is open now: the part that has to be
+        described, from its start to its end in logical pixels. The rest can be left out until
+        the user scrolls there.
+    */
+    pub fn visible_stretch(&mut self) -> (f32, f32) {
+        let id = self.tree.open_id();
+        let length = self.scrolls.visible_length(id, self.window);
+        let position = self.scrolls.position(id);
+        // Half a view more on both sides, so slow scrolling rarely runs the app's code.
+        let spare = length / 2.0;
+        let stretch = Stretch {
+            id,
+            from: position - spare,
+            to: position + length + spare,
+        };
+        self.stretches.push(stretch);
+        (stretch.from, stretch.to)
     }
 
     /// Changes an element's sizes and alignment.

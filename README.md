@@ -66,9 +66,9 @@ There are four levels, and you only go as deep as you need:
 
 Kroma is at its first window: nothing is on crates.io, and the API will still change.
 
-- **Works:** text, buttons, toggles, sliders, pictures, rows, columns, cards, themes, motion,
-  mouse, touch, keyboard focus and screen reader names.
-- **Missing controls:** text fields, scrolling, menus, tables, docking and 3D views.
+- **Works:** text, buttons, toggles, sliders, pictures, rows, columns, cards, scrolling, lists
+  of any length, themes, motion, mouse, touch, keyboard focus and screen reader names.
+- **Missing controls:** text fields, menus, tables, docking and 3D views.
 - **Missing effects:** glass blur, your own shaders, shadows under paths, blend modes, and text
   that is italic, spaced out or bent along a path.
 - **Systems:** Windows and Linux are tested on every push. On Android a check app opens, draws and
@@ -83,6 +83,7 @@ desktop has.
 cargo run --release --example counter
 cargo run --release --example looks
 cargo run --release --example console
+cargo run --release --example list
 ```
 
 ## Inside

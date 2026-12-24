@@ -201,7 +201,10 @@ impl<'a> Pass<'a, '_> {
         }];
         let mut used = 0.0;
         for child in self.children(index) {
-            let item = self.row_item(child, inner.is_some());
+            let mut item = self.row_item(child, inner.is_some());
+            if layout.keeps_sizes {
+                item.spare = 0.0;
+            }
             let length = item.base.min(item.max).max(item.min);
             let line = lines.last().expect("there is always a line");
             let extended = used + layout.gap + length;
@@ -285,14 +288,13 @@ impl<'a> Pass<'a, '_> {
 
     fn place_row(&mut self, index: usize, inner: Area, layout: &BoxLayout, areas: &mut [Area]) {
         let lines = self.lines(index, Some(inner.width), layout);
+        let heights = if layout.wrap {
+            self.line_heights(&lines, inner.height, layout.gap)
+        } else {
+            vec![inner.height]
+        };
         let mut y = inner.y;
-        for line in &lines {
-            // A single line may use the full height. Wrapped lines are as tall as they need.
-            let height = if layout.wrap {
-                self.line_height(line)
-            } else {
-                inner.height
-            };
+        for (line, height) in lines.iter().zip(heights) {
             let spare = inner.width - line.length(layout.gap);
             let (mut x, gap) = spread(layout, spare, line.children.len());
             x += inner.x;
@@ -308,6 +310,45 @@ impl<'a> Pass<'a, '_> {
             }
             y += height + layout.gap;
         }
+    }
+
+    /// Shares the height of a wrapping row between its lines, so a single one has all of it.
+    fn line_heights(&mut self, lines: &[Line], available: f32, gap: f32) -> Vec<f32> {
+        let mut heights: Vec<f32> = lines.iter().map(|line| self.line_height(line)).collect();
+        let used = heights.iter().sum::<f32>() + gap * (lines.len() - 1) as f32;
+        let extra = available - used;
+        if extra >= 0.0 {
+            let share = extra / lines.len() as f32;
+            heights.iter_mut().for_each(|height| *height += share);
+            return heights;
+        }
+        // Children that fill a line take what there is, so they give way when it isn't enough.
+        let spares: Vec<f32> = lines
+            .iter()
+            .zip(&heights)
+            .map(|(line, height)| height - self.fixed_height(line))
+            .collect();
+        let spare: f32 = spares.iter().sum();
+        if spare > 0.0 {
+            let share = (-extra / spare).min(1.0);
+            for (height, spare) in heights.iter_mut().zip(spares) {
+                *height -= spare * share;
+            }
+        }
+        heights
+    }
+
+    /// The height that a line needs for the children that don't fill it.
+    fn fixed_height(&mut self, line: &Line) -> f32 {
+        let mut fixed = 0.0_f32;
+        for (&child, item) in line.children.iter().zip(&line.items) {
+            let layout = self.boxes[child].layout;
+            fixed = fixed.max(match layout.height {
+                Length::Fill(_) => layout.min.height.max(layout.padding.vertical()),
+                Length::Auto | Length::Px(_) => self.size(child, Some(item.length)).height,
+            });
+        }
+        fixed
     }
 
     fn cross_height(&mut self, child: usize, width: f32, available: f32, align: Align) -> f32 {
@@ -505,6 +546,57 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_scrolls_squeezes_nobody() {
+        let layout = BoxLayout {
+            direction: ROW,
+            keeps_sizes: true,
+            ..BoxLayout::default()
+        };
+        let areas = solve(&parent(layout, &[leaf(60.0, 20.0); 3]), 100.0, 50.0);
+        assert_eq!([areas[1].width, areas[3].x], [60.0, 120.0]);
+    }
+
+    #[test]
+    fn lines_in_a_wrapping_row_share_its_height() {
+        let layout = BoxLayout {
+            direction: ROW,
+            wrap: true,
+            ..BoxLayout::default()
+        };
+        let mut tall = leaf(20.0, 0.0);
+        tall.layout.height = Length::Fill(1.0);
+        let one = solve(&parent(layout, &[tall]), 100.0, 50.0);
+        assert_eq!(one[1].height, 50.0);
+        let two = solve(&parent(layout, &[tall; 6]), 100.0, 50.0);
+        assert_eq!((two[1].height, two[6].y), (25.0, 25.0));
+    }
+
+    #[test]
+    fn a_child_that_fills_a_wrapping_row_gets_no_taller_than_it() {
+        let layout = BoxLayout {
+            direction: ROW,
+            wrap: true,
+            ..BoxLayout::default()
+        };
+        let filling = BoxLayout {
+            height: Length::Fill(1.0),
+            ..BoxLayout::default()
+        };
+        let mut boxes = parent(layout, &[leaf(20.0, 30.0), leaf(20.0, 900.0)]);
+        boxes.insert(
+            2,
+            LayoutBox {
+                layout: filling,
+                end: 4,
+                measured: false,
+            },
+        );
+        (boxes[0].end, boxes[3].end) = (4, 4);
+        assert_eq!(solve(&boxes, 100.0, 50.0)[2].height, 50.0);
+        assert_eq!(solve(&boxes, 100.0, 10.0)[2].height, 30.0);
+    }
+
+    #[test]
     fn long_rows_wrap() {
         let layout = BoxLayout {
             direction: ROW,
@@ -512,7 +604,7 @@ mod tests {
             gap: 10.0,
             ..BoxLayout::default()
         };
-        let areas = solve(&parent(layout, &[leaf(60.0, 20.0); 3]), 130.0, 200.0);
+        let areas = solve(&parent(layout, &[leaf(60.0, 20.0); 3]), 130.0, 50.0);
         assert_eq!((areas[2].x, areas[2].y), (70.0, 0.0));
         assert_eq!((areas[3].x, areas[3].y), (0.0, 30.0));
     }

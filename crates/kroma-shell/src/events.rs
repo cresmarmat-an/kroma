@@ -3,7 +3,9 @@
 use kroma_core::geometry::Point;
 use kroma_core::input::{Event, Key, Pointer};
 use winit::dpi::PhysicalPosition;
-use winit::event::{ElementState, KeyEvent, MouseButton, Touch, TouchPhase, WindowEvent};
+use winit::event::{
+    ElementState, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+};
 use winit::keyboard::{Key as WindowKey, NamedKey};
 
 /// What a window event means to the elements. One touch can mean two things.
@@ -21,6 +23,7 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
             ElementState::Pressed => Event::Down(Pointer::Mouse),
             ElementState::Released => Event::Up(Pointer::Mouse),
         }],
+        WindowEvent::MouseWheel { delta, .. } => vec![translate_wheel(*delta, scale, shift)],
         WindowEvent::Touch(touch) => translate_touch(touch, scale),
         WindowEvent::KeyboardInput { event, .. } => {
             translate_key(event, shift).into_iter().collect()
@@ -43,6 +46,26 @@ pub(crate) fn is_back(event: &WindowEvent) -> bool {
 
 fn logical(position: PhysicalPosition<f64>, scale: f64) -> Point {
     Point::new((position.x / scale) as f32, (position.y / scale) as f32)
+}
+
+/// One click of a wheel moves this far, in logical pixels. It is about three lines of text.
+const WHEEL_STEP: f32 = 56.0;
+
+fn translate_wheel(delta: MouseScrollDelta, scale: f64, shift: bool) -> Event {
+    let (x, y, smooth) = match delta {
+        MouseScrollDelta::LineDelta(x, y) => (x * WHEEL_STEP, y * WHEEL_STEP, false),
+        MouseScrollDelta::PixelDelta(moved) => {
+            let Point { x, y } = logical(moved, scale);
+            (x, y, true)
+        }
+    };
+    // A wheel turned with Shift held goes across. The system reports how the content moves.
+    let distance = if shift && x == 0.0 {
+        Point::new(-y, 0.0)
+    } else {
+        Point::new(-x, -y)
+    };
+    Event::Scrolled { distance, smooth }
 }
 
 fn translate_touch(touch: &Touch, scale: f64) -> Vec<Event> {
@@ -70,6 +93,8 @@ fn translate_key(event: &KeyEvent, shift: bool) -> Option<Event> {
         NamedKey::ArrowDown => Key::Down,
         NamedKey::Home => Key::Home,
         NamedKey::End => Key::End,
+        NamedKey::PageUp => Key::PageUp,
+        NamedKey::PageDown => Key::PageDown,
         _ => return None,
     };
     // A held Enter would click a button many times a second. Held arrows should keep going.

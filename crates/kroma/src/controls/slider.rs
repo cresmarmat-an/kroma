@@ -13,7 +13,7 @@ use kroma_core::paint::Painter;
 use kroma_core::semantics::{Role, Value};
 use kroma_core::style::Shadow;
 
-use super::{Response, blank};
+use super::Response;
 use crate::Ui;
 
 const WIDTH: f32 = 180.0;
@@ -48,7 +48,7 @@ impl<'b> Ui<'_, 'b> {
             look: Rc::new(slider_look),
             sense: Sense::Drag,
             value: Some(limits),
-            ..blank("slider", Role::Slider, label.as_ref())
+            ..Element::new("slider", Role::Slider, label.as_ref())
         });
         let interaction = self.builder.interaction(element);
         let travel = self

@@ -6,8 +6,9 @@ use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::Sense;
 use crate::layout::{BoxLayout, LayoutBox};
-use crate::look::Look;
+use crate::look::{Look, panel_look};
 use crate::path::Path;
+use crate::scroll::Scrolling;
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::TextSpec;
@@ -34,6 +35,8 @@ pub struct Element {
     pub form: Option<Path>,
     /// Whether what is inside it is cut off at its edge.
     pub clips: bool,
+    /// How what is inside it scrolls, if it does. That cuts it off too.
+    pub scrolling: Option<Scrolling>,
     /// Whether it is as large as its label.
     pub fits_label: bool,
     /// What it reacts to.
@@ -44,6 +47,29 @@ pub struct Element {
     pub on: Option<bool>,
     /// Whether it can't be used right now.
     pub disabled: bool,
+}
+
+impl Element {
+    /// An element that shows and does nothing yet.
+    pub fn new(name: &'static str, role: Role, label: &str) -> Self {
+        Self {
+            name,
+            role,
+            label: label.into(),
+            layout: BoxLayout::default(),
+            style: Style::new(),
+            look: Rc::new(panel_look),
+            spill: None,
+            form: None,
+            clips: false,
+            scrolling: None,
+            fits_label: false,
+            sense: Sense::Nothing,
+            value: None,
+            on: None,
+            disabled: false,
+        }
+    }
 }
 
 /// An element at its place in the tree.
@@ -127,6 +153,13 @@ impl Tree {
         index
     }
 
+    /// The identity of the element that is open.
+    pub fn open_id(&self) -> Id {
+        self.open
+            .last()
+            .map_or(Id::ROOT, |open| self.nodes[open.node].id)
+    }
+
     /// A key gives an element the same identity wherever it moves. Without one, its place counts.
     fn next_id(&mut self, name: &'static str, key: Option<u64>) -> Id {
         let Some(open) = self.open.last_mut() else {
@@ -152,25 +185,9 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::panel_look;
 
     fn element(name: &'static str) -> Element {
-        Element {
-            name,
-            role: Role::Group,
-            label: "".into(),
-            layout: BoxLayout::default(),
-            style: Style::new(),
-            look: Rc::new(panel_look),
-            spill: None,
-            form: None,
-            clips: false,
-            fits_label: false,
-            sense: Sense::Nothing,
-            value: None,
-            on: None,
-            disabled: false,
-        }
+        Element::new(name, Role::Group, "")
     }
 
     fn add(tree: &mut Tree, name: &'static str, key: Option<u64>) -> Id {
