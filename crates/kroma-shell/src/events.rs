@@ -30,6 +30,17 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
     }
 }
 
+/// Whether the user let go of Android's Back button, or finished its gesture.
+#[cfg(target_os = "android")]
+pub(crate) fn is_back(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::KeyboardInput { event, .. }
+            if event.logical_key == WindowKey::Named(NamedKey::BrowserBack)
+                && event.state == ElementState::Released
+    )
+}
+
 fn logical(position: PhysicalPosition<f64>, scale: f64) -> Point {
     Point::new((position.x / scale) as f32, (position.y / scale) as f32)
 }

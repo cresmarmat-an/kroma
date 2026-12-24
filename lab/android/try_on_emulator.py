@@ -18,7 +18,9 @@ LEAST_YELLOW = 1000
 STARTS = 12
 SECONDS_TO_OPEN = 60
 SECONDS_BEFORE_TOUCH = 3
-SECONDS_TO_CLOSE = 3
+SECONDS_TO_LEAVE = 3
+# Any small change that comes with Android will do.
+ANY_LOOK = "com.android.internal.systemui.navbar.threebutton"
 SECONDS_FOR_KEYBOARD = 5
 # The screen's own header: width, height, pixel format and color space.
 HEADER_BYTES = 16
@@ -94,17 +96,29 @@ def explain(folder):
     print("\n".join(told[-LOG_LINES:]))
 
 
-def open_again_after_closing():
-    """Back closes the screen. Android once waited forever for the app to let go of it."""
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(SECONDS_TO_CLOSE)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(SECONDS_TO_CLOSE)
+def leave_and_return():
+    """Back leaves the app. The first press only closes the keyboard."""
+    for _ in range(2):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(SECONDS_TO_LEAVE)
     if Screen().count(BLOCK_YELLOW) >= LEAST_YELLOW:
-        raise RuntimeError("Back didn't close it")
+        raise RuntimeError("Back didn't leave the app")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
     wait_until_drawn()
-    print("it closed with Back and opened again")
+    print("Back left it, and it opened again")
+
+
+def survive_a_new_look():
+    """A change to the phone's own look makes Android replace the screen of a running app.
+
+    Android then waits for the old one to end, and once waited forever.
+    """
+    for state in ["enable", "disable"]:
+        adb("shell", "cmd", "overlay", state, "--user", "0", ANY_LOOK)
+        time.sleep(SECONDS_TO_LEAVE)
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
+        wait_until_drawn()
+    print("it came back after the phone's look changed")
 
 
 def try_out(apk, folder):
@@ -135,7 +149,8 @@ def try_out(apk, folder):
     if Screen().top(TYPING_FIELD_ENDS) == empty_field:
         raise RuntimeError("the typed letters didn't show")
     print("typed letters showed")
-    open_again_after_closing()
+    leave_and_return()
+    survive_a_new_look()
 
 
 def main():

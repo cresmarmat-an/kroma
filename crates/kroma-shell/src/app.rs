@@ -254,6 +254,11 @@ impl ApplicationHandler<Message> for App {
                 self.follow_system_theme(Some(theme));
                 self.redraw();
             }
+            #[cfg(target_os = "android")]
+            event if events::is_back(&event) => {
+                use winit::platform::android::ActiveEventLoopExtAndroid;
+                crate::android::step_back(events.android_app());
+            }
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             event => {
                 let mut changed = false;

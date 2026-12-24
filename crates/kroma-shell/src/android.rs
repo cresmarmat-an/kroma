@@ -11,14 +11,28 @@ use winit::platform::android::activity::AndroidApp;
     limit, until the app's own thread has ended. The window library doesn't pass this on.
 */
 pub(crate) fn screen_is_gone(android: &AndroidApp) -> bool {
-    in_java(android, |env| {
-        let screen: sys::jobject = android.activity_as_ptr().cast();
-        // SAFETY: the reference stays valid while `android` is borrowed, and is not freed here.
-        let screen = unsafe { env.as_cast_raw::<Global<JObject>>(&screen)? };
-        env.call_method(&*screen, jni_str!("isDestroyed"), jni_sig!("()Z"), &[])?
+    with_screen(android, |env, screen| {
+        env.call_method(screen, jni_str!("isDestroyed"), jni_sig!("()Z"), &[])?
             .z()
     })
     .unwrap_or(false)
+}
+
+/// Shows whatever was there before the app, which keeps running. Android's own apps do the same.
+pub(crate) fn step_back(android: &AndroidApp) {
+    let stepped = with_screen(android, |env, screen| {
+        let from_any_screen = [JValue::Bool(true)];
+        env.call_method(
+            screen,
+            jni_str!("moveTaskToBack"),
+            jni_sig!("(Z)Z"),
+            &from_any_screen,
+        )?;
+        Ok(())
+    });
+    if let Err(error) = stepped {
+        eprintln!("kroma: the app could not go to the background: {error}");
+    }
 }
 
 /**
@@ -43,6 +57,19 @@ pub(crate) fn end_process(android: &AndroidApp) {
     if let Err(error) = ended {
         eprintln!("kroma: the app's process could not be ended: {error}");
     }
+}
+
+/// Hands over the Java object behind the app's screen.
+fn with_screen<T>(
+    android: &AndroidApp,
+    work: impl FnOnce(&mut Env, &JObject) -> Result<T>,
+) -> Result<T> {
+    in_java(android, |env| {
+        let screen: sys::jobject = android.activity_as_ptr().cast();
+        // SAFETY: the reference stays valid while `android` is borrowed, and is not freed here.
+        let screen = unsafe { env.as_cast_raw::<Global<JObject>>(&screen)? };
+        work(env, &screen)
+    })
 }
 
 fn in_java<T>(android: &AndroidApp, work: impl FnOnce(&mut Env) -> Result<T>) -> Result<T> {
