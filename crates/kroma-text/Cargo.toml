@@ -1,0 +1,16 @@
+[package]
+name = "kroma-text"
+description = "Text for Kroma: fonts, line breaking and letters turned into pixels."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND OFL-1.1"
+repository.workspace = true
+
+[dependencies]
+kroma-core.workspace = true
+parley.workspace = true
+swash.workspace = true
+
+[lints]
+workspace = true
