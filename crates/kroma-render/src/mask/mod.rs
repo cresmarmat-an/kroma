@@ -2,11 +2,14 @@
 
 mod inside;
 mod line;
+mod pieces;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use kroma_core::geometry::{Area, Point};
 use kroma_core::path::{Corners, Path, Step, Stroke};
+
+pub(crate) use pieces::{Look, Piece};
 
 /// Corners of a path are kept to this part of a pixel. Finer steps would not be visible.
 const STEPS_PER_PIXEL: f32 = 32.0;
@@ -86,6 +89,11 @@ impl Job {
         };
         job.key = job.fingerprint();
         Some(job)
+    }
+
+    /// Whether one pixel of the mask is one pixel of the screen.
+    pub fn is_exact(&self) -> bool {
+        self.detail == 1.0
     }
 
     /// Draws the mask.

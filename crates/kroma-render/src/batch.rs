@@ -225,11 +225,29 @@ impl Batches {
             Ink::Paint(paint) => (Kind::Mask, paint, None),
             Ink::Picture(paint, picture) => (Kind::Cutout, paint, Some(picture)),
         };
-        let instance = Instance {
-            source: tools.atlas.mask(tools.queue, &job)?,
-            ..Instance::new(kind, job.region, paint)
+        let is_straight = !space.is_turned();
+        let patches = match tools.atlas.mask(tools.queue, &job, is_straight) {
+            Err(_) if tools.leaves_out => return Ok(()),
+            result => result?,
         };
-        self.push(&instance, place, picture);
+        for patch in patches.iter() {
+            let piece = &patch.piece;
+            let area = if patches.len() == 1 && !job.is_exact() {
+                job.region
+            } else {
+                Area::new(
+                    job.region.x + piece.left as f32,
+                    job.region.y + piece.top as f32,
+                    piece.width as f32,
+                    piece.height as f32,
+                )
+            };
+            let instance = Instance {
+                source: patch.texture,
+                ..Instance::new(kind, area, paint)
+            };
+            self.push(&instance, place, picture);
+        }
         Ok(())
     }
 
@@ -258,7 +276,11 @@ impl Batches {
                     glyph: glyph.id,
                     shift,
                 };
-                if let Some(spot) = tools.atlas.letter(tools.queue, tools.engine, key)? {
+                let spot = match tools.atlas.letter(tools.queue, tools.engine, key) {
+                    Err(_) if tools.leaves_out => None,
+                    result => result?,
+                };
+                if let Some(spot) = spot {
                     self.push(&letter(&spot, at, zoom / drawn, paint), place, None);
                 }
             }
@@ -325,6 +347,8 @@ pub(crate) struct Tools<'a> {
     pub atlas: &'a mut Atlas,
     pub queue: &'a wgpu::Queue,
     pub engine: &'a mut dyn TextEngine,
+    /// Whether to leave out what doesn't fit instead of asking for more room.
+    pub leaves_out: bool,
 }
 
 /// Four sizes between a letter and one twice as large.

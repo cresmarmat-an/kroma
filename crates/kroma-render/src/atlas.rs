@@ -1,10 +1,11 @@
 //! Keeps the pictures of all letters and paths on screen in three textures.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use kroma_core::text::TextEngine;
 
-use crate::mask::Job;
+use crate::mask::{Job, Look, Piece};
 use crate::packer::Packer;
 
 /// A letter at one size and one position within a pixel.
@@ -34,6 +35,13 @@ pub(crate) struct Spot {
     pub colored: bool,
 }
 
+/// A piece of a path's mask, and where its picture is in the texture, from 0 to 1.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Patch {
+    pub piece: Piece,
+    pub texture: [f32; 4],
+}
+
 /// What there is no room left for. That part of the atlas has to be emptied or made larger.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Full {
@@ -52,7 +60,9 @@ struct Page {
 /// Empty pixels around each picture, so smoothing never picks up a neighbor.
 const MARGIN: u32 = 1;
 const FIRST_SIDE: u32 = 512;
-const LARGEST_SIDE: u32 = 4096;
+const LARGEST_LETTERS: u32 = 4096;
+/// A large, very sharp screen full of thin lines needs more than 4096.
+const LARGEST_MASKS: u32 = 8192;
 
 impl Page {
     fn new(device: &wgpu::Device, side: u32, format: wgpu::TextureFormat) -> Self {
@@ -130,8 +140,16 @@ pub(crate) struct Atlas {
     /// Letters with nothing to show are remembered as such.
     letters: HashMap<GlyphKey, Option<Spot>>,
     mask_page: Page,
-    masks: HashMap<u64, [f32; 4]>,
+    masks: HashMap<MaskKey, Rc<[Patch]>>,
+    /// The middle of a few covered pixels, which every full piece shows.
+    covered: Option<[f32; 4]>,
 }
+
+/// Which path it is, and whether its mask may be cut into pieces.
+type MaskKey = (u64, bool);
+
+/// A square of this many covered pixels has a middle that no smoothing reaches from outside.
+const COVERED_SIDE: u32 = 3;
 
 const PLAIN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const COLORED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -145,6 +163,7 @@ impl Atlas {
             letters: HashMap::new(),
             mask_page: Page::new(device, FIRST_SIDE / 2, PLAIN_FORMAT),
             masks: HashMap::new(),
+            covered: None,
         }
     }
 
@@ -190,18 +209,63 @@ impl Atlas {
         Ok(spot)
     }
 
-    /// Finds a path's mask, drawing it first if it is new. Left, top, right and bottom, 0 to 1.
-    pub fn mask(&mut self, queue: &wgpu::Queue, job: &Job) -> Result<[f32; 4], Full> {
-        if let Some(texture) = self.masks.get(&job.key) {
-            return Ok(*texture);
+    /**
+        Finds a path's mask, drawing it first if it is new. One that lies straight on the pixels
+        of the screen comes in pieces. The others are stretched or turned, and that would show
+        where two pieces meet.
+    */
+    pub fn mask(
+        &mut self,
+        queue: &wgpu::Queue,
+        job: &Job,
+        is_straight: bool,
+    ) -> Result<Rc<[Patch]>, Full> {
+        let key = (job.key, is_straight && job.is_exact());
+        if let Some(patches) = self.masks.get(&key) {
+            return Ok(patches.clone());
         }
         let mask = job.draw();
-        let texture = self
-            .mask_page
-            .put(queue, mask.width, mask.height, &mask.pixels)
-            .ok_or(Full::Masks)?;
-        self.masks.insert(job.key, texture);
-        Ok(texture)
+        let pieces = if key.1 { mask.pieces() } else { mask.whole() };
+        let patches: Result<Vec<Patch>, Full> = pieces
+            .into_iter()
+            .map(|piece| {
+                let texture = match piece.look {
+                    Look::Full => self.covered(queue)?,
+                    Look::Mixed => {
+                        let pixels = mask.cut_out(&piece);
+                        self.put_mask(queue, piece.width, piece.height, &pixels)?
+                    }
+                };
+                Ok(Patch { piece, texture })
+            })
+            .collect();
+        let patches: Rc<[Patch]> = patches?.into();
+        self.masks.insert(key, patches.clone());
+        Ok(patches)
+    }
+
+    fn put_mask(
+        &mut self,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<[f32; 4], Full> {
+        self.mask_page
+            .put(queue, width, height, pixels)
+            .ok_or(Full::Masks)
+    }
+
+    fn covered(&mut self, queue: &wgpu::Queue) -> Result<[f32; 4], Full> {
+        if let Some(texture) = self.covered {
+            return Ok(texture);
+        }
+        let pixels = [u8::MAX; (COVERED_SIDE * COVERED_SIDE) as usize];
+        let [left, top, right, bottom] =
+            self.put_mask(queue, COVERED_SIDE, COVERED_SIDE, &pixels)?;
+        let (x, y) = ((left + right) / 2.0, (top + bottom) / 2.0);
+        self.covered = Some([x, y, x, y]);
+        Ok([x, y, x, y])
     }
 
     /**
@@ -209,7 +273,11 @@ impl Atlas {
         when the page is as large as it may be.
     */
     pub fn make_room(&mut self, device: &wgpu::Device, full: Full, larger: bool) -> bool {
-        let limit = device.limits().max_texture_dimension_2d.min(LARGEST_SIDE);
+        let largest = match full {
+            Full::Letters => LARGEST_LETTERS,
+            Full::Masks => LARGEST_MASKS,
+        };
+        let limit = device.limits().max_texture_dimension_2d.min(largest);
         let next = |page: &Page| {
             let side = if larger { page.side * 2 } else { page.side };
             side.min(limit)
@@ -226,6 +294,7 @@ impl Atlas {
                 let could_grow = self.mask_page.side < limit;
                 self.mask_page = Page::new(device, next(&self.mask_page), PLAIN_FORMAT);
                 self.masks.clear();
+                self.covered = None;
                 could_grow
             }
         }

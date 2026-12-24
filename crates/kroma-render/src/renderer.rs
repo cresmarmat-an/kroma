@@ -103,11 +103,13 @@ impl Renderer {
             window: Area::new(0.0, 0.0, width as f32, height as f32),
         };
         let mut forgot_masks = false;
+        let mut leaves_out = false;
         loop {
             let mut tools = Tools {
                 atlas: &mut self.atlas,
                 queue,
                 engine: &mut *engine,
+                leaves_out,
             };
             let filled = self.batches.fill(scene.primitives, screen, &mut tools);
             let Err(full) = filled else {
@@ -118,9 +120,8 @@ impl Renderer {
                 the page grows. A page that can't grow is still emptied once.
             */
             let larger = full == Full::Letters || std::mem::replace(&mut forgot_masks, true);
-            if !self.atlas.make_room(device, full, larger) && larger {
-                break;
-            }
+            // Better a frame without a few shapes than one that stops in the middle.
+            leaves_out = !self.atlas.make_room(device, full, larger) && larger;
         }
     }
 

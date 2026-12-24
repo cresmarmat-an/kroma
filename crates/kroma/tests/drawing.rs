@@ -277,3 +277,36 @@ fn many_different_paths_keep_showing() -> Result<(), TestError> {
     }
     Ok(())
 }
+
+/// Shapes that need more room than there is are left out one by one, and what comes later shows.
+#[test]
+fn a_page_with_too_many_shapes_still_ends_well() -> Result<(), TestError> {
+    /// Each takes the room of the whole window, and all of them more than the GPU has.
+    const COUNT: usize = 80;
+    const WINDOW: f32 = 1000.0;
+    let mut app = Tester::new(|ui| {
+        let edge = ui.theme().spacing * 3.0;
+        ui.at(-edge, -edge, |ui| {
+            ui.custom(Role::Image, "Canvas").size(WINDOW, WINDOW).draw(
+                |paint: &mut Painter, canvas: &State| {
+                    paint.rect(canvas.area, BLACK);
+                    for number in 0..COUNT {
+                        let shift = number as f32 * 0.3;
+                        let mut comb = vec![Point::new(0.0, WINDOW)];
+                        for tooth in 0..200 {
+                            let x = tooth as f32 * 5.0 + shift;
+                            comb.push(Point::new(x, WINDOW));
+                            comb.push(Point::new(x + 2.5, 20.0));
+                        }
+                        paint.fill(&Path::polygon(&comb), WHITE);
+                    }
+                    paint.rect(Area::new(0.0, 0.0, 10.0, 10.0), RED);
+                },
+            );
+        });
+    })
+    .window(WINDOW, WINDOW, 1.0);
+    let picture = app.screenshot()?;
+    check(&picture, &[(5, 5, RED)]);
+    Ok(())
+}
