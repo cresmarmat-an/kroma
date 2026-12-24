@@ -33,18 +33,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             .
             judges
+            lab
 
       - name: Format
         run: cargo fmt --all -- --check
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Clippy for Android
+        run: cargo clippy --package kroma --target aarch64-linux-android --locked -- -D warnings
 
       - name: Test
         run: cargo test --workspace --locked
@@ -55,6 +60,13 @@ jobs:
 
       - name: Count the outside crates
         run: tools/crate-count.sh
+
+      - name: Format and lint the lab
+        working-directory: lab
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo clippy --lib --target aarch64-linux-android --locked -- -D warnings
 
   windows:
     name: Lint, test and build (Windows)
@@ -70,6 +82,10 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            lab
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -80,9 +96,15 @@ jobs:
       - name: Build the examples
         run: cargo build --release --locked --examples
 
-      - name: Open the examples and take their pictures
+      - name: Build the PC check
+        working-directory: lab
+        run: |
+          cargo build --release --locked --bin kroma-lab
+          Copy-Item target/release/kroma-lab.exe ../target/release/examples/kroma-check.exe
+
+      - name: Open the programs and take their pictures
         shell: pwsh
-        run: ./tools/open-and-picture.ps1 -Programs counter, looks -From target/release/examples -Into target/pictures
+        run: ./tools/open-and-picture.ps1 -Programs counter, looks, kroma-check -From target/release/examples -Into target/pictures
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -93,8 +115,69 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-examples
+          name: windows-programs
           path: |
             target/release/examples/counter.exe
             target/release/examples/looks.exe
+            target/release/examples/kroma-check.exe
           if-no-files-found: error
+
+  android:
+    name: Build and open the phone check (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: lab
+
+      - name: Build the APK for phones
+        run: |
+          lab/android/build.sh
+          mkdir -p apk
+          mv lab/target/apk/kroma-check.apk apk/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-check
+          path: apk/kroma-check.apk
+          if-no-files-found: error
+
+      - name: Build the APK for the emulator
+        run: PHONES=emulator lab/android/build.sh
+
+      # The runner's image already has the SDK. Without its license accepted there, this stops.
+      - name: Get an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
+          "$sdkmanager" --install emulator platform-tools \
+            'system-images;android-34;google_apis;x86_64' </dev/null
+          echo no | "$(dirname "$sdkmanager")/avdmanager" create avd --name phone \
+            --device pixel_6 --package 'system-images;android-34;google_apis;x86_64'
+
+      - name: Open the phone check and take its pictures
+        timeout-minutes: 15
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect >emulator.log 2>&1 &
+          adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          lab/android/try-on-emulator.sh lab/target/apk/kroma-check.apk pictures
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-pictures
+          path: |
+            pictures
+            emulator.log
+          if-no-files-found: ignore

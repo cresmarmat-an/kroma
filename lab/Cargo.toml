@@ -1,0 +1,24 @@
+[package]
+name = "kroma-lab"
+description = "Throwaway screens for checks that need a person's eyes and fingers. Nothing in here ships."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kroma = { path = "../crates/kroma" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
