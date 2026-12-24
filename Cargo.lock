@@ -1276,6 +1276,7 @@ dependencies = [
 name = "kroma-text"
 version = "0.1.0"
 dependencies = [
+ "fontique",
  "kroma-core",
  "parley",
  "swash",

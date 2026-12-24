@@ -12,5 +12,9 @@ kroma-core.workspace = true
 parley.workspace = true
 swash.workspace = true
 
+# Finds the system's font library while running, so building needs no extra packages.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, features = ["fontconfig-dlopen"] }
+
 [lints]
 workspace = true
