@@ -1,5 +1,7 @@
 //! How a control looks: the options people set, and the finished values a look draws with.
 
+use std::rc::Rc;
+
 use crate::color::{CLEAR, Color};
 use crate::fill::Fill;
 use crate::geometry::{Insets, Size};
@@ -48,6 +50,8 @@ pub struct Style {
     pub(crate) turn: Option<f32>,
     pub(crate) padding: Option<Insets>,
     pub(crate) min_size: Option<Size>,
+    pub(crate) font: Option<Rc<str>>,
+    pub(crate) italic: Option<bool>,
     pub(crate) font_size: Option<f32>,
     pub(crate) font_weight: Option<f32>,
     pub(crate) hovered: Option<Box<Style>>,
@@ -121,6 +125,18 @@ impl Style {
         self
     }
 
+    /// Sets the font family. A family that isn't installed falls back to the built-in font.
+    pub fn font(mut self, family: impl Into<Rc<str>>) -> Self {
+        self.font = Some(family.into());
+        self
+    }
+
+    /// Makes the text lean to the right. Kroma leans the letters itself if the font has no italics.
+    pub fn italic(mut self, italic: bool) -> Self {
+        self.italic = Some(italic);
+        self
+    }
+
     /// Sets the text size in logical pixels.
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
@@ -168,6 +184,8 @@ impl Style {
             turn: self.turn.or(below.turn),
             padding: self.padding.or(below.padding),
             min_size: self.min_size.or(below.min_size),
+            font: self.font.or(below.font),
+            italic: self.italic.or(below.italic),
             font_size: self.font_size.or(below.font_size),
             font_weight: self.font_weight.or(below.font_weight),
             hovered: state(self.hovered, below.hovered),

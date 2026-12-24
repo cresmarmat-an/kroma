@@ -18,6 +18,30 @@ There are four ways to change a look. Start with the first, and go further only 
 
 The [`looks` example](../crates/kroma/examples/looks.rs) shows all four.
 
+## Fonts
+
+You can use any font: one from the computer, or a TTF or OTF file of your own.
+
+| You want | You write |
+| --- | --- |
+| One font for the whole app | `Theme::dark().font("Georgia")` |
+| A font for one control | `ui.text("Hello").style(Style::new().font("Georgia"))` |
+| Italic or bold text | `Style::new().italic(true).font_weight(700.0)` |
+| To bring your own font file | `kroma::app("My app").add_font(include_bytes!("MyFont.ttf"))` |
+| To add a font while the app runs | `ui.add_font(file)?` |
+| The names of all fonts, as for a font picker | `ui.font_names()` |
+| Another font inside your own drawing | <code>paint.font("Georgia", &#124;paint&#124; { ... })</code> |
+
+- After you add a file, use the font by its name. `ui.add_font` tells you the name.
+- When a font isn't on the computer, Kroma uses Inter, the font it comes with.
+- When a font doesn't have a letter, Kroma takes that letter from another font.
+- `MONOSPACE_FONT`, `SERIF_FONT` and `SYSTEM_FONT` stand for the computer's own fonts of that kind.
+- WOFF fonts are made for web pages. Use the TTF or OTF file of the same font.
+- If a file is broken, `ui.add_font` gives you an error, and an app that needs it from the start
+  doesn't open.
+
+The [`fonts` example](../crates/kroma/examples/fonts.rs) is a small font picker.
+
 ## What you can draw
 
 A control doesn't have to be a box. In this picture everything can be clicked, even the turned
@@ -45,4 +69,4 @@ Its code is in the [`console` example](../crates/kroma/examples/console).
 - Your own GPU programs (shaders)
 - Shadows under free shapes
 - Blend modes
-- Text that is slanted, spaced out or bent along a curve
+- Text with extra space between its letters, or bent along a curve

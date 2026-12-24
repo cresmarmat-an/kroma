@@ -321,7 +321,29 @@ impl Painter<'_> {
             weight,
             ..self.font.clone()
         };
-        let outside = std::mem::replace(&mut self.font, other);
+        self.write_in(other, draw);
+    }
+
+    /// Writes everything `draw` writes in another font family.
+    pub fn font(&mut self, family: impl Into<Rc<str>>, draw: impl FnOnce(&mut Self)) {
+        let other = TextSpec {
+            family: family.into(),
+            ..self.font.clone()
+        };
+        self.write_in(other, draw);
+    }
+
+    /// Writes everything `draw` writes with letters that lean to the right.
+    pub fn italic(&mut self, draw: impl FnOnce(&mut Self)) {
+        let other = TextSpec {
+            italic: true,
+            ..self.font.clone()
+        };
+        self.write_in(other, draw);
+    }
+
+    fn write_in(&mut self, font: TextSpec, draw: impl FnOnce(&mut Self)) {
+        let outside = std::mem::replace(&mut self.font, font);
         draw(self);
         self.font = outside;
     }

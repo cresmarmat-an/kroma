@@ -10,6 +10,10 @@ use crate::style::Style;
 pub const BUILT_IN_FONT: &str = "Inter";
 /// Stands for whatever font the operating system uses in its own windows.
 pub const SYSTEM_FONT: &str = "system-ui";
+/// Stands for a font of the computer whose letters are all equally wide, as for code.
+pub const MONOSPACE_FONT: &str = "monospace";
+/// Stands for a font of the computer with small feet on its letters, as in books.
+pub const SERIF_FONT: &str = "serif";
 
 /// Values shared by the whole app, or by one panel of it.
 #[derive(Clone, Debug, PartialEq)]

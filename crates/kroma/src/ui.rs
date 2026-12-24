@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use kroma_core::builder::Builder;
 use kroma_core::geometry::Size;
+use kroma_core::text::FontError;
 use kroma_core::theme::Theme;
 
 /**
@@ -25,6 +26,20 @@ impl Ui<'_, '_> {
     /// The size of the window in logical pixels.
     pub fn window_size(&self) -> Size {
         self.builder.window()
+    }
+
+    /**
+        Adds a font while the app runs, from the bytes of its file. Returns the family names to use
+        it by, as in `Style::new().font(&*names[0])`. Fonts that every window needs are better
+        added before the start, with [`App::add_font`](crate::App::add_font).
+    */
+    pub fn add_font(&mut self, file: impl Into<Vec<u8>>) -> Result<Vec<String>, FontError> {
+        self.builder.add_font(file.into())
+    }
+
+    /// The names of all fonts, added ones and the computer's own, in alphabetical order.
+    pub fn font_names(&mut self) -> Rc<[String]> {
+        self.builder.font_names()
     }
 
     /// Uses another theme for everything `content` adds.

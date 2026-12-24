@@ -1,5 +1,6 @@
 //! What the rest of Kroma needs from a text engine, without naming one.
 
+use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -18,7 +19,33 @@ pub struct TextSpec {
     pub size: f32,
     /// 400 is normal and 700 is bold.
     pub weight: f32,
+    /// Whether the letters lean to the right.
+    pub italic: bool,
 }
+
+/// Why a font could not be added.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FontError {
+    /// The file is damaged, or something else than a font.
+    NotAFont,
+    /// The file is packed for web pages, as WOFF or WOFF2.
+    MadeForWebPages,
+}
+
+impl fmt::Display for FontError {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::NotAFont => {
+                "the font file can't be read: it is damaged, or not a TTF, OTF, TTC or OTC font"
+            }
+            Self::MadeForWebPages => {
+                "the font file is a WOFF font for web pages: use its TTF or OTF version instead"
+            }
+        })
+    }
+}
+
+impl std::error::Error for FontError {}
 
 /// One letter shape at its place. Positions are physical pixels from the text's top left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +108,12 @@ pub trait TextEngine {
         with nothing to show, such as a space, give an empty picture.
     */
     fn draw(&mut self, font: u32, size: f32, glyph: u32, shift: f32) -> GlyphImage;
+
+    /// Adds a font from the bytes of its file, and gives the family names it brought.
+    fn add_font(&mut self, file: Vec<u8>) -> Result<Vec<String>, FontError>;
+
+    /// The names of all font families that can be used, in alphabetical order.
+    fn font_names(&mut self) -> Rc<[String]>;
 }
 
 #[derive(Clone, PartialEq)]
@@ -97,6 +130,7 @@ impl Hash for Key {
         self.spec.family.hash(state);
         self.spec.size.to_bits().hash(state);
         self.spec.weight.to_bits().hash(state);
+        self.spec.italic.hash(state);
         self.max_width.map(f32::to_bits).hash(state);
     }
 }
@@ -119,12 +153,17 @@ pub(crate) struct TextCache {
 }
 
 impl TextCache {
+    /// Forgets everything, because other fonts may be the best ones now.
+    pub fn clear(&mut self) {
+        self.texts.clear();
+        self.lines.clear();
+    }
+
     /// Forgets text that the last frame didn't use, and all of it when the scale changes.
     pub fn begin_frame(&mut self, scale: f32) {
         if self.scale != scale {
             self.scale = scale;
-            self.texts.clear();
-            self.lines.clear();
+            self.clear();
         }
         let last_frame = self.frame;
         self.texts.retain(|_, entry| entry.last_used >= last_frame);
@@ -192,6 +231,14 @@ mod tests {
         fn draw(&mut self, _: u32, _: f32, _: u32, _: f32) -> GlyphImage {
             GlyphImage::default()
         }
+
+        fn add_font(&mut self, _: Vec<u8>) -> Result<Vec<String>, FontError> {
+            Err(FontError::NotAFont)
+        }
+
+        fn font_names(&mut self) -> Rc<[String]> {
+            Rc::default()
+        }
     }
 
     fn spec(text: &str) -> TextSpec {
@@ -200,6 +247,7 @@ mod tests {
             family: "Inter".into(),
             size: 14.0,
             weight: 400.0,
+            italic: false,
         }
     }
 

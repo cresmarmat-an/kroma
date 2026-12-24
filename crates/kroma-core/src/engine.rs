@@ -304,8 +304,8 @@ impl Engine {
     fn describe(&mut self, view: &mut View, text: &mut dyn TextEngine, viewport: Viewport) {
         for _ in 0..MOST_PASSES {
             self.run_view(view, text, viewport);
-            // What came before a text field still shows its old text, so it needs another run too.
-            if !self.input.finish_interactions() & !self.editors.take_changed() {
+            // What came before a text field doesn't know yet what the user did in it.
+            if !self.input.finish_interactions() & !self.editors.take_acted() {
                 return;
             }
         }

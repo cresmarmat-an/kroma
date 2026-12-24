@@ -16,7 +16,7 @@ use crate::path::Path;
 use crate::scroll::{Scrolling, Scrolls};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
-use crate::text::{TextCache, TextEngine, TextSpec};
+use crate::text::{FontError, TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 
 /// Describes the elements of one frame, from top to bottom.
@@ -57,6 +57,18 @@ impl Builder<'_> {
     /// The size of the window in logical pixels.
     pub fn window(&self) -> Size {
         self.window
+    }
+
+    /// Adds a font from the bytes of its file, and gives the family names it brought.
+    pub fn add_font(&mut self, file: Vec<u8>) -> Result<Vec<String>, FontError> {
+        let names = self.engine.add_font(file)?;
+        self.text.clear();
+        Ok(names)
+    }
+
+    /// The names of all font families that can be used, in alphabetical order.
+    pub fn font_names(&mut self) -> Rc<[String]> {
+        self.engine.font_names()
     }
 
     /// Uses another theme for everything `content` describes.

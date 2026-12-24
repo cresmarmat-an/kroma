@@ -24,8 +24,8 @@ pub(crate) struct Editors {
     fields: FastMap<Id, Field>,
     /// Text on its way to the clipboard.
     pub copied: Option<String>,
-    /// Whether a text changed while the app's code ran, so what came before it is out of date.
-    changed: bool,
+    /// Whether a text changed or was sent while the app's code ran, so what came before is old.
+    acted: bool,
 }
 
 impl Editors {
@@ -74,16 +74,16 @@ impl Editors {
                 ..font.clone()
             })
         });
-        self.changed |= outcome.changed;
+        self.acted |= outcome.changed || outcome.submitted;
         if let Some(copied) = outcome.copied.take() {
             self.copied = Some(copied);
         }
         (outcome, field.editor.shown(text, secret))
     }
 
-    /// Whether a text changed since the last call.
-    pub fn take_changed(&mut self) -> bool {
-        std::mem::take(&mut self.changed)
+    /// Whether a text changed or was sent since the last call.
+    pub fn take_acted(&mut self) -> bool {
+        std::mem::take(&mut self.acted)
     }
 
     /// Forgets fields that are no longer on screen.
@@ -132,6 +132,7 @@ mod tests {
             family: "".into(),
             size: 14.0,
             weight: 400.0,
+            italic: false,
         };
         let mut place = |caret| editors.place(Id::ROOT, &font, 8.0, 100.0, caret);
         assert_eq!(place(Some((250.0, 250.0))), 150.0);

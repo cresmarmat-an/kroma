@@ -38,7 +38,8 @@ pub use kroma_core::paint::{Painter, TextPlace};
 pub use kroma_core::path::{Path, Stroke, SvgPathError};
 pub use kroma_core::semantics::{Role, Value};
 pub use kroma_core::style::{Border, Shadow, Style, Visual};
-pub use kroma_core::theme::{BUILT_IN_FONT, SYSTEM_FONT, Theme};
+pub use kroma_core::text::FontError;
+pub use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT, SERIF_FONT, SYSTEM_FONT, Theme};
 
 /// What Android hands to an app when it starts.
 #[cfg(target_os = "android")]

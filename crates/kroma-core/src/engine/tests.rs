@@ -6,7 +6,7 @@ use crate::input::{Key, Pointer};
 use crate::look::label_look;
 use crate::path::Path;
 use crate::style::Style;
-use crate::text::{GlyphImage, ShapedText, TextSpec};
+use crate::text::{FontError, GlyphImage, ShapedText, TextSpec};
 
 /// Text where every letter is 10 wide and 20 tall.
 struct Blocks;
@@ -26,6 +26,14 @@ impl TextEngine for Blocks {
 
     fn draw(&mut self, _: u32, _: f32, _: u32, _: f32) -> GlyphImage {
         GlyphImage::default()
+    }
+
+    fn add_font(&mut self, _: Vec<u8>) -> Result<Vec<String>, FontError> {
+        Err(FontError::NotAFont)
+    }
+
+    fn font_names(&mut self) -> Rc<[String]> {
+        Rc::default()
     }
 }
 

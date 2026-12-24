@@ -1,24 +1,23 @@
 //! Text for Kroma. The crates that do the hard parts are only named in here.
 
 mod faces;
+mod fonts;
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use kroma_core::edit::{Cluster, TextLine};
 use kroma_core::geometry::Size;
-use kroma_core::text::{Glyph, GlyphImage, GlyphRun, ShapedText, TextEngine, TextSpec};
-use kroma_core::theme::{BUILT_IN_FONT, SYSTEM_FONT};
-use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
+use kroma_core::text::{FontError, Glyph, GlyphImage, GlyphRun, ShapedText, TextEngine, TextSpec};
 use parley::layout::{Layout, PositionedLayoutItem};
-use parley::style::{FontFamily, FontFamilyName, FontWeight, GenericFamily, StyleProperty};
-use parley::{FontContext, LayoutContext, LineHeight};
+use parley::style::{FontFamily, FontStyle, FontWeight, StyleProperty};
+use parley::{LayoutContext, LineHeight};
 use swash::scale::image::Content;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Format, Vector};
 
 use faces::Faces;
-
-const BUILT_IN_FONT_FILE: &[u8] = include_bytes!("../fonts/Inter.ttf");
+use fonts::Fonts;
 
 /// Lines are this much taller than the letters.
 const LINE_HEIGHT: f32 = 1.4;
@@ -28,11 +27,10 @@ const MISSING_GLYPH: u32 = 0;
 
 /// The text engine Kroma uses unless told otherwise.
 pub struct Text {
-    fonts: FontContext,
+    fonts: Fonts,
     layouts: LayoutContext<()>,
     scaler: ScaleContext,
     faces: Faces,
-    knows_system_fonts: bool,
 }
 
 impl Default for Text {
@@ -44,52 +42,25 @@ impl Default for Text {
 impl Text {
     /// Starts with the built-in font. The computer's own fonts are only looked up when needed.
     pub fn new() -> Self {
-        let options = CollectionOptions {
-            shared: false,
-            system_fonts: false,
-        };
-        let mut collection = Collection::new(options);
-        collection.register_fonts(Blob::from(BUILT_IN_FONT_FILE.to_vec()), None);
         Self {
-            fonts: FontContext {
-                collection,
-                source_cache: SourceCache::default(),
-            },
+            fonts: Fonts::new(),
             layouts: LayoutContext::new(),
             scaler: ScaleContext::new(),
             faces: Faces::default(),
-            knows_system_fonts: false,
         }
     }
 
-    /// Adds a font from the bytes of its file. Returns the family names it brought.
-    pub fn add_font(&mut self, file: Vec<u8>) -> Vec<String> {
-        let families = self.fonts.collection.register_fonts(Blob::from(file), None);
-        let name = |id| self.fonts.collection.family_name(id).map(str::to_owned);
-        families
-            .into_iter()
-            .map(|(id, _)| id)
-            .filter_map(name)
-            .collect()
-    }
-
     fn layout(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Layout<()> {
-        let chosen = match &*spec.family {
-            SYSTEM_FONT => FontFamilyName::Generic(GenericFamily::SystemUi),
-            name => FontFamilyName::Named(Cow::Borrowed(name)),
-        };
-        let families = [
-            chosen,
-            FontFamilyName::Named(Cow::Borrowed(BUILT_IN_FONT)),
-            FontFamilyName::Generic(GenericFamily::SansSerif),
-            FontFamilyName::Generic(GenericFamily::Emoji),
-        ];
-        let mut builder = self
-            .layouts
-            .ranged_builder(&mut self.fonts, &spec.text, scale, true);
+        let families = self.fonts.families(spec);
+        let mut builder =
+            self.layouts
+                .ranged_builder(&mut self.fonts.context, &spec.text, scale, true);
         builder.push_default(FontFamily::List(Cow::Borrowed(&families)));
         builder.push_default(StyleProperty::FontSize(spec.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(spec.weight)));
+        if spec.italic {
+            builder.push_default(StyleProperty::FontStyle(FontStyle::Italic));
+        }
         builder.push_default(LineHeight::FontSizeRelative(LINE_HEIGHT));
         let mut layout = builder.build(&*spec.text);
         layout.break_all_lines(max_width.map(|width| width * scale));
@@ -107,27 +78,34 @@ impl Text {
         if !self.needs_system_fonts(spec, &layout) {
             return layout;
         }
-        self.fonts.collection.load_system_fonts();
-        self.knows_system_fonts = true;
+        self.fonts.look_up_system();
         self.layout(spec, max_width, scale)
     }
 
     /// Whether the fonts known so far can't do what the text asks for.
     fn needs_system_fonts(&mut self, spec: &TextSpec, layout: &Layout<()>) -> bool {
-        if self.knows_system_fonts {
+        if self.fonts.knows_system() {
             return false;
         }
-        let known = self.fonts.collection.family_id(&spec.family).is_some();
         let has_missing = |run: parley::layout::Run<()>| {
             run.clusters()
                 .flat_map(|cluster| cluster.glyphs())
                 .any(|glyph| glyph.id == MISSING_GLYPH)
         };
-        !known || layout.lines().flat_map(|line| line.runs()).any(has_missing)
+        !self.fonts.knows(&spec.family)
+            || layout.lines().flat_map(|line| line.runs()).any(has_missing)
     }
 }
 
 impl TextEngine for Text {
+    fn add_font(&mut self, file: Vec<u8>) -> Result<Vec<String>, FontError> {
+        self.fonts.add(file)
+    }
+
+    fn font_names(&mut self) -> Rc<[String]> {
+        self.fonts.names()
+    }
+
     fn shape(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> ShapedText {
         let layout = self.layout_with_all_fonts(spec, max_width, scale);
         let mut runs = Vec::new();
@@ -218,6 +196,7 @@ impl TextEngine for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kroma_core::theme::BUILT_IN_FONT;
 
     fn spec(text: &str) -> TextSpec {
         TextSpec {
@@ -225,6 +204,7 @@ mod tests {
             family: BUILT_IN_FONT.into(),
             size: 16.0,
             weight: 400.0,
+            italic: false,
         }
     }
 
@@ -351,15 +331,22 @@ mod tests {
     fn plain_text_never_searches_the_computer_for_fonts() {
         let mut text = Text::new();
         text.shape(&spec("Volume: 50 %"), None, 1.0);
-        assert!(!text.knows_system_fonts);
+        assert!(!text.fonts.knows_system());
         text.shape(&spec("日本"), None, 1.0);
-        assert!(text.knows_system_fonts);
+        assert!(text.fonts.knows_system());
     }
 
     #[test]
     fn unknown_fonts_and_broken_files_do_no_harm() {
         let mut text = Text::new();
-        assert!(text.add_font(b"not a font".to_vec()).is_empty());
+        assert_eq!(
+            text.add_font(b"not a font".to_vec()),
+            Err(FontError::NotAFont)
+        );
+        assert_eq!(
+            text.add_font(b"wOF2 and more".to_vec()),
+            Err(FontError::MadeForWebPages)
+        );
         let unknown = TextSpec {
             family: "No Such Font".into(),
             ..spec("Still here")

@@ -258,3 +258,18 @@ fn a_field_can_look_like_anything() -> Result<(), TestError> {
     assert_eq!(app.text("Search")?, "src/main.rs");
     Ok(())
 }
+
+#[test]
+fn enter_reaches_what_stands_above_the_field() -> Result<(), TestError> {
+    let (mut name, mut sent) = (String::new(), 0);
+    let mut app = Tester::new(move |ui| {
+        ui.heading(format!("Sent {sent} times"));
+        if ui.text_field("Name", &mut name).submitted() {
+            sent += 1;
+        }
+    });
+    app.click("Name")?;
+    app.key(Key::Enter);
+    assert!(app.has("Sent 1 times"));
+    Ok(())
+}

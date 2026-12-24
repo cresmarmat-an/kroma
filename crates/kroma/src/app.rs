@@ -4,6 +4,7 @@ use std::fmt;
 
 use kroma_core::builder::Builder;
 use kroma_core::geometry::Size;
+use kroma_core::text::{FontError, TextEngine};
 use kroma_core::theme::Theme;
 use kroma_shell::{Options, ShellError};
 use kroma_text::Text;
@@ -35,6 +36,7 @@ const FIRST_SIZE: Size = Size::new(720.0, 480.0);
 pub struct App {
     options: Options,
     text: Text,
+    broken_font: Option<FontError>,
     #[cfg(target_os = "android")]
     android: Option<kroma_shell::AndroidApp>,
 }
@@ -48,6 +50,7 @@ pub fn app(title: impl Into<String>) -> App {
             theme: None,
         },
         text: Text::new(),
+        broken_font: None,
         #[cfg(target_os = "android")]
         android: None,
     }
@@ -72,10 +75,13 @@ impl App {
         self
     }
 
-    /// Adds a font from the bytes of its file, for use by its family name in a theme.
+    /**
+        Adds a font from the bytes of its file, for use by its family name in a theme or a style.
+        If the file can't be read, [`App::run`] says so instead of opening the window.
+    */
     pub fn add_font(mut self, file: impl Into<Vec<u8>>) -> Self {
-        if self.text.add_font(file.into()).is_empty() {
-            eprintln!("kroma: a font could not be read, so text falls back to the built-in one");
+        if let Err(error) = self.text.add_font(file.into()) {
+            self.broken_font.get_or_insert(error);
         }
         self
     }
@@ -89,6 +95,9 @@ impl App {
 
     /// Opens the window and keeps it running until the user closes it.
     pub fn run(self, mut view: impl FnMut(&mut Ui) + 'static) -> Result {
+        if let Some(error) = self.broken_font {
+            return Err(error.into());
+        }
         let view = move |builder: &mut Builder| view(&mut Ui { builder });
         #[cfg(not(target_os = "android"))]
         let outcome = kroma_shell::run(self.options, self.text, view);

@@ -24,7 +24,7 @@
 This app is made with Kroma. You can run it yourself, and everything in it works.
 
 - **Easy:** a small app is about ten lines of code.
-- **Your own look:** change the colors, or draw every button yourself.
+- **Your own look:** change the colors, use any font, or draw every button yourself.
 - **Light:** when nothing changes on the screen, your app rests.
 
 ## Your first app
@@ -58,7 +58,7 @@ terminal in its folder, and run:
 cargo run --release --example ember
 ```
 
-Change `ember` to `counter`, `settings`, `list`, `looks` or `console` to see the others.
+Change `ember` to `counter`, `settings`, `list`, `fonts`, `looks` or `console` to see the others.
 
 ## What works today
 

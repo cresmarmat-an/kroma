@@ -129,9 +129,13 @@ impl Node {
         };
         TextSpec {
             text,
-            family: self.theme.font.clone(),
+            family: style
+                .font
+                .clone()
+                .unwrap_or_else(|| self.theme.font.clone()),
             size: style.font_size.unwrap_or(self.theme.font_size),
             weight: style.font_weight.unwrap_or(NORMAL_WEIGHT),
+            italic: style.italic.unwrap_or(false),
         }
     }
 }
