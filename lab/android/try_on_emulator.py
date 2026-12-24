@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Installs the phone check on a running emulator, uses it, and fails if it doesn't draw or type.
+
+    try_on_emulator.py kroma-check.apk pictures
+"""
+
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+APP = "dev.kroma.lab"
+# The yellow of the block button. Nothing else on an empty phone has exactly this color.
+BLOCK_YELLOW = bytes([0xFF, 0xC8, 0x57, 0xFF])
+LEAST_YELLOW = 1000
+SECONDS_TO_OPEN = 60
+SECONDS_FOR_KEYBOARD = 5
+# The screen's own header: width, height, pixel format and color space.
+HEADER_BYTES = 16
+# Where things are, as shares of the screen's width and height.
+TYPING_FIELD = (0.5, 0.09)
+TYPING_FIELD_ENDS = 0.16
+MIDDLE_ROW_KEYS = [(0.2, 0.83), (0.4, 0.83), (0.6, 0.83)]
+
+
+def adb(*words):
+    return subprocess.run(["adb", *words], check=True, capture_output=True).stdout
+
+
+class Screen:
+    """What the phone shows right now."""
+
+    def __init__(self):
+        raw = adb("exec-out", "screencap")
+        self.width, self.height = struct.unpack_from("<II", raw)
+        self.pixels = raw[HEADER_BYTES:]
+
+    def count(self, color):
+        return sum(
+            self.pixels[place : place + 4] == color for place in range(0, len(self.pixels), 4)
+        )
+
+    def top(self, share):
+        return self.pixels[: int(self.height * share) * self.width * 4]
+
+
+def tap(screen, place):
+    across, down = place
+    adb("shell", "input", "tap", str(int(screen.width * across)), str(int(screen.height * down)))
+
+
+def save_picture(folder, name):
+    (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+def wait_until_drawn():
+    deadline = time.monotonic() + SECONDS_TO_OPEN
+    while time.monotonic() < deadline:
+        screen = Screen()
+        if screen.count(BLOCK_YELLOW) >= LEAST_YELLOW:
+            return screen
+        time.sleep(2)
+    raise RuntimeError(f"the phone check drew nothing in {SECONDS_TO_OPEN} s")
+
+
+def try_out(apk, folder):
+    adb("install", "-r", apk)
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
+    screen = wait_until_drawn()
+    save_picture(folder, "opened")
+    print("it opened and drew its buttons")
+
+    tap(screen, TYPING_FIELD)
+    time.sleep(SECONDS_FOR_KEYBOARD)
+    save_picture(folder, "keyboard")
+    if b"mInputShown=true" not in adb("shell", "dumpsys", "input_method"):
+        raise RuntimeError("the keyboard didn't open")
+    print("the keyboard opened")
+
+    empty_field = Screen().top(TYPING_FIELD_ENDS)
+    for key in MIDDLE_ROW_KEYS:
+        tap(screen, key)
+        time.sleep(1)
+    save_picture(folder, "typed")
+    if Screen().top(TYPING_FIELD_ENDS) == empty_field:
+        raise RuntimeError("the typed letters didn't show")
+    print("typed letters showed")
+
+
+def main():
+    apk, folder = sys.argv[1], Path(sys.argv[2])
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        try_out(apk, folder)
+    except (RuntimeError, subprocess.CalledProcessError) as error:
+        save_picture(folder, "failed")
+        log = adb("logcat", "-d", "RustStdoutStderr:V", "AndroidRuntime:E", "DEBUG:F", "*:S")
+        print(log.decode(errors="replace")[-6000:])
+        sys.exit(f"failed: {error}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main()

@@ -104,7 +104,10 @@ jobs:
 
       - name: Open the programs and take their pictures
         shell: pwsh
-        run: ./tools/open-and-picture.ps1 -Programs counter, looks, kroma-check -From target/release/examples -Into target/pictures
+        run: |
+          # The counter's light background, and the yellow of the block buttons.
+          $programs = @{ counter = 'F6F6F8'; looks = 'FFC857'; 'kroma-check' = 'FFC857' }
+          ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -125,6 +128,8 @@ jobs:
   android:
     name: Build and open the phone check (Android)
     runs-on: ubuntu-latest
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/emulators
     steps:
       - uses: actions/checkout@v7
 
@@ -160,7 +165,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
           "$sdkmanager" --install emulator platform-tools \
-            'system-images;android-34;google_apis;x86_64' </dev/null
+            'system-images;android-34;google_apis;x86_64' </dev/null >/dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$(dirname "$sdkmanager")/avdmanager" create avd --name phone \
             --device pixel_6 --package 'system-images;android-34;google_apis;x86_64'
 
@@ -170,8 +176,12 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect >emulator.log 2>&1 &
-          adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
-          lab/android/try-on-emulator.sh lab/target/apk/kroma-check.apk pictures
+          # An emulator that gives up right away leaves nothing to wait for.
+          sleep 10
+          kill -0 $! || { cat emulator.log; exit 1; }
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+          lab/android/try_on_emulator.py lab/target/apk/kroma-check.apk pictures
 
       - uses: actions/upload-artifact@v7
         if: always()
