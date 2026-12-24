@@ -1,18 +1,33 @@
 //! Kroma's name as it stands in the README: one color for each letter, and all of them in the O.
-//! Give it a folder, and it saves the pictures there instead of opening a window.
+//! Give it a folder, and it saves the pictures there instead of opening a window, together with the
+//! icons and the link picture of the website.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::Path as FilePath;
 
 use kroma::testing::Tester;
-use kroma::{CLEAR, Color, Fill, Painter, Path, Role, State, Style, Theme, Ui, rgb};
+use kroma::{
+    Area, CLEAR, Color, Fill, Painter, Path, Point, Role, Size, State, Style, Theme, Ui, rgb,
+};
 
 /// Height of the letters. The O is a little taller, as round letters have to be to look equal.
 const TALL: f32 = 120.0;
 const MARGIN: f32 = 12.0;
 /// Sharp enough for screens with twice as many pixels.
 const SAVED_SCALE: f32 = 2.5;
+
+/// The icon in a browser's tab, in pixels.
+const TAB_ICONS: [f32; 3] = [16.0, 32.0, 48.0];
+/// How much of a tab icon the O takes. Both edges fall on whole pixels in all three sizes.
+const O_IN_TAB: Size = Size::new(1.0, 0.875);
+/// The icon of a page on a phone's home screen, which is a filled square there.
+const PHONE_ICON: f32 = 180.0;
+const O_ON_PHONE: Size = Size::new(0.72, 0.61);
+const PAPER: Color = rgb(0xffffff);
+/// The picture that goes with a link to the website, which is 1200 by 630 when saved.
+const PREVIEW: Size = Size::new(960.0, 504.0);
+const PREVIEW_SCALE: f32 = 1.25;
 
 #[derive(Clone, Copy)]
 struct Colors {
@@ -121,19 +136,43 @@ const LETTERS: [Letter; 5] = [
 fn main() -> kroma::Result {
     let (width, height) = title_size();
     if let Some(folder) = std::env::args().nth(1) {
-        for (name, colors) in [("title-dark.png", ON_DARK), ("title-light.png", ON_LIGHT)] {
-            let picture = Tester::new(move |ui| title(ui, colors))
-                .theme(bare(CLEAR))
-                .window(width, height, SAVED_SCALE)
-                .screenshot()?;
-            picture.save(FilePath::new(&folder).join(name))?;
-        }
-        return Ok(());
+        return save_all(FilePath::new(&folder));
     }
     kroma::app("Kroma")
-        .theme(bare(rgb(0x0d1117)))
+        .theme(bare(rgb(0x0d1117), MARGIN, MARGIN))
         .size(width, height)
         .run(|ui| title(ui, ON_DARK))
+}
+
+fn save_all(folder: &FilePath) -> kroma::Result {
+    let (width, height) = title_size();
+    for (ending, colors) in [("dark", ON_DARK), ("light", ON_LIGHT)] {
+        Tester::new(move |ui| title(ui, colors))
+            .theme(bare(CLEAR, MARGIN, MARGIN))
+            .window(width, height, SAVED_SCALE)
+            .screenshot()?
+            .save(folder.join(format!("title-{ending}.png")))?;
+        for side in TAB_ICONS {
+            Tester::new(move |ui| icon(ui, colors, side, O_IN_TAB))
+                .theme(bare(CLEAR, 0.0, 0.0))
+                .window(side, side, 1.0)
+                .screenshot()?
+                .save(folder.join(format!("icon-{ending}-{side}.png")))?;
+        }
+    }
+    Tester::new(|ui| icon(ui, ON_LIGHT, PHONE_ICON, O_ON_PHONE))
+        .theme(bare(PAPER, 0.0, 0.0))
+        .window(PHONE_ICON, PHONE_ICON, 1.0)
+        .screenshot()?
+        .save(folder.join("icon-phone.png"))?;
+    let word = width - MARGIN * 2.0;
+    let (across, down) = ((PREVIEW.width - word) / 2.0, (PREVIEW.height - TALL) / 2.0);
+    Tester::new(|ui| title(ui, ON_LIGHT))
+        .theme(bare(PAPER, across, down))
+        .window(PREVIEW.width, PREVIEW.height, PREVIEW_SCALE)
+        .screenshot()?
+        .save(folder.join("preview.png"))?;
+    Ok(())
 }
 
 fn title_size() -> (f32, f32) {
@@ -144,9 +183,9 @@ fn title_size() -> (f32, f32) {
     ((word + MARGIN * 2.0).ceil(), TALL + MARGIN * 2.0)
 }
 
-/// Nothing but a background, up to the edge of the window.
-fn bare(background: Color) -> Theme {
-    let mut theme = Theme::dark().control("window", Style::new().padding(MARGIN, MARGIN));
+/// Nothing but a background, and empty space at the sides and above.
+fn bare(background: Color, across: f32, down: f32) -> Theme {
+    let mut theme = Theme::dark().control("window", Style::new().padding(across, down));
     theme.background = background;
     theme
 }
@@ -169,6 +208,39 @@ fn title(ui: &mut Ui, colors: Colors) {
                 left += letter.width + letter.space;
             }
         });
+}
+
+/// The O alone in the middle of a square. It takes this share of the square's width and height.
+fn icon(ui: &mut Ui, colors: Colors, side: f32, share: Size) {
+    ui.custom(Role::Image, "Kroma").size(side, side).draw(
+        move |paint: &mut Painter, square: &State| {
+            let round = LETTERS
+                .iter()
+                .find(|letter| matches!(letter.paint, Paint::All));
+            let Some(outline) = round.and_then(|letter| Path::svg(letter.outline).ok()) else {
+                return;
+            };
+            let place = Area::new(
+                square.area.x + side * (1.0 - share.width) / 2.0,
+                square.area.y + side * (1.0 - share.height) / 2.0,
+                side * share.width,
+                side * share.height,
+            );
+            paint.fill(&stretched(outline, place), wheel(&colors));
+        },
+    );
+}
+
+/// The path with its edges on those of the area.
+fn stretched(path: Path, area: Area) -> Path {
+    let from = path.bounds();
+    let (across, down) = (area.width / from.width, area.height / from.height);
+    path.map(|point| {
+        Point::new(
+            area.x + (point.x - from.x) * across,
+            area.y + (point.y - from.y) * down,
+        )
+    })
 }
 
 /// Every color, around the middle of the letter and starting at its left.

@@ -76,6 +76,7 @@ impl Page {
         } else {
             String::new()
         };
+        let icons = icons();
         let address = self.file.trim_end_matches(FIRST);
         let menu: String = MENU
             .iter()
@@ -113,9 +114,12 @@ impl Page {
 <link rel="canonical" href="{ADDRESS}{address}">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{description}">
-<meta property="og:image" content="{ADDRESS}pictures/ember@1x.png">
+<meta property="og:image" content="{ADDRESS}pictures/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kroma">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:,">
+{icons}
 <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="site.js"></script>
@@ -136,6 +140,19 @@ impl Page {
 "##
         ))
     }
+}
+
+/// The O of the name for the tab, in deep colors for light tabs and in bright ones for dark tabs.
+fn icons() -> String {
+    let mut links = String::new();
+    for theme in ["light", "dark"] {
+        for side in [16, 32, 48] {
+            links += &format!(
+                "<link rel=\"icon\" type=\"image/png\" sizes=\"{side}x{side}\" media=\"(prefers-color-scheme: {theme})\" href=\"pictures/icon-{theme}-{side}.png\">\n"
+            );
+        }
+    }
+    links + r#"<link rel="apple-touch-icon" href="pictures/icon-phone.png">"#
 }
 
 /// Links to every part that a page has, taken from its `<h2 id="...">` titles.

@@ -41,13 +41,24 @@ pub fn take(site: &Path, folder: &Path) -> Result {
     Ok(())
 }
 
-/// Kroma's name, which its own repository keeps as pictures.
-const TITLES: [&str; 2] = ["title-light.png", "title-dark.png"];
+/// Kroma's name, the icons and the picture for links, which `examples/title.rs` draws.
+const NAMES: [&str; 10] = [
+    "title-light.png",
+    "title-dark.png",
+    "icon-light-16.png",
+    "icon-light-32.png",
+    "icon-light-48.png",
+    "icon-dark-16.png",
+    "icon-dark-32.png",
+    "icon-dark-48.png",
+    "icon-phone.png",
+    "preview.png",
+];
 
-/// Copies the pictures that Kroma drew for its README.
-pub fn copy_titles(site: &Path, folder: &Path) -> Result {
-    for title in TITLES {
-        fs::copy(site.join("../assets").join(title), folder.join(title))?;
+/// Copies the pictures of the name that the repository keeps.
+pub fn copy_names(site: &Path, folder: &Path) -> Result {
+    for name in NAMES {
+        fs::copy(site.join("../assets").join(name), folder.join(name))?;
     }
     Ok(())
 }

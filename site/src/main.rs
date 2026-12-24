@@ -30,7 +30,7 @@ fn main() -> Result {
     let pictures = out.join("pictures");
     fs::create_dir_all(&pictures)?;
     pictures::take(site, &pictures)?;
-    pictures::copy_titles(site, &pictures)?;
+    pictures::copy_names(site, &pictures)?;
 
     for file in fs::read_dir(site.join("static"))? {
         let file = file?;
