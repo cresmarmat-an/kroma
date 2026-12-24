@@ -1,0 +1,167 @@
+# The north shore, as far as chapter 2. Distances are in metres from the top left corner.
+
+hill 384,288 Harrow Fell
+hill 250,384 Kiln Rigg
+hill 536,456 Tolly Edge
+sea 762,150 North Sound
+sea 965,378 Stane Sound
+water 527,562 Quay Bay
+water 684,284 Cold Hythe
+water 76,232 Gannet Cliffs
+water 1016,650 The Teeth
+water 884,466 wreck of the Adela
+place 540,484 Tolly
+place 256,566 Kiln Farm
+place 744,446 St Bega's
+place 954,268 Light
+place 884,196 Long Nab
+island 1134,92 Stane
+forest 394,474 Merrow Wood
+forest 528,274 Cold Wood
+
+wood 244,452 282,416 330,424 378,412 430,418 474,436 470,466 424,482 396,500 350,506 306,494 262,484
+wood 462,226 500,236 548,252 592,284 588,312 548,312 516,292 474,276 452,250
+wood 732,474 772,456 800,486 796,532 768,552 738,540 720,508
+wood 1086,66 1124,44 1176,58 1184,102 1140,126 1096,112
+
+road 276,540 316,536 352,524 410,526 462,510 500,506 540,502 578,500 612,486 640,456 680,434 716,424 740,384 778,348 818,322 858,300 886,276
+track 462,510 456,470 440,420 432,372 410,328 388,296
+track 740,384 716,348 700,316 690,302
+track 276,540 250,500 238,450 246,396
+track 680,434 700,470 712,512
+track 540,502 552,505 564,511
+
+house 258,536 16 9 -24
+house 273,528 9 7 -24
+house 243,546 7 6 10
+house 494,498 9 7 -8
+house 508,496 8 7 -6
+house 520,498 10 7 -4
+house 534,494 8 6 0
+house 548,494 9 7 4
+house 560,508 14 7 -4
+house 572,492 8 7 10
+house 586,494 10 6 22
+house 598,484 8 6 30
+house 520,512 9 6 -4
+house 690,448 13 7 8
+house 898,262 8 8 0
+house 912,267 13 7 24
+house 1118,150 10 7 10
+house 1132,152 8 6 10
+pier 564,511 573,536
+pier 1048,158 1040,176
+
+spring 330,268
+spring 452,300
+spring 416,352
+spring 300,398
+spring 566,398
+spring 696,482
+spring 646,372
+spring 1140,70
+
+ladder 404,254 440,190
+ladder 330,330 300,560
+ladder 628,440 640,372
+ladder 730,520 790,590
+ladder 1180,60 1090,150
+
+route courier_kiln_to_light back 1.6 20 npc_wyn_courier : 314,532 318,480 330,428 348,372 398,338 462,342 536,386 602,420 660,428 712,420 742,374 796,336 852,302 882,278
+route patrol_fell round 1.2 0 guard_fell_a : 352,322 392,296 424,330 410,372 364,386 322,358
+route patrol_light_n round 1.1 4 guard_light_a : 902,284 868,232 906,226 930,250 928,276
+route patrol_quay_day back 1.3 30 guard_quay_b : 484,518 520,506 562,506 604,494
+route patrol_quay_night back 1.0 12 guard_quay_c : 470,526 516,510 564,507 622,516
+route patrol_edge back 1.2 8 guard_edge_a : 612,470 656,466 690,488 716,516 760,520 800,512
+route patrol_edge_OLD back 1.2 8 guard_edge_a : 646,458 664,458 706,470
+route ferry_tolly_stane back 3.4 240 boat_ferry : 578,540 598,626 700,664 872,600 944,470 984,300 1038,180
+route smugglers_in back 2.6 90 boat_smugglers : 40,640 60,520 50,400 92,268 186,214 222,268
+route cam_arrival back 9 0 camera_intro : 1000,740 800,690 640,640 566,560
+route goats_02 round 0.5 15 goat_02 : 686,374 724,356 738,330 700,338
+
+person npc_wyn_courier 314,532 40
+person npc_aldis_keeper 906,254 200 Only talks after the lamp is lit.
+person npc_tam_ferryman 568,522 160
+person npc_bree_kiln 262,548 110
+person npc_kiln_dog 284,532 300
+person npc_mother_oda 688,456 180
+person npc_fishwife_1 548,508 170
+person npc_fishwife_2 553,509 250
+person npc_child_tolly_a 526,505 20
+person npc_child_tolly_b 531,507 210
+person npc_smith 509,502 180
+person npc_stane_widow 1124,156 230
+person guard_fell_a 352,322 60
+person guard_light_a 902,284 300
+person guard_light_b 872,262 90 Asleep until 23:00.
+person guard_quay_b 484,518 90
+person guard_quay_c 470,526 90
+person guard_edge_a 612,470 90
+person guard_edge_b 760,508 270
+person smuggler_scout 232,300 140
+person smuggler_boss_PLACEHOLDER 226,316 0 Still the guard model.
+person goat_01 672,356 80
+person goat_02 686,374 10
+person goat_03 712,342 220
+person goat_kid 677,358 80
+spawn start_ferry 571,531 0 Chapter 1 begins here.
+spawn respawn_tolly 540,506 0
+spawn respawn_chapel 696,456 0
+spawn respawn_light 894,292 0
+spawn respawn_kiln 280,540 0
+spawn start_DEBUG_fell 344,296 0
+spawn gulls_w_1 132,328 270
+spawn gulls_w_2 142,276 270
+spawn gulls_nab 916,216 0
+spawn crabs_hythe 700,302 0
+spawn rabbits_kiln 316,556 0
+trigger storm_begins 642,356 46 Rain first, wind after 6 s.
+trigger music_quay 548,512 70
+trigger music_fell 376,336 60
+trigger lamp_lit 898,262 26
+trigger ch2_gate 742,384 18
+trigger cave_dark 214,306 22
+trigger wreck_talk 806,420 28
+trigger goats_scatter 700,352 34
+trigger fall_death_w 182,272 30
+trigger stane_locked 1066,142 40 Until chapter 3.
+trigger kiln_smoke 252,530 20
+trigger chapel_bell 690,448 24
+pickup herb_01 330,452 0
+pickup herb_02 348,484 0
+pickup herb_03 408,444 0
+pickup herb_04 446,460 0
+pickup herb_05 300,470 0
+pickup herb_06 492,240 0
+pickup herb_07 566,296 0
+pickup herb_nab_1 760,488 0
+pickup herb_nab_2 774,520 0
+pickup driftwood_a 676,300 0
+pickup driftwood_b 712,300 0
+pickup driftwood_c 440,586 0
+pickup driftwood_c2 388,596 0
+pickup oil_flask 588,498 0
+pickup oil_flask_spare 922,276 0
+pickup letter_wyn_1 540,498 0
+pickup letter_wyn_2 694,450 0
+pickup letter_wyn_3 889,250 0
+pickup rope 228,310 0
+pickup lantern_smuggler 220,304 0
+pickup lens_shard_1 802,428 0
+pickup lens_shard_2 1012,584 0
+pickup lens_shard_3 366,322 0
+pickup coin_purse_test 500,504 0
+pickup gannet_egg 158,356 0
+pickup gannet_egg_2 146,372 0
+sound waves_n 560,228 0
+sound waves_s 380,600 0
+sound waves_quay 560,528 0
+sound gulls_cliff 130,350 0
+sound bell_chapel 690,446 0
+sound wind_fell 404,262 0
+sound wind_nab 874,236 0
+sound stream_merrow 372,436 0
+sound forge 508,498 0
+sound cave_drip 216,302 0
+note 456,186 0 too flat from the ferry, raise it 8 m?
+note 838,424 0 Ines: can goats reach the road?
