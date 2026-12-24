@@ -1,0 +1,88 @@
+name: Apple
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/apple.yml", "Cargo.*", "crates/**", "tools/apple/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mac:
+    name: Test and open the settings (macOS)
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: What draws here
+        run: |
+          sw_vers
+          system_profiler SPDisplaysDataType
+
+      # The drawing tests compare real pixels, so they show what Metal makes of the shaders.
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build the examples
+        run: cargo build --release --locked --examples
+
+      - name: Open, click and type
+        run: tools/apple/try-mac.sh
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-pictures
+          path: target/pictures
+          if-no-files-found: ignore
+
+  iphone:
+    name: Test and open the settings (iPhone simulator)
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      PHONE: iPhone 17
+      CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER: xcrun simctl spawn booted
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked --example settings --target aarch64-apple-ios-sim
+
+      - name: Start the phone
+        run: |
+          xcrun simctl boot "$PHONE"
+          xcrun simctl bootstatus "$PHONE"
+
+      - name: Open, tap and type
+        run: tools/apple/try-iphone.sh
+
+      - name: Draw on the phone
+        run: cargo test --package kroma-render --locked --target aarch64-apple-ios-sim
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: iphone-pictures
+          path: target/pictures
+          if-no-files-found: ignore

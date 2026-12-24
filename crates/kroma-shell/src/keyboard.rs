@@ -98,8 +98,11 @@ fn shortcut(letter: char, shift: bool) -> Option<Shortcut> {
 }
 
 fn named(event: &KeyEvent, modifiers: ModifiersState) -> Option<Key> {
-    let WindowKey::Named(name) = &event.logical_key else {
-        return None;
+    let name = match &event.logical_key {
+        WindowKey::Named(name) => name,
+        // The iPhone's keyboard has no keys, only text, and Enter is a line break in it.
+        WindowKey::Character(text) if text == "\n" => &NamedKey::Enter,
+        _ => return None,
     };
     // Macs have no Home and End keys on most keyboards.
     let to_edge = cfg!(target_vendor = "apple") && modifiers.super_key();

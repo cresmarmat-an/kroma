@@ -22,6 +22,10 @@ accesskit_winit.workspace = true
 smithay-clipboard.workspace = true
 x11rb.workspace = true
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }

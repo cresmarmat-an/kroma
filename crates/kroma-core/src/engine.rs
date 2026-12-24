@@ -36,6 +36,8 @@ pub struct Viewport {
     pub size: Size,
     /// Physical pixels in one logical pixel.
     pub scale: f32,
+    /// How much of each side something else covers, such as the clock of a phone.
+    pub covered: Insets,
 }
 
 /// A finished frame.
@@ -331,7 +333,9 @@ impl Engine {
             window: viewport.size,
             next_key: None,
         };
-        builder.nest(window_element(&self.theme), |builder| view(builder));
+        builder.nest(window_element(&self.theme, viewport.covered), |builder| {
+            view(builder)
+        });
         if cfg!(debug_assertions) {
             for (name, role) in builder.unnamed() {
                 let warning =
@@ -623,10 +627,16 @@ fn draw_focus_ring(painter: &mut Painter, state: &State) {
 }
 
 /// The outermost element, which fills the window.
-fn window_element(theme: &Theme) -> Element {
+fn window_element(theme: &Theme, covered: Insets) -> Element {
+    let edge = theme.spacing * 3.0;
     let layout = BoxLayout {
         gap: theme.spacing * 1.5,
-        padding: Insets::all(theme.spacing * 3.0),
+        padding: Insets {
+            left: edge + covered.left,
+            right: edge + covered.right,
+            top: edge + covered.top,
+            bottom: edge + covered.bottom,
+        },
         align: Align::Start,
         ..BoxLayout::default()
     };

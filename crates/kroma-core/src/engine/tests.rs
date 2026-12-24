@@ -32,6 +32,7 @@ impl TextEngine for Blocks {
 const VIEWPORT: Viewport = Viewport {
     size: Size::new(400.0, 300.0),
     scale: 1.0,
+    covered: Insets::all(0.0),
 };
 const FRAME: Duration = Duration::from_millis(16);
 
@@ -213,7 +214,7 @@ fn a_turned_group_is_hit_where_it_shows() {
                 height: 200.0.into(),
                 ..BoxLayout::default()
             },
-            ..window_element(&Theme::dark())
+            ..window_element(&Theme::dark(), Insets::default())
         };
         let group = ui.nest(group, |ui| {
             let element = button(ui, "Turned");
@@ -262,7 +263,7 @@ fn what_is_cut_off_can_not_be_hit() {
                 height: 20.0.into(),
                 ..BoxLayout::default()
             },
-            ..window_element(&Theme::dark())
+            ..window_element(&Theme::dark(), Insets::default())
         };
         let small = ui.nest(small, |ui| {
             let element = button(ui, "Cut");

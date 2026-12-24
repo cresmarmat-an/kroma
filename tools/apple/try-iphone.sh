@@ -1,0 +1,57 @@
+#!/bin/bash
+# Opens the settings example on a simulated iPhone, taps and types in it, and checks what it shows.
+set -euo pipefail
+. "$(dirname "$0")/shared.sh"
+
+phone=${PHONE:-iPhone 17}
+name=dev.kroma.settings
+bundle=target/Settings.app
+
+rm -rf "$bundle"
+mkdir -p "$bundle"
+cp target/aarch64-apple-ios-sim/release/examples/settings "$bundle/settings"
+cat > "$bundle/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>settings</string>
+    <key>CFBundleIdentifier</key><string>$name</string>
+    <key>CFBundleName</key><string>Settings</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>MinimumOSVersion</key><string>16.0</string>
+    <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+    <key>UILaunchScreen</key><dict/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array><string>UIInterfaceOrientationPortrait</string></array>
+</dict>
+</plist>
+EOF
+
+xcrun simctl boot "$phone" || true
+xcrun simctl bootstatus "$phone"
+open -a Simulator
+xcrun simctl install "$phone" "$bundle"
+xcrun simctl launch --console-pty "$phone" "$name" > "$pictures/iphone.log" 2>&1 &
+wait_for_window Simulator
+sleep 8
+wait_for_window Simulator
+cat "$pictures/iphone.log"
+xcrun simctl io "$phone" screenshot "$pictures/iphone-screen.png"
+echo "The phone's own picture: $("$hands" colors "$pictures/iphone-screen.png")"
+look iphone-1-opened
+expect "Sign in"
+
+click_on "Ada Lovelace"
+sleep 2
+look iphone-2-tapped
+press 'keystroke " King"'
+look iphone-3-typed
+xcrun simctl io "$phone" screenshot "$pictures/iphone-typed.png"
+expect "King"
+click_on "Sign in"
+look iphone-4-clicked
+expect "Signing in as"

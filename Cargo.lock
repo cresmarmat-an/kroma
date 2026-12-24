@@ -1270,6 +1270,8 @@ dependencies = [
  "kroma-core",
  "kroma-render",
  "kroma-text",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "smithay-clipboard",
  "winit",
  "x11rb",

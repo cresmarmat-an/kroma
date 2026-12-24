@@ -21,6 +21,8 @@ accesskit = "0.25.2"
 accesskit_winit = "0.34.3"
 fontique = "0.14.0"
 jni = "0.22.5"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
 parley = "0.14.0"
 png = "0.18.1"
 # Newer versions bring a second copy of the Wayland library that winit uses.

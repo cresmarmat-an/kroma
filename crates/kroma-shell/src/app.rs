@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kroma_core::engine::{Cursor, Engine, View, Viewport};
+use kroma_core::engine::{Cursor, Engine, View};
 use kroma_core::geometry::{Area, Size};
 use kroma_core::input::Event;
 use kroma_core::theme::Theme;
@@ -20,6 +20,7 @@ use crate::clicks::Clicks;
 use crate::clipboard::Clipboard;
 use crate::keyboard::{self, Asked};
 use crate::reader::{Message, Request, ScreenReader};
+use crate::space::Space;
 use crate::{Options, ShellError, events};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
@@ -161,25 +162,18 @@ impl App {
 
     fn draw(&mut self, events: &ActiveEventLoop) {
         let Some(open) = &mut self.open else { return };
-        let pixels = open.window.inner_size();
-        // A minimized window has no size, and there is nothing to draw in it.
-        if pixels.width == 0 || pixels.height == 0 {
+        let Some(Space { pixels, viewport }) = Space::of(&open.window) else {
             return;
-        }
-        let scale = open.window.scale_factor() as f32;
-        let size = Size::new(pixels.width as f32 / scale, pixels.height as f32 / scale);
+        };
         let now = Instant::now();
         let elapsed = self.last_frame.map_or(FIRST_STEP, |last| now - last);
-        let frame = self.engine.frame(
-            &mut *self.view,
-            &mut self.text,
-            Viewport { size, scale },
-            elapsed,
-        );
+        let frame = self
+            .engine
+            .frame(&mut *self.view, &mut self.text, viewport, elapsed);
         let scene = Scene {
             primitives: frame.primitives,
             background: frame.background,
-            scale,
+            scale: viewport.scale,
         };
         open.renderer.resize(pixels.width, pixels.height);
         let shown = open

@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_vendor = "apple")]
+mod apple;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -9,6 +11,8 @@ mod x11;
 
 #[cfg(target_os = "android")]
 use android::System;
+#[cfg(target_vendor = "apple")]
+use apple::System;
 #[cfg(target_os = "linux")]
 use linux::System;
 #[cfg(target_os = "windows")]
@@ -105,10 +109,20 @@ mod linux {
 }
 
 /// Systems whose clipboard Kroma can't reach yet.
-#[cfg(not(any(target_os = "android", target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows",
+    target_vendor = "apple"
+)))]
 enum System {}
 
-#[cfg(not(any(target_os = "android", target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "windows",
+    target_vendor = "apple"
+)))]
 impl System {
     fn connect(_: &ActiveEventLoop, _: &Window) -> Option<Self> {
         None

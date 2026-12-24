@@ -20,7 +20,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use kroma_core::engine::{Engine, View, Viewport};
-use kroma_core::geometry::{Area, Point, Size};
+use kroma_core::geometry::{Area, Insets, Point, Size};
 use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
 use kroma_core::semantics::SemanticNode;
 use kroma_core::theme::Theme;
@@ -88,6 +88,7 @@ pub struct Tester {
 const FIRST_VIEWPORT: Viewport = Viewport {
     size: Size::new(720.0, 480.0),
     scale: 1.0,
+    covered: Insets::all(0.0),
 };
 /// Time between the frames of a test. No real time passes.
 const STEP: Duration = Duration::from_millis(16);
@@ -120,6 +121,7 @@ impl Tester {
         self.viewport = Viewport {
             size: Size::new(width, height),
             scale,
+            covered: Insets::all(0.0),
         };
         self.settle();
         self
