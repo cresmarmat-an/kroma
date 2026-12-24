@@ -39,11 +39,15 @@ xcrun simctl launch --console-pty "$phone" "$name" > "$pictures/iphone.log" 2>&1
 wait_for_window Simulator
 sleep 8
 wait_for_window Simulator
-cat "$pictures/iphone.log"
+if ! look_for iphone-1-opened "Sign in"; then
+    echo "What the app said:"
+    cat "$pictures/iphone.log"
+    echo "What the app is doing:"
+    sample settings 2 -mayDie | sed -n '1,120p' || true
+    exit 1
+fi
 xcrun simctl io "$phone" screenshot "$pictures/iphone-screen.png"
 echo "The phone's own picture: $("$hands" colors "$pictures/iphone-screen.png")"
-look iphone-1-opened
-expect "Sign in"
 
 click_on "Ada Lovelace"
 sleep 2

@@ -121,10 +121,13 @@ impl App {
     fn open_window(&mut self, events: &ActiveEventLoop) -> Result<(), ShellError> {
         let Size { width, height } = self.options.size;
         // The window stays hidden until its first frame is ready, so it never flashes white.
-        let attributes = Window::default_attributes()
+        let mut attributes = Window::default_attributes()
             .with_title(&self.options.title)
-            .with_inner_size(LogicalSize::new(width, height))
             .with_visible(false);
+        // An app on a phone always has the whole screen. iOS would cut it to this size.
+        if !cfg!(any(target_os = "ios", target_os = "android")) {
+            attributes = attributes.with_inner_size(LogicalSize::new(width, height));
+        }
         let window = events
             .create_window(attributes)
             .map_err(|error| ShellError::NoWindow(error.to_string()))?;

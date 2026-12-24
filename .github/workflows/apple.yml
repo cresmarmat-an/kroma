@@ -11,15 +11,21 @@ permissions:
 
 concurrency:
   group: apple-${{ github.ref }}
-  cancel-in-progress: true
+  # Free Macs are rare, so a run that got one may finish.
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   mac:
-    name: Test and open the settings (macOS)
-    runs-on: macos-26
+    name: Test and open the settings (${{ matrix.mac }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # One with an Apple chip and one with an Intel chip.
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -46,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mac-pictures
+          name: ${{ matrix.mac }}-pictures
           path: target/pictures
           if-no-files-found: ignore
 

@@ -8,9 +8,7 @@ app=$!
 trap 'kill $app 2>/dev/null || true' EXIT
 
 wait_for_window settings
-sleep 1
-look mac-1-opened
-expect "Sign in"
+look_for mac-1-opened "Sign in"
 
 click_on "Ada Lovelace"
 press 'keystroke "a" using command down'

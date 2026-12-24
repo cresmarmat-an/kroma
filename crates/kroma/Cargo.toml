@@ -1,6 +1,6 @@
 [package]
 name = "kroma"
-description = "An easy, GPU-drawn UI framework for desktop apps and tools."
+description = "An easy, GPU-drawn UI framework for apps and tools of every kind."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

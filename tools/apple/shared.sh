@@ -46,6 +46,20 @@ EOF
     sleep 0.5
 }
 
+# Takes pictures until one shows some words. The shared Macs can need a minute for a first frame.
+look_for() {
+    for _ in $(seq "${PATIENCE:-20}"); do
+        look "$1"
+        if printf '%s\n' "$seen" | grep -qF "$2"; then
+            echo "ok: \"$2\" is on the screen"
+            return
+        fi
+        sleep 3
+    done
+    echo "\"$2\" never came on the screen"
+    return 1
+}
+
 # Fails unless the last picture contains some words.
 expect() {
     if printf '%s\n' "$seen" | grep -qF "$1"; then

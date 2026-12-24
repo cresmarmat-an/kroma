@@ -49,7 +49,11 @@ impl Graph {
                     }
                 });
         });
-        for (index, kind) in NODES.into_iter().enumerate() {
+        // The chosen node comes last, so it lies on top of the others.
+        let mut order: Vec<usize> = (0..NODES.len()).collect();
+        order.sort_by_key(|index| *index == self.chosen);
+        for index in order {
+            let kind = NODES[index];
             let place = self.places[index];
             ui.key(index).at(place.x, place.y, |ui| {
                 let size = kind.size();

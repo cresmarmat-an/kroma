@@ -1,4 +1,4 @@
-//! An easy, GPU-drawn UI framework for desktop apps and tools.
+//! An easy, GPU-drawn UI framework for apps and tools of every kind.
 //!
 //! ```no_run
 //! fn main() -> kroma::Result {
