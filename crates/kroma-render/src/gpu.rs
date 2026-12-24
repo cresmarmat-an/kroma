@@ -47,7 +47,8 @@ pub(crate) fn start(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -
     wgpu::Instance::new(options)
 }
 
-/// A working connection to a GPU.
+/// A working connection to a GPU. A clone is the same connection.
+#[derive(Clone)]
 pub(crate) struct Gpu {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,

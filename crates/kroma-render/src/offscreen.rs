@@ -1,5 +1,7 @@
 //! Draws without a window, for tests and pictures.
 
+use std::sync::{Mutex, PoisonError};
+
 use kroma_core::text::TextEngine;
 
 use crate::Scene;
@@ -13,13 +15,28 @@ pub struct Offscreen {
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// The one connection that every picture of the program goes through, unless it was lost.
+static CONNECTION: Mutex<Option<Gpu>> = Mutex::new(None);
+
+/**
+    Tests run side by side, and each would open a connection of its own and close it again. That
+    takes longer than most tests, and drivers are not at their best when several do it at once.
+*/
+fn connection() -> Result<Gpu, RenderError> {
+    // A test that failed meanwhile leaves a whole connection or none, so it can still be used.
+    let mut shared = CONNECTION.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(gpu) = shared.as_ref().filter(|gpu| !gpu.is_lost()) {
+        return Ok(gpu.clone());
+    }
+    let gpu = Gpu::connect(&gpu::start(None), None)?;
+    Ok(shared.insert(gpu).clone())
+}
+
 impl Offscreen {
     /// Connects to a GPU without opening a window.
     pub fn new() -> Result<Self, RenderError> {
-        let instance = gpu::start(None);
-        let gpu = Gpu::connect(&instance, None)?;
         Ok(Self {
-            renderer: Renderer::new(gpu, FORMAT),
+            renderer: Renderer::new(connection()?, FORMAT),
         })
     }
 
