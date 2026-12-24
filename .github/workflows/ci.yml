@@ -140,6 +140,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: lab
+          cache-on-failure: true
 
       - name: Build the APK for phones
         run: |

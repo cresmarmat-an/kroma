@@ -23,6 +23,7 @@ HEADER_BYTES = 16
 TYPING_FIELD = (0.5, 0.15)
 TYPING_FIELD_ENDS = 0.21
 LOG_LINES = 80
+STACK_LETTERS = 24_000
 LOG_WORDS = [APP, "Rust", "AndroidRuntime", "DEBUG", "kroma", "ulkan"]
 MIDDLE_ROW_KEYS = [(0.2, 0.83), (0.4, 0.83), (0.6, 0.83)]
 
@@ -79,6 +80,12 @@ def explain(folder):
     print("\n".join(line for line in windows.splitlines() if "mCurrentFocus" in line))
     process = subprocess.run(["adb", "shell", "pidof", APP], capture_output=True).stdout.split()
     print("the app is running" if process else "the app is gone")
+    if process:
+        # Where each of the app's threads is stuck. Only an emulator lets anyone look.
+        subprocess.run(["adb", "root"], capture_output=True)
+        adb("wait-for-device")
+        stacks = adb("shell", "debuggerd", "-b", process[0].decode()).decode(errors="replace")
+        print(stacks[:STACK_LETTERS])
     log = adb("logcat", "-d", "-v", "brief").decode(errors="replace").splitlines()
     told = [line for line in log if any(word in line for word in LOG_WORDS)]
     print("\n".join(told[-LOG_LINES:]))
