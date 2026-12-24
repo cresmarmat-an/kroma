@@ -1,0 +1,99 @@
+//! Tells screen readers what is in the window, and passes on what they ask for.
+
+use accesskit::{
+    Action, ActionData, ActionRequest, Node, NodeId, Rect, Role as ReaderRole, Toggled, TreeId,
+    TreeInfo, TreeUpdate,
+};
+use kroma_core::engine::Engine;
+use kroma_core::id::Id;
+use kroma_core::input::Event;
+use kroma_core::semantics::{Role, SemanticNode};
+
+/// The whole window as the screen reader library wants it.
+pub(crate) fn describe(engine: &Engine, title: &str) -> TreeUpdate {
+    let elements = engine.semantics();
+    let mut nodes: Vec<(NodeId, Node)> = elements
+        .iter()
+        .map(|element| (node_id(element.id), node(element)))
+        .collect();
+    // Parents come before their children, and the first element is the window.
+    let places: std::collections::HashMap<Id, usize> = elements
+        .iter()
+        .enumerate()
+        .map(|(place, element)| (element.id, place))
+        .collect();
+    for element in &elements {
+        if let Some(parent) = element.parent.and_then(|parent| places.get(&parent)) {
+            nodes[*parent].1.push_child(node_id(element.id));
+        }
+    }
+    if let Some((_, window)) = nodes.first_mut() {
+        window.set_role(ReaderRole::Window);
+        window.set_label(title);
+    }
+    TreeUpdate {
+        nodes,
+        tree: Some(TreeInfo::new(node_id(Id::ROOT))),
+        tree_id: TreeId::ROOT,
+        focus: node_id(engine.focus().unwrap_or(Id::ROOT)),
+    }
+}
+
+/// What a screen reader's request means to the elements.
+pub(crate) fn translate(request: &ActionRequest) -> Option<Event> {
+    let id = Id::from_number(request.target_node.0);
+    match (request.action, &request.data) {
+        (Action::Click, _) => Some(Event::Activate(id)),
+        (Action::Focus, _) => Some(Event::Focus(id)),
+        (Action::SetValue, Some(ActionData::NumericValue(value))) => {
+            Some(Event::SetValue(id, *value as f32))
+        }
+        _ => None,
+    }
+}
+
+fn node_id(id: Id) -> NodeId {
+    NodeId(id.number())
+}
+
+fn node(element: &SemanticNode) -> Node {
+    let mut node = Node::new(match element.role {
+        Role::Group => ReaderRole::GenericContainer,
+        Role::Text => ReaderRole::Label,
+        Role::Heading => ReaderRole::Heading,
+        Role::Image => ReaderRole::Image,
+        Role::Button => ReaderRole::Button,
+        Role::Switch => ReaderRole::Switch,
+        Role::Slider => ReaderRole::Slider,
+    });
+    let area = element.area;
+    node.set_bounds(Rect {
+        x0: area.x.into(),
+        y0: area.y.into(),
+        x1: area.right().into(),
+        y1: area.bottom().into(),
+    });
+    // Plain text carries its words as a value. Everything else is named by them.
+    if element.role == Role::Text {
+        node.set_value(&*element.label);
+    } else if !element.label.is_empty() {
+        node.set_label(&*element.label);
+    }
+    if let Some(on) = element.on {
+        node.set_toggled(Toggled::from(on));
+    }
+    if let Some(value) = element.value {
+        node.set_numeric_value(value.now.into());
+        node.set_min_numeric_value(value.min.into());
+        node.set_max_numeric_value(value.max.into());
+        node.add_action(Action::SetValue);
+    }
+    if element.disabled {
+        node.set_disabled();
+    }
+    if element.interactive {
+        node.add_action(Action::Focus);
+        node.add_action(Action::Click);
+    }
+    node
+}
