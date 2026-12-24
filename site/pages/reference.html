@@ -1,0 +1,78 @@
+title: Kroma reference
+description: Everything you can call in Kroma, taken from its source.
+parts: yes
+
+<h1>Reference</h1>
+<p class="lead">Everything you can call, on one page. The lists come from the comments in Kroma's source, and each name links to it.</p>
+
+<h2 id="open">Open a window</h2>
+<p><code>kroma::run(title, view)</code> opens one with the default theme. <code>kroma::app(title)</code> lets you set these first:</p>
+{{methods App}}
+
+<h2 id="controls">Add things</h2>
+<p>All of these are methods of the <code>ui</code> your function gets.</p>
+<div class="pair">
+{{part tour_controls | impl Mixer}}
+<div class="window">{{picture tour_controls | A window with a heading, a text field, a slider, a switch, two buttons and a line of quiet text}}</div>
+</div>
+{{methods Ui}}
+
+<h2 id="response">Ask and change a control</h2>
+<p>Every control hands back a <code>Response</code>. Put what you ask, such as <code>clicked()</code>, after what you change.</p>
+{{methods Response}}
+
+<h2 id="layout">Arrange things</h2>
+<p><code>row</code>, <code>column</code>, <code>card</code>, <code>scroll</code> and <code>list</code> hand back a <code>Container</code>. A size is a number of pixels, <code>Length::Fill(1.0)</code> for a share of the room that is left, or <code>Length::Auto</code> for as much as the content needs.</p>
+<div class="pair">
+{{part tour_layout | fn view}}
+<div class="window">{{picture tour_layout | A heading and a button at the two ends of a row, above a card with three files and their sizes}}</div>
+</div>
+{{methods Container}}
+
+<h2 id="theme">Theme</h2>
+<p>Give one to <code>app(...).theme(...)</code>, or to <code>ui.themed</code> for only a part of the window. These are plain fields that you can set:</p>
+{{fields Theme}}
+<h3>Methods</h3>
+{{methods Theme}}
+
+<h2 id="style">Style</h2>
+<p>For one control, with <code>.style(Style::new()...)</code>. What you leave out stays as it is.</p>
+{{methods Style}}
+
+<h2 id="custom">Your own controls</h2>
+<p><code>ui.custom(role, name)</code> starts one, and <code>draw</code> finishes it. <a href="dial.html">Draw your own control</a> shows how.</p>
+{{methods Custom}}
+
+<h2 id="painter">Painter</h2>
+<p>What a look draws with.</p>
+<div class="pair">
+{{part tour_drawing | fn drawing}}
+<div class="window">{{picture tour_drawing | A glowing box, a circle, a star with a dashed outline, a smooth line and the words Draw anything in a gradient}}</div>
+</div>
+{{methods Painter}}
+
+<h2 id="state">State</h2>
+<p>What a look knows about the control it draws.</p>
+{{fields State}}
+
+<h2 id="path">Path</h2>
+{{methods Path}}
+
+<h2 id="stroke">Stroke</h2>
+{{methods Stroke}}
+
+<h2 id="fill">Fill</h2>
+<p>A color works wherever a fill does.</p>
+{{methods Fill}}
+
+<h2 id="color">Color</h2>
+<p><code>rgb(0xff6b35)</code> makes one from a hex number. <code>WHITE</code>, <code>BLACK</code> and <code>CLEAR</code> are ready to use.</p>
+{{methods Color}}
+
+<h2 id="area">Area</h2>
+<p>A rectangle, for working out where to draw.</p>
+{{methods Area}}
+
+<h2 id="tester">Tester</h2>
+<p>Runs an app in a test. <a href="testing.html">Test it without a window</a> shows how.</p>
+{{methods Tester}}

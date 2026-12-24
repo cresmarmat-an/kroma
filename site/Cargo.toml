@@ -1,0 +1,17 @@
+[workspace]
+members = ["lessons", "studio"]
+
+[package]
+name = "kroma-site"
+description = "Builds Kroma's website: its pages, the code on them and the pictures of that code."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+kroma = { path = "../crates/kroma" }
+
+[profile.dev]
+opt-level = 1
+debug = false

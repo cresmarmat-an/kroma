@@ -1,0 +1,13 @@
+[package]
+name = "kroma-lessons"
+description = "The programs that Kroma's website teaches with. The site shows them from these files."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+kroma = { path = "../../crates/kroma" }
+
+[lib]
+path = "lib.rs"

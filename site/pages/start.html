@@ -1,0 +1,48 @@
+title: Get started with Kroma
+description: Add Kroma to a Rust project and open your first window on Windows or Linux.
+parts: yes
+
+<h1>Get started</h1>
+<p class="lead">From nothing to a window with a working button.</p>
+
+<h2 id="need">What you need</h2>
+<ul>
+<li><strong>Rust 1.96 or later.</strong> Get it from <a href="https://rustup.rs">rustup.rs</a>. If you have an older one, run <code>rustup update</code>.</li>
+<li><strong>Windows or Linux,</strong> for now. <a href="status.html">The status page</a> says how far the others are. On Linux you also need a Vulkan or OpenGL driver, which nearly every desktop has.</li>
+</ul>
+
+<h2 id="project">Make a project</h2>
+<div class="code"><pre tabindex="0"><code>cargo new hello
+cd hello
+cargo add kroma --git https://github.com/cresmarmat-an/kroma</code></pre></div>
+<p>Kroma isn't on crates.io yet, so the last line takes it straight from its repository.</p>
+
+<h2 id="window">Open a window</h2>
+<p>Put this in <code>src/main.rs</code>:</p>
+<div class="pair">
+{{code counter}}
+<div class="window">{{picture counter-3-over | A window with the words Count: 3 and the mouse over a button called Add one}}</div>
+</div>
+<p>Then run it:</p>
+<div class="code"><pre tabindex="0"><code>cargo run --release</code></pre></div>
+<p>The first build compiles everything Kroma needs, so it takes a while. Later ones only compile your own code.</p>
+
+<h2 id="how">How it works</h2>
+<p><code>kroma::run</code> opens the window and calls your function to find out what is in it. <code>ui.heading</code> and <code>ui.button</code> each add something below the last.</p>
+<p>When someone clicks the button, Kroma calls the function again. This time <code>clicked()</code> says yes, <code>count</code> goes up, and the heading shows the new number. You never tell Kroma what to redraw.</p>
+<p>The <code>move</code> gives the function its own <code>count</code>, which lives as long as the window does. The line with <code>windows_subsystem</code> keeps Windows from opening a console next to a finished app.</p>
+
+<h2 id="trouble">If it doesn't work</h2>
+<h3>Cargo says the Rust version is too old</h3>
+<p>Run <code>rustup update</code> and try again.</p>
+<h3>Windows can't find <code>link.exe</code></h3>
+<p>Rust needs Microsoft's build tools. Run the installer from <a href="https://rustup.rs">rustup.rs</a> again and accept when it offers them.</p>
+<h3>Linux says a library could not be loaded</h3>
+<p>Kroma uses the system's own keyboard library. On Ubuntu and Debian it comes with <code>sudo apt install libxkbcommon-x11-0</code>. Most desktops already have it.</p>
+<h3>Something worked yesterday and doesn't today</h3>
+<p>Kroma still changes often. Your <code>Cargo.lock</code> file keeps the version you have until you run <code>cargo update</code>, so keep that file.</p>
+
+<ul class="next">
+<li><a href="timer.html"><strong>Build a focus timer</strong> <span>The first tutorial, starting from an empty window</span></a></li>
+<li><a href="examples.html"><strong>Look at the examples</strong> <span>Finished programs to run and take apart</span></a></li>
+</ul>

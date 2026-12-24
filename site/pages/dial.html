@@ -1,0 +1,42 @@
+title: Draw your own control with Kroma
+description: A Kroma tutorial. Make a dial that Kroma doesn't have, with dragging, arrow keys and screen readers.
+menu: tutorials.html
+parts: yes
+
+<h1>Draw your own control</h1>
+<p class="lead">A slider is a dull way to set a timer. A kitchen timer has a dial, so let's make one.</p>
+<p>This starts from the last program of <a href="style.html">Make it look like yours</a>. The dial takes the place of both the large numbers and the slider:</p>
+{{lines dial_1 | if dial( ... } }}
+
+<h2 id="ring">Draw a ring</h2>
+<p><code>ui.custom</code> starts a control that doesn't exist yet. It wants to know what it is and what it is called, because no screen reader can tell that from a drawing.</p>
+<div class="pair">
+{{part dial_1 | const DIAL; const RING; const TOP; fn dial}}
+<div class="window">{{picture dial_1 | A ring that is filled to 25 minutes, with the time in the middle}}</div>
+</div>
+<p>The painter works in window coordinates, so everything starts from <code>dial.area</code>. Angles are in degrees, begin on the right and run clockwise, which is why the top is at -90.</p>
+
+<h2 id="turn">Let people turn it</h2>
+<p>A control with the role <code>Slider</code> already notices dragging. Ask how far, and turn that into minutes.</p>
+<div class="pair">
+{{part dial_2 | const PIXELS_PER_MINUTE; fn dial}}
+<div class="window">{{picture dial_2 | The ring filled to 41 minutes}}</div>
+</div>
+<p><code>value</code> ties the control to a number and its limits. That one line gives you the arrow keys, and lets a screen reader say the number and change it.</p>
+<p>The ring gets a little wider under the mouse, so people can tell that it can be turned.</p>
+
+<h2 id="finish">Make it glow</h2>
+<p>The rest is only drawing. Cut it into small functions that each take the painter.</p>
+<div class="pair">
+{{part focus | fn dial; fn marks; fn handle}}
+<div class="window">{{picture focus | The finished dial with a gradient from peach to rose, marks for every five minutes and a glowing handle}}</div>
+</div>
+<p><code>Fill::around</code> is a gradient that runs around a point like the hand of a clock. <code>turned</code> turns everything drawn inside it, so a mark is always the same short line, drawn twelve times.</p>
+<p>You now know all the tools Kroma's own controls are made with. They use nothing else, so whatever they can do, yours can too. <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/focus.rs">The finished program</a> is one file.</p>
+
+<h2 id="shape">Controls that aren't boxes</h2>
+<p>The corners around the dial react to the mouse too, since a control is a box until you say otherwise. <code>form</code> takes any path and makes only its inside react. The <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/wheel.rs">color wheel</a> on the home page is 120 buttons that each have the form of a slice.</p>
+
+<ul class="next">
+<li><a href="testing.html"><strong>Next: test it without a window</strong> <span>Let <code>cargo test</code> turn the dial</span></a></li>
+</ul>

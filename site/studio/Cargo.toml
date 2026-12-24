@@ -1,0 +1,96 @@
+[package]
+name = "kroma-studio"
+description = "Stands in for Kroma and takes a program's pictures instead of opening its window."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+# The programs below say `kroma::run`, and this is the `kroma` they get.
+name = "kroma"
+path = "src/lib.rs"
+
+[dependencies]
+real_kroma = { package = "kroma", path = "../../crates/kroma" }
+kroma-core = { path = "../../crates/kroma-core" }
+
+[[example]]
+name = "studio-counter"
+path = "../../crates/kroma/examples/counter.rs"
+
+[[example]]
+name = "studio-looks"
+path = "../../crates/kroma/examples/looks.rs"
+
+[[example]]
+name = "studio-console"
+path = "../../crates/kroma/examples/console/main.rs"
+
+[[example]]
+name = "studio-ember"
+path = "../../crates/kroma/examples/ember/main.rs"
+
+[[example]]
+name = "studio-list"
+path = "../../crates/kroma/examples/list.rs"
+
+[[example]]
+name = "studio-settings"
+path = "../../crates/kroma/examples/settings.rs"
+
+[[example]]
+name = "studio-dial_1"
+path = "../lessons/examples/dial_1.rs"
+
+[[example]]
+name = "studio-dial_2"
+path = "../lessons/examples/dial_2.rs"
+
+[[example]]
+name = "studio-focus"
+path = "../lessons/examples/focus.rs"
+
+[[example]]
+name = "studio-style_1"
+path = "../lessons/examples/style_1.rs"
+
+[[example]]
+name = "studio-style_2"
+path = "../lessons/examples/style_2.rs"
+
+[[example]]
+name = "studio-style_3"
+path = "../lessons/examples/style_3.rs"
+
+[[example]]
+name = "studio-timer_1"
+path = "../lessons/examples/timer_1.rs"
+
+[[example]]
+name = "studio-timer_2"
+path = "../lessons/examples/timer_2.rs"
+
+[[example]]
+name = "studio-timer_3"
+path = "../lessons/examples/timer_3.rs"
+
+[[example]]
+name = "studio-timer_4"
+path = "../lessons/examples/timer_4.rs"
+
+[[example]]
+name = "studio-wheel"
+path = "../lessons/examples/wheel.rs"
+
+[[example]]
+name = "studio-tour_controls"
+path = "../lessons/examples/tour_controls.rs"
+
+[[example]]
+name = "studio-tour_layout"
+path = "../lessons/examples/tour_layout.rs"
+
+[[example]]
+name = "studio-tour_drawing"
+path = "../lessons/examples/tour_drawing.rs"

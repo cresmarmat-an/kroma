@@ -1,0 +1,25 @@
+title: Test a Kroma app without a window
+description: A Kroma tutorial. Click, drag and take pictures of an app in cargo test.
+menu: tutorials.html
+parts: yes
+
+<h1>Test it without a window</h1>
+<p class="lead">Kroma can run your app in memory. A test uses it the way a person would, and finds things by the names a screen reader says.</p>
+
+<h2 id="click">Click and look</h2>
+<p>Put this at the end of the timer from <a href="dial.html">Draw your own control</a>. The <code>Tester</code> takes the same view that <code>run</code> does.</p>
+{{part focus | #[cfg(test)]}}
+<p>Then run <code>cargo test</code>.</p>
+<p><code>drag</code> goes 40 pixels up, the dial counts 4 pixels as a minute, and so 25 minutes become 35. No time passes between the steps of a test. Movement is played to its end at once, so nothing has to wait.</p>
+
+<h2 id="names">Everything has a name</h2>
+<p><code>test.elements()</code> lists what a screen reader finds. If a test can't find a control there, neither can someone who can't see the screen, so a test that is hard to write often points at a real problem.</p>
+
+<h2 id="pictures">Take pictures</h2>
+<p><code>screenshot</code> draws the window without showing it. It needs a graphics driver. A computer without a graphics card, such as most build servers, can use one in software: on Ubuntu that is the package <code>mesa-vulkan-drivers</code>.</p>
+<p>All pictures on this site are made this way. When the code of a tutorial changes, its picture does too.</p>
+
+<ul class="next">
+<li><a href="examples.html"><strong>Look at the examples</strong> <span>Finished programs to run and take apart</span></a></li>
+<li><a href="reference.html"><strong>Open the reference</strong> <span>Everything you can call, on one page</span></a></li>
+</ul>

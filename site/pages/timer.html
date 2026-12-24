@@ -1,0 +1,47 @@
+title: Build a focus timer with Kroma
+description: A Kroma tutorial. Build a timer with text, buttons, a slider and a clock that ticks.
+menu: tutorials.html
+parts: yes
+
+<h1>Build a focus timer</h1>
+<p class="lead">You choose how long to work, press Start, and it counts down. On the way you meet everything most windows need.</p>
+<p>You need a project that has Kroma in it. <a href="start.html">Get started</a> makes one in three lines. Each program here is a whole <code>src/main.rs</code>, and the marked lines are the new ones.</p>
+
+<h2 id="show">Show the time</h2>
+<p>An app that does more than count needs a place for its data. Make a struct, and give it a <code>view</code> function that describes the window.</p>
+<div class="pair">
+{{code timer_1}}
+<div class="window">{{picture timer_1 | A window with the text 25:00}}</div>
+</div>
+<p><code>kroma::app</code> does the same as <code>kroma::run</code>, but lets you set things first, such as the size of the window.</p>
+
+<h2 id="tick">Make it tick</h2>
+<p>A timer that counts by itself would drift, so this one remembers when it ends and looks at the clock.</p>
+<div class="pair">
+{{code timer_2 since timer_1}}
+<div class="window">{{picture timer_2 | The timer with a button called Pause below the time}}</div>
+</div>
+<p>Kroma sleeps until something happens, and time passing isn't something it can see. <code>ui.wake_after</code> asks it to call your function again after a moment. A paused timer doesn't ask, so it uses no processor time.</p>
+<p><code>main_button</code> is the button for what people came to do, and it wears the theme's accent color. The label changes, but it stays the same button, so the keyboard stays on it.</p>
+
+<h2 id="choose">Choose how long</h2>
+<p>A slider changes a number of yours directly: you hand it <code>&amp;mut self.minutes</code>.</p>
+<div class="pair">
+{{code timer_3 since timer_2}}
+<div class="window">{{picture timer_3 | The timer at 35:00 with a slider, Start and Reset below each other}}</div>
+</div>
+<p>Everything you add can be asked what the user just did. A button knows whether it was <code>clicked()</code>, and a slider whether it <code>changed()</code>. You can also change it on the way: <code>disabled(running)</code> grays the slider out while the time runs.</p>
+<p>The word <code>"Minutes"</code> doesn't show. A screen reader says it.</p>
+
+<h2 id="place">Put things in their place</h2>
+<p>So far, everything sits below the last thing. Rows and columns change that, and they go inside each other as deep as you like.</p>
+<div class="pair">
+{{code timer_4 since timer_3}}
+<div class="window">{{picture timer_4 | The timer in the middle of the window, with large numbers and the buttons side by side}}</div>
+</div>
+<p><code>Length::Fill(1.0)</code> makes the column take all the room there is, and <code>align</code> and <code>justify</code> put what is in it in the middle, across and down.</p>
+<p>That is a working app. Make the window larger or smaller, use Tab, Space and the arrow keys, or switch your computer between light and dark: it already copes.</p>
+
+<ul class="next">
+<li><a href="style.html"><strong>Next: make it look like yours</strong> <span>Colors, a glowing button, and one you draw</span></a></li>
+</ul>

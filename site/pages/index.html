@@ -1,0 +1,76 @@
+title: Kroma, a GPU-drawn UI framework in Rust
+description: An easy, GPU-drawn UI framework in Rust for apps and tools of every kind, on computers and phones. A whole app is one function, and any control can look any way you can draw it.
+
+<section class="hero">
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/title-dark.png"><img src="pictures/title-light.png" width="2028" height="432" alt="Kroma" fetchpriority="high"></picture></h1>
+<div class="words">
+<p class="lead">Draw any interface you can think of, in Rust. Kroma is an easy UI framework for apps and tools of every kind, on computers and phones. It draws on the GPU, and it takes care of the mouse, touch, keyboard and screen readers.</p>
+<div class="buttons">
+<a class="button main" href="start.html">Get started</a>
+<a class="button" href="tutorials.html">See the tutorials</a>
+</div>
+</div>
+<div class="big">
+{{first-picture ember | Ember, an editor for game effects: presets on the left, connected nodes with a burning campfire in the middle, a color wheel and sliders on the right, and a timeline below}}
+<p class="note">Ember, <a href="examples.html">an example app</a> that edits game effects. Kroma draws all of it, the flame and the name above included.</p>
+</div>
+</section>
+
+<section class="part">
+<h2>A whole app is one function</h2>
+<p>It describes the window from top to bottom. Your data stays in plain variables. When someone clicks, Kroma runs the function again and draws what changed. The rest of the time it sleeps.</p>
+<div class="pair">
+<div id="counter-code">{{part counter | fn main}}</div>
+<div>
+{{counter}}
+<p class="note" id="counter-note">Press the button. The window can't run in a browser, so you are clicking through pictures that Kroma took of it.</p>
+<p class="unseen" id="counter-said" role="status"></p>
+</div>
+</div>
+</section>
+
+<section class="part shapes">
+<div>
+<h2>Nothing has to be a box</h2>
+<p>This wheel is <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/wheel.rs">a Kroma program</a> with 120 buttons, each in the form of a slice. Only the shape you see reacts to the mouse, and the keyboard and screen readers reach every one.</p>
+<p class="live-only" hidden>Pick a color, and this site wears it.</p>
+<p id="pick-line" hidden>In your app that is <code></code></p>
+</div>
+<div class="wheel">
+{{picture wheel | A color wheel of five rings, each cut into 24 slices, from pale colors in the middle to deep ones outside}}
+<svg viewBox="0 0 688 688" aria-hidden="true"><path class="slice"/><circle cx="344" cy="344" r="90" fill="none"/><text x="344" y="344"></text></svg>
+<div class="unseen" hidden>
+<label>Hue of this site <input type="range" min="0" max="23" value="16"></label>
+<label>Shade of this site <input type="range" min="0" max="4" value="3"></label>
+</div>
+</div>
+</section>
+
+<section class="part">
+<h2>Go as deep as you want</h2>
+<p>This is one timer at four depths. Each step changes how it looks and leaves alone how it works. <a href="tutorials.html">The tutorials</a> build it from an empty window.</p>
+<ol class="levels">
+<li><div class="window">{{picture timer_4 | A plain timer at 25:00 with a slider and the buttons Start and Reset}}</div><h3>Use it as it comes</h3><p>Light or dark, as the computer is set.</p></li>
+<li><div class="window">{{picture style_1 | The same timer on dark plum with peach buttons and round corners}}</div><h3>Set a theme</h3><p>Colors, corners, spacing and the font, for the whole app.</p></li>
+<li><div class="window">{{picture style_3 | The timer with a glowing gradient on Start and a round arrow button for reset}}</div><h3>Change one control</h3><p>Another style, or a drawing of your own.</p></li>
+<li><div class="window">{{picture focus | The timer as a glowing dial with the time in its middle}}</div><h3>Invent a control</h3><p>A dial that Kroma never had, in under 100 lines.</p></li>
+</ol>
+</section>
+
+<section class="part">
+<h2>What you don't have to build</h2>
+<dl class="facts">
+<div><dt>Keyboard and screen readers</dt><dd>Every control has a name and a role, and the keyboard reaches it. A control of your own can't be made without them.</dd></div>
+<div><dt>Smooth movement</dt><dd>Hovering, pressing and switching blend by themselves. One number in the theme sets the speed or turns it off.</dd></div>
+<div><dt>Long lists</dt><dd>A list asks only for the rows on screen, so a hundred thousand of them scroll like fifty.</dd></div>
+<div><dt>Tests without a window</dt><dd>A test clicks, types and drags in your app, reads what is on screen, and saves pictures of it.</dd></div>
+<div><dt>Text</dt><dd>A font is built in. Text fields can select, copy and undo.</dd></div>
+<div><dt>Setup</dt><dd>One line adds Kroma to a Rust project. It has no other program to install and no build script to write.</dd></div>
+</dl>
+</section>
+
+<section class="part early">
+<h2>Kroma is early</h2>
+<p>Today it works on Windows and Linux. Phones and Macs come next. Menus, tables and several other things are still missing, and its functions will change. <a href="status.html">The status page</a> says what works today.</p>
+<a class="button" href="start.html">Open your first window</a>
+</section>
