@@ -20,6 +20,8 @@ Nothing about Kroma is copied by hand. Code and pictures come from programs that
 reference from the comments in Kroma's source, the status from its README or `docs` and the colors from its
 default themes. So when Kroma changes, the site either follows or fails to build.
 
+Every push to main that builds puts the site online at https://cresmarmat-an.github.io/kroma/.
+
 To show another program, add it to `studio/Cargo.toml` with `studio-` before its name. What happens before its picture is taken is
 in `studio/src/shots.rs`.
 
