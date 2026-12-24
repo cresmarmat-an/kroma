@@ -9,7 +9,7 @@ use crate::element::{Element, Tree};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::FastHasher;
 use crate::id::Id;
-use crate::input::{Input, Interaction, Target};
+use crate::input::{Input, Interaction, Pointer, Sense, Target};
 use crate::layout::BoxLayout;
 use crate::look::Look;
 use crate::path::Path;
@@ -26,6 +26,7 @@ pub struct Builder<'a> {
     pub(crate) targets: &'a [Target],
     pub(crate) wake_after: &'a mut Option<Duration>,
     pub(crate) reads_hover: &'a mut bool,
+    pub(crate) watched: &'a mut Watched,
     pub(crate) scrolls: &'a Scrolls,
     pub(crate) stretches: &'a mut Vec<Stretch>,
     pub(crate) editors: &'a mut Editors,
@@ -34,6 +35,22 @@ pub struct Builder<'a> {
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
     pub(crate) next_key: Option<u64>,
+}
+
+/// Elements that ask for more than clicks and drags.
+#[derive(Default)]
+pub(crate) struct Watched {
+    /// They want to know where on them the mouse is.
+    pub pointer: Vec<Id>,
+    /// They use the wheel themselves.
+    pub wheel: Vec<Id>,
+}
+
+impl Watched {
+    pub fn clear(&mut self) {
+        self.pointer.clear();
+        self.wheel.clear();
+    }
 }
 
 /// The part of a long list that was described. Scrolling past it calls for more.
@@ -252,9 +269,38 @@ impl Builder<'_> {
     pub fn held_at(&mut self, element: ElementRef) -> Option<Point> {
         *self.reads_hover = true;
         let id = self.id(element);
+        self.on_element(id, self.input.holding(id)?)
+    }
+
+    /// Where the mouse is over an element, from the element's top left corner.
+    pub fn hovered_at(&mut self, element: ElementRef) -> Option<Point> {
+        let id = self.id(element);
+        self.watched.pointer.push(id);
+        if !self.is_hovered(element) {
+            return None;
+        }
+        self.on_element(id, self.input.position(Pointer::Mouse)?)
+    }
+
+    /**
+        How far the wheel or a touchpad scrolled over an element since the last frame, in logical
+        pixels. Down is positive. Nothing around the element scrolls then.
+    */
+    pub fn scrolled(&mut self, element: ElementRef) -> f32 {
+        self.watched.wheel.push(self.id(element));
+        self.interaction(element).scrolled
+    }
+
+    /// Turns a place in the window into one on an element.
+    fn on_element(&self, id: Id, position: Point) -> Option<Point> {
         let target = self.targets.iter().find(|target| target.id == id)?;
-        let point = target.transform.undo(self.input.holding(id)?);
+        let point = target.transform.undo(position);
         Some(Point::new(point.x - target.area.x, point.y - target.area.y))
+    }
+
+    /// Changes what an element reacts to.
+    pub fn set_sense(&mut self, element: ElementRef, sense: Sense) {
+        self.tree.nodes[element.0].element.sense = sense;
     }
 
     /// Sets the number an element reports to screen readers and to its look.

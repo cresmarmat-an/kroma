@@ -190,6 +190,8 @@ pub struct Interaction {
     pub clicks: u32,
     /// How far it was dragged, in logical pixels.
     pub dragged: Point,
+    /// How far the wheel or a touchpad scrolled over it, if it asks for that. Down is positive.
+    pub scrolled: f32,
     /// How many steps up, or down when negative, the arrow keys asked for.
     pub steps: f32,
     /// A number the keyboard or a screen reader asked for. Infinite means the end of the range.
@@ -405,6 +407,11 @@ impl Input {
         for contact in self.contacts.values_mut() {
             contact.pressed = contact.pressed.filter(exists);
         }
+    }
+
+    /// Hands scrolling to an element that uses it for something of its own.
+    pub fn scroll_on(&mut self, id: Id, distance: f32) {
+        self.interact(id).scrolled += distance;
     }
 
     fn interact(&mut self, id: Id) -> &mut Interaction {

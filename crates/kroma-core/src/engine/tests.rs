@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use super::*;
 use crate::builder::ElementRef;
 use crate::color::{BLACK, WHITE};
@@ -258,6 +260,39 @@ fn only_the_form_of_a_control_reacts() {
         frame(&mut engine, &mut view);
     }
     assert_eq!(clicks, 1);
+}
+
+#[test]
+fn an_element_can_follow_the_mouse_and_use_the_wheel() {
+    let seen = Rc::new(RefCell::new((None, 0.0)));
+    let noted = seen.clone();
+    let mut view = move |ui: &mut Builder| {
+        let pad = button(ui, "Pad");
+        let place = ui.hovered_at(pad);
+        noted.borrow_mut().0 = place;
+        noted.borrow_mut().1 += ui.scrolled(pad);
+    };
+    let mut engine = Engine::new(Theme::dark());
+    frame(&mut engine, &mut view);
+    let area = engine.targets[0].area;
+    let on_pad = |x: f32| Point::new(area.x + x, area.y + 5.0);
+    for x in [3.0, 8.0] {
+        assert!(engine.handle(Event::Moved(Pointer::Mouse, on_pad(x))));
+        frame(&mut engine, &mut view);
+        assert_eq!(seen.borrow().0, Some(Point::new(x, 5.0)));
+    }
+    let wheel = Event::Scrolled {
+        distance: Point::new(0.0, 30.0),
+        smooth: false,
+    };
+    assert!(engine.handle(wheel.clone()));
+    frame(&mut engine, &mut view);
+    assert_eq!(seen.borrow().1, 30.0);
+    let outside = Point::new(area.right() + 50.0, area.bottom() + 50.0);
+    engine.handle(Event::Moved(Pointer::Mouse, outside));
+    engine.handle(wheel);
+    frame(&mut engine, &mut view);
+    assert_eq!(*seen.borrow(), (None, 30.0));
 }
 
 #[test]

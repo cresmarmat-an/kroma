@@ -8,14 +8,14 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::builder::{Builder, Stretch};
+use crate::builder::{Builder, Stretch, Watched};
 use crate::color::Color;
 use crate::edit::Editors;
 use crate::element::{Element, Node, Tree};
 use crate::geometry::{Area, Insets, Point, Size};
 use crate::hash::FastMap;
 use crate::id::Id;
-use crate::input::{Changes, Event, Held, Input, Key, Sense, Target};
+use crate::input::{Changes, Event, Held, Input, Key, Pointer, Sense, Target};
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
 use crate::look::{Field, State};
 use crate::motion::Spring;
@@ -105,6 +105,7 @@ pub struct Engine {
     viewport: Option<Viewport>,
     wake_after: Option<Duration>,
     reads_hover: bool,
+    watched: Watched,
     stale: bool,
     warned: HashSet<String>,
 }
@@ -142,6 +143,7 @@ impl Engine {
             viewport: None,
             wake_after: None,
             reads_hover: false,
+            watched: Watched::default(),
             stale: true,
             warned: HashSet::new(),
         }
@@ -166,6 +168,13 @@ impl Engine {
         let Some(event) = rest else {
             return edited;
         };
+        if let Event::Scrolled { distance, .. } = &event
+            && let Some(id) = self.watching(&self.watched.wheel)
+        {
+            self.input.scroll_on(id, distance.y);
+            self.stale = true;
+            return true;
+        }
         let (scrolled, rest) = self.scroll_with(event);
         let Some(event) = rest else {
             return scrolled;
@@ -192,11 +201,20 @@ impl Engine {
             appearance,
             tapped,
         } = self.input.handle(event.clone(), &self.targets);
-        self.stale |= interaction || (appearance && self.reads_hover);
+        let followed_mouse = matches!(event, Event::Moved(Pointer::Mouse, _))
+            && self.watching(&self.watched.pointer).is_some();
+        self.stale |= interaction || followed_mouse || (appearance && self.reads_hover);
         let refocused = self.change_field(field, by_keyboard);
         self.point_with(&event, tapped);
         let followed = by_keyboard && self.follow_focus();
-        scrolled || followed || interaction || appearance || refocused || activity
+        scrolled || followed || followed_mouse || interaction || appearance || refocused || activity
+    }
+
+    /// The element under the mouse, if it is among those that watch for something.
+    fn watching(&self, watched: &[Id]) -> Option<Id> {
+        self.input
+            .hovered(&self.targets)
+            .filter(|id| watched.contains(id))
     }
 
     /// What the mouse should look like now.
@@ -317,6 +335,7 @@ impl Engine {
         self.tree.clear();
         self.wake_after = None;
         self.reads_hover = false;
+        self.watched.clear();
         self.stretches.clear();
         let mut builder = Builder {
             tree: &mut self.tree,
@@ -324,6 +343,7 @@ impl Engine {
             targets: &self.targets,
             wake_after: &mut self.wake_after,
             reads_hover: &mut self.reads_hover,
+            watched: &mut self.watched,
             scrolls: &self.scrolls,
             stretches: &mut self.stretches,
             editors: &mut self.editors,

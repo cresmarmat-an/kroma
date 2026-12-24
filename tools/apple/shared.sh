@@ -32,9 +32,19 @@ look() {
     printf '%s\n' "$seen" | cut -d ' ' -f 3- | sed 's/^/   /'
 }
 
+# Finds the first text in the last picture that contains some words. Reading them off a picture
+# loses some spaces and capital letters, so neither counts.
+find_words() {
+    printf '%s\n' "$seen" | awk -v words="$1" '
+        function plain(text) { gsub(/ /, "", text); return tolower(text) }
+        { text = $0; sub(/^[^ ]+ [^ ]+ /, "", text) }
+        index(plain(text), plain(words)) { print; found = 1; exit }
+        END { exit !found }'
+}
+
 # Clicks the first text in the last picture that contains some words.
 click_on() {
-    place=$(printf '%s\n' "$seen" | grep -F -m 1 "$1") || {
+    place=$(find_words "$1") || {
         echo "\"$1\" is not on the screen"
         return 1
     }
@@ -50,7 +60,7 @@ EOF
 look_for() {
     for _ in $(seq "${PATIENCE:-20}"); do
         look "$1"
-        if printf '%s\n' "$seen" | grep -qF "$2"; then
+        if find_words "$2" > /dev/null; then
             echo "ok: \"$2\" is on the screen"
             return
         fi
@@ -62,7 +72,7 @@ look_for() {
 
 # Fails unless the last picture contains some words.
 expect() {
-    if printf '%s\n' "$seen" | grep -qF "$1"; then
+    if find_words "$1" > /dev/null; then
         echo "ok: \"$1\" is on the screen"
     else
         echo "\"$1\" should be on the screen and is not"

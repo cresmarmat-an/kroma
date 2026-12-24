@@ -102,6 +102,28 @@ impl<'a, 'b> Custom<'a, 'b> {
         self.builder.held_at(self.element)
     }
 
+    /**
+        Where the mouse is over it, measured from its top left corner. The app's code then runs
+        whenever the mouse moves there. Fingers don't hover.
+    */
+    pub fn hovered_at(&mut self) -> Option<Point> {
+        self.builder.hovered_at(self.element)
+    }
+
+    /**
+        How far the wheel or a touchpad scrolled over it since the last frame, in logical pixels.
+        Down is positive. Whatever it is in doesn't scroll then.
+    */
+    pub fn scrolled(&mut self) -> f32 {
+        self.builder.scrolled(self.element)
+    }
+
+    /// Lets it be dragged, whatever its role is, as for a map or a drawing.
+    pub fn draggable(self) -> Self {
+        self.builder.set_sense(self.element, Sense::Drag);
+        self
+    }
+
     /// Finishes the control with the way it is drawn.
     pub fn draw(self, look: impl Look) -> Response<'a, 'b> {
         Response {
