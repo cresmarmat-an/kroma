@@ -15,10 +15,10 @@ milliseconds or megabytes are noise.
 | | Kroma 0.1 | egui 0.38 | iced 0.14 | Slint 1.19 | GPUI 0.3 |
 | --- | --- | --- | --- | --- | --- |
 | Lines of app code | 9 | 13 | 28 | 15 | 45 |
-| First letters on screen | 69 ms | 80 ms | 81 ms | 88 ms | 109 ms |
-| Processor time in 10 s at rest | 0 ms | 0 ms | 0 ms | 0 ms | 0 to 10 ms |
-| Memory of its own | 35 MB | 38 MB | 38 MB | 48 MB | 45 MB |
-| Program size | 11.9 MB | 15.2 MB | 10.9 MB | 15.9 MB | 19.6 MB |
+| First letters on screen | 77 ms | 86 ms | 97 ms | 98 ms | 118 ms |
+| Processor time in 10 s at rest | 0 ms | 0 ms | 0 to 10 ms | 0 ms | 0 to 30 ms |
+| Memory of its own | 36 MB | 38 MB | 37 MB | 49 MB | 45 MB |
+| Program size | 12.0 MB | 15.2 MB | 10.9 MB | 15.9 MB | 19.6 MB |
 | Outside crates on Windows | 139 | 180 | 165 | 249 | 259 |
 | Outside crates on Linux | 238 | 281 | 243 | 348 | 441 |
 
@@ -29,4 +29,4 @@ These are the numbers of a counter. The others have far more controls, years of 
 who fix what breaks, and no table shows that.
 
 `busy` times one frame of a Kroma window with 5,000 visible elements, without the GPU's part:
-3.0 ms for half the frames and 3.9 ms for 99% of them, on the same computer.
+3.6 ms for half the frames and 3.8 ms for 99% of them, on the same computer.

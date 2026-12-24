@@ -28,14 +28,30 @@ Kroma calls that function when something it depends on changes, and sleeps the r
 
 ## Looks
 
-Any control can look like anything. Clicking, focus, touch and screen readers keep working,
-because they belong to the control and not to its drawing.
+You draw a control the way you want it, and clicking, focus, touch and screen readers keep
+working, because they belong to the control and not to its drawing. Nothing has to be a box:
+
+<p align="center">
+  <img src="assets/console.png" alt="A wheel of ring-shaped buttons around a dial, a honeycomb of switches, a tilted ticket with a button, and a smooth chart" width="720" />
+</p>
+
+Everything in this picture works, down to the tilted button.
+[`console`](crates/kroma/examples/console) has its code. A look can use:
+
+- **Shapes:** boxes, circles, lines at any angle, and paths with straight lines, curves, arcs and
+  holes. `Path::svg` reads the path text that Figma and other tools export.
+- **Lines:** any width, round or flat ends, round or sharp corners, dashes and dots.
+- **Colors:** gradients with as many colors as you like, in a line, outwards or around, on shapes,
+  lines and text. Shadows and glows go under boxes.
+- **Placement:** turn, resize, fade and cut off anything, and put it anywhere with `ui.at`.
+- **Pictures:** in a box or cut to any shape.
+- **Reactions:** `form` makes only the shape itself react, so a slice of a ring is a real button.
+
+There are four levels, and you only go as deep as you need:
 
 <p align="center">
   <img src="assets/looks.png" alt="One Play button in four looks, and a volume knob" width="480" />
 </p>
-
-There are four levels, and you only go as deep as you need:
 
 | You want | You write |
 | --- | --- |
@@ -52,7 +68,9 @@ Kroma is at its first window: nothing is on crates.io, and the API will still ch
 
 - **Works:** text, buttons, toggles, sliders, pictures, rows, columns, cards, themes, motion,
   mouse, touch, keyboard focus and screen reader names.
-- **Missing:** text fields, scrolling, menus, tables, docking and 3D views.
+- **Missing controls:** text fields, scrolling, menus, tables, docking and 3D views.
+- **Missing effects:** glass blur, your own shaders, shadows under paths, blend modes, and text
+  that is italic, spaced out or bent along a path.
 - **Systems:** Windows and Linux are tested on every push. On Android a check app opens, draws and
   takes typed text in an emulator, but there is no finished support. macOS has never been tried.
 
@@ -64,6 +82,7 @@ desktop has.
 ```sh
 cargo run --release --example counter
 cargo run --release --example looks
+cargo run --release --example console
 ```
 
 ## Inside
