@@ -84,6 +84,7 @@ jobs:
         run: tools/apple/try-iphone.sh
 
       - name: Draw on the phone
+        if: always()
         run: cargo test --package kroma-render --locked --target aarch64-apple-ios-sim
 
       - uses: actions/upload-artifact@v7

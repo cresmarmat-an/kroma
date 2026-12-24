@@ -3,12 +3,14 @@
 set -euo pipefail
 . "$(dirname "$0")/shared.sh"
 
-target/release/examples/settings &
+KROMA_LOG=1 target/release/examples/settings 2> "$pictures/mac.log" &
 app=$!
 trap 'kill $app 2>/dev/null || true' EXIT
 
 wait_for_window settings
-look_for mac-1-opened "Sign in"
+look_for mac-1-opened "Sign in" || { cat "$pictures/mac.log"; exit 1; }
+echo "What the app said:"
+head -5 "$pictures/mac.log"
 
 click_on "Ada Lovelace"
 press 'keystroke "a" using command down'

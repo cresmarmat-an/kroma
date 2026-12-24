@@ -44,6 +44,9 @@ tools/crate-count.sh                 # counts outside packages for each system
   one measured.
 - [`lab`](../lab) has the checks that need a person's eyes and fingers.
 
+If a window stays empty, start the app with `KROMA_LOG=1`. It then writes to the terminal which
+graphics card it uses, and what became of each frame.
+
 ## Licenses
 
 Kroma is under the [MIT license](../LICENSE). The font inside it is Inter, under the

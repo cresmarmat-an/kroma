@@ -9,6 +9,7 @@ mod clipboard;
 mod events;
 mod keyboard;
 mod reader;
+mod report;
 mod space;
 
 use std::fmt;

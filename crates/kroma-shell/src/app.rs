@@ -20,6 +20,7 @@ use crate::clicks::Clicks;
 use crate::clipboard::Clipboard;
 use crate::keyboard::{self, Asked};
 use crate::reader::{Message, Request, ScreenReader};
+use crate::report::Report;
 use crate::space::Space;
 use crate::{Options, ShellError, events};
 
@@ -85,6 +86,7 @@ pub(crate) struct App {
     /// When the caret has to blink next.
     blink_at: Option<Instant>,
     restarts: u32,
+    report: Report,
     outcome: Result<(), ShellError>,
 }
 
@@ -109,6 +111,7 @@ impl App {
             refresh_at: None,
             blink_at: None,
             restarts: 0,
+            report: Report::new(),
             outcome: Ok(()),
         }
     }
@@ -134,6 +137,8 @@ impl App {
         let window = Arc::new(window);
         let reader = ScreenReader::new(events, &window, self.proxy.clone());
         let renderer = connect(events, &window)?;
+        self.report
+            .say(|| format!("the window opened and draws with {}", renderer.adapter()));
         self.follow_system_theme(window.theme());
         let clipboard = Clipboard::new(events, &window);
         self.open = Some(Open {
@@ -182,6 +187,10 @@ impl App {
         let shown = open
             .renderer
             .draw(scene, &mut self.text, || open.window.pre_present_notify());
+        self.report.say(|| {
+            let (width, height) = (pixels.width, pixels.height);
+            format!("a frame of {width} by {height} pixels, shown: {shown:?}")
+        });
 
         let moving = frame.moving;
         self.refresh_at = frame.wake_after.map(|delay| now + delay);

@@ -35,7 +35,7 @@ xcrun simctl boot "$phone" || true
 xcrun simctl bootstatus "$phone"
 open -a Simulator
 xcrun simctl install "$phone" "$bundle"
-xcrun simctl launch --console-pty "$phone" "$name" > "$pictures/iphone.log" 2>&1 &
+SIMCTL_CHILD_KROMA_LOG=1 xcrun simctl launch --console-pty "$phone" "$name" > "$pictures/iphone.log" 2>&1 &
 wait_for_window Simulator
 sleep 8
 wait_for_window Simulator
@@ -43,9 +43,14 @@ if ! look_for iphone-1-opened "Sign in"; then
     echo "What the app said:"
     cat "$pictures/iphone.log"
     echo "What the app is doing:"
-    sample settings 2 -mayDie | sed -n '1,120p' || true
+    sample settings 2 -mayDie | sed -n '1,70p' || true
+    echo "What the phone wrote about it:"
+    xcrun simctl spawn booted log show --last 4m --style compact \
+        --predicate 'process == "settings"' | cut -c 1-220 | tail -60 || true
     exit 1
 fi
+echo "What the app said:"
+head -5 "$pictures/iphone.log"
 xcrun simctl io "$phone" screenshot "$pictures/iphone-screen.png"
 echo "The phone's own picture: $("$hands" colors "$pictures/iphone-screen.png")"
 
