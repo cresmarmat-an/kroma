@@ -1,0 +1,20 @@
+//! The part of Kroma that needs no window and no GPU.
+//!
+//! It takes in events, runs the code that describes a window, and hands out a list of things to
+//! draw. Everything in it can be tested without opening a window.
+
+pub mod builder;
+pub mod color;
+pub mod element;
+pub mod engine;
+pub mod geometry;
+pub mod id;
+pub mod input;
+pub mod layout;
+pub mod look;
+pub mod motion;
+pub mod paint;
+pub mod semantics;
+pub mod style;
+pub mod text;
+pub mod theme;

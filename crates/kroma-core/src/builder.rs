@@ -1,0 +1,166 @@
+//! What controls are built with. Kroma's own controls use nothing else.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+use std::time::Duration;
+
+use crate::element::{Element, Tree};
+use crate::geometry::{Area, Size};
+use crate::id::Id;
+use crate::input::{Input, Interaction, Target};
+use crate::layout::BoxLayout;
+use crate::look::Look;
+use crate::semantics::{Role, Value};
+use crate::style::Style;
+use crate::theme::Theme;
+
+/// Describes the elements of one frame, from top to bottom.
+pub struct Builder<'a> {
+    pub(crate) tree: &'a mut Tree,
+    pub(crate) input: &'a Input,
+    pub(crate) targets: &'a [Target],
+    pub(crate) wake_after: &'a mut Option<Duration>,
+    pub(crate) reads_hover: &'a mut bool,
+    pub(crate) theme: Rc<Theme>,
+    pub(crate) window: Size,
+    pub(crate) next_key: Option<u64>,
+}
+
+/// Points at an element of the frame that is being described.
+#[derive(Clone, Copy, Debug)]
+pub struct ElementRef(usize);
+
+impl Builder<'_> {
+    /// The theme at this place.
+    pub fn theme(&self) -> &Rc<Theme> {
+        &self.theme
+    }
+
+    /// The size of the window in logical pixels.
+    pub fn window(&self) -> Size {
+        self.window
+    }
+
+    /// Uses another theme for everything `content` describes.
+    pub fn with_theme(&mut self, theme: Rc<Theme>, content: impl FnOnce(&mut Self)) {
+        let outside = std::mem::replace(&mut self.theme, theme);
+        content(self);
+        self.theme = outside;
+    }
+
+    /**
+        Gives the next element a name of its own. An item in a list keeps its focus and movement
+        when the list is sorted only if it has a key.
+    */
+    pub fn key(&mut self, key: impl Hash) {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        self.next_key = Some(hasher.finish());
+    }
+
+    /// Asks for another frame after some time, even if the user does nothing.
+    pub fn wake_after(&mut self, delay: Duration) {
+        let sooner = self.wake_after.map_or(delay, |planned| planned.min(delay));
+        *self.wake_after = Some(sooner);
+    }
+
+    /// Adds an element with nothing inside.
+    pub fn add(&mut self, element: Element) -> ElementRef {
+        self.nest(element, |_| ())
+    }
+
+    /// Adds an element with others inside.
+    pub fn nest(&mut self, mut element: Element, content: impl FnOnce(&mut Self)) -> ElementRef {
+        element.style = self.theme.style_of(element.name).over(element.style);
+        let index = self
+            .tree
+            .open(element, self.next_key.take(), self.theme.clone());
+        content(self);
+        self.tree.close();
+        ElementRef(index)
+    }
+
+    /// Puts a style on top of the one an element has.
+    pub fn restyle(&mut self, element: ElementRef, style: Style) {
+        let own = &mut self.tree.nodes[element.0].element.style;
+        *own = style.over(std::mem::take(own));
+    }
+
+    /// Replaces how an element is drawn.
+    pub fn redraw_with(&mut self, element: ElementRef, look: Rc<dyn Look>) {
+        self.tree.nodes[element.0].element.look = look;
+    }
+
+    /// Sets how far outside its area an element may draw, in logical pixels.
+    pub fn set_spill(&mut self, element: ElementRef, distance: f32) {
+        self.tree.nodes[element.0].element.spill = Some(distance);
+    }
+
+    /// Changes an element's sizes and alignment.
+    pub fn relayout(&mut self, element: ElementRef, change: impl FnOnce(&mut BoxLayout)) {
+        change(&mut self.tree.nodes[element.0].element.layout);
+    }
+
+    /// Changes whether an element can be used.
+    pub fn set_disabled(&mut self, element: ElementRef, disabled: bool) {
+        self.tree.nodes[element.0].element.disabled = disabled;
+    }
+
+    /// What the user did to an element since the last frame. A disabled one reports nothing.
+    pub fn interaction(&self, element: ElementRef) -> Interaction {
+        let node = &self.tree.nodes[element.0];
+        if node.element.disabled {
+            Interaction::default()
+        } else {
+            self.input.interaction(node.id)
+        }
+    }
+
+    /// Whether the mouse is over an element.
+    pub fn is_hovered(&mut self, element: ElementRef) -> bool {
+        *self.reads_hover = true;
+        self.input.hovered(self.targets) == Some(self.id(element))
+    }
+
+    /// Whether an element is held down.
+    pub fn is_pressed(&mut self, element: ElementRef) -> bool {
+        *self.reads_hover = true;
+        self.input.is_pressed(self.id(element), self.targets)
+    }
+
+    /// Sets the number an element reports to screen readers and to its look.
+    pub fn set_value(&mut self, element: ElementRef, value: Value) {
+        self.tree.nodes[element.0].element.value = Some(value);
+    }
+
+    /// Sets whether an element that can be on or off is on.
+    pub fn set_on(&mut self, element: ElementRef, on: bool) {
+        self.tree.nodes[element.0].element.on = Some(on);
+    }
+
+    /// An element's lasting identity.
+    pub fn id(&self, element: ElementRef) -> Id {
+        self.tree.nodes[element.0].id
+    }
+
+    /// Where the last frame drew an element that reacts to the user.
+    pub fn last_area(&self, element: ElementRef) -> Option<Area> {
+        let id = self.id(element);
+        self.targets
+            .iter()
+            .find(|target| target.id == id)
+            .map(|target| target.area)
+    }
+
+    /// Whether an element is missing a name that a screen reader user needs.
+    pub(crate) fn unnamed(&self) -> impl Iterator<Item = (&'static str, Role)> {
+        self.tree
+            .nodes
+            .iter()
+            .map(|node| &node.element)
+            .filter_map(|element| {
+                let missing = element.role.needs_label() && element.label.trim().is_empty();
+                missing.then_some((element.name, element.role))
+            })
+    }
+}

@@ -1,0 +1,613 @@
+//! Turns mouse, finger and key events into clicks and drags on elements.
+
+use std::collections::HashMap;
+
+use crate::geometry::{Area, Point};
+use crate::id::Id;
+
+/// What moves on the screen. Every finger is its own pointer.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Pointer {
+    /// The mouse, or a pen used as one.
+    Mouse,
+    /// A finger, with the number the system gave it.
+    Finger(u64),
+}
+
+/// Keys that controls react to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Key {
+    /// Moves focus on.
+    Tab,
+    /// Clicks at once.
+    Enter,
+    /// Clicks when let go.
+    Space,
+    /// Less.
+    Left,
+    /// More.
+    Right,
+    /// More.
+    Up,
+    /// Less.
+    Down,
+    /// The lowest value.
+    Home,
+    /// The highest value.
+    End,
+}
+
+/// Something the user or a screen reader did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    /// A pointer is at a new place. A finger that touches down sends this first.
+    Moved(Pointer, Point),
+    /// The main mouse button or a finger went down where the pointer is.
+    Down(Pointer),
+    /// It was let go.
+    Up(Pointer),
+    /// The pointer left the window, or the system took the touch away.
+    Left(Pointer),
+    /// A key changed.
+    Key {
+        /// Which one.
+        key: Key,
+        /// Whether it went down.
+        down: bool,
+        /// Whether Shift is held.
+        shift: bool,
+    },
+    /// The window lost the keyboard, so held keys and buttons are let go.
+    Blurred,
+    /// A screen reader clicked an element.
+    Activate(Id),
+    /// A screen reader moved the focus.
+    Focus(Id),
+    /// A screen reader set a number.
+    SetValue(Id, f32),
+}
+
+/// What an element reacts to.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Sense {
+    /// Nothing. Clicks go to whatever is behind it.
+    #[default]
+    Nothing,
+    /// Clicks, and the keyboard.
+    Click,
+    /// Dragging, and the arrow keys.
+    Drag,
+}
+
+/// An element that can be hit, where the last frame drew it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Target {
+    pub id: Id,
+    pub area: Area,
+    pub sense: Sense,
+}
+
+/// What happened to one element since the last frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Interaction {
+    /// Clicks, taps and activations by keyboard or screen reader that are still waiting.
+    pub clicks: u32,
+    /// How far it was dragged, in logical pixels.
+    pub dragged: Point,
+    /// How many steps up, or down when negative, the arrow keys asked for.
+    pub steps: f32,
+    /// A number the keyboard or a screen reader asked for. Infinite means the end of the range.
+    pub set: Option<f32>,
+}
+
+/// Fingers are thick. A tap this close to a small control still counts, in logical pixels.
+const FINGER_REACH: f32 = 12.0;
+/// Below this size a control gets that extra reach. It is the smallest comfortable target.
+const COMFORTABLE_TARGET: f32 = 44.0;
+
+#[derive(Clone, Copy, Debug)]
+struct Contact {
+    position: Point,
+    pressed: Option<Id>,
+}
+
+/// Follows every pointer, the keyboard focus and the elements they touch.
+#[derive(Default)]
+pub(crate) struct Input {
+    contacts: HashMap<Pointer, Contact>,
+    interactions: HashMap<Id, Interaction>,
+    focus: Option<Id>,
+    focus_visible: bool,
+    space_held: Option<Id>,
+}
+
+/// What an event means for the next frame.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Changes {
+    /// An element was clicked, dragged or stepped, so the app's code has to run.
+    pub interaction: bool,
+    /// Something only looks different, such as a hovered button.
+    pub appearance: bool,
+}
+
+impl Input {
+    pub fn handle(&mut self, event: Event, targets: &[Target]) -> Changes {
+        let before = self.appearance(targets);
+        match event {
+            Event::Moved(pointer, position) => self.moved(pointer, position),
+            Event::Down(pointer) => self.down(pointer, targets),
+            Event::Up(pointer) => self.up(pointer, targets),
+            Event::Left(pointer) => {
+                self.contacts.remove(&pointer);
+            }
+            Event::Key { key, down, shift } => self.key(key, down, shift, targets),
+            Event::Blurred => {
+                self.space_held = None;
+                self.contacts
+                    .retain(|pointer, _| *pointer == Pointer::Mouse);
+                for contact in self.contacts.values_mut() {
+                    contact.pressed = None;
+                }
+            }
+            Event::Activate(id) => {
+                if targets.iter().any(|target| target.id == id) {
+                    self.interact(id).clicks += 1;
+                }
+            }
+            Event::Focus(id) => {
+                if targets.iter().any(|target| target.id == id) {
+                    self.focus = Some(id);
+                    self.focus_visible = true;
+                }
+            }
+            Event::SetValue(id, value) => self.interact(id).set = Some(value),
+        }
+        Changes {
+            interaction: !self.interactions.is_empty(),
+            appearance: before != self.appearance(targets),
+        }
+    }
+
+    /// Everything that changes how elements look without the app's code running.
+    fn appearance(&self, targets: &[Target]) -> (Option<Id>, Vec<Id>, Option<Id>) {
+        let mut pressed: Vec<Id> = self
+            .contacts
+            .iter()
+            .filter_map(|(pointer, contact)| {
+                contact
+                    .pressed
+                    .filter(|_| self.is_over_pressed(*pointer, contact, targets))
+            })
+            .chain(self.space_held)
+            .collect();
+        pressed.sort_unstable();
+        pressed.dedup();
+        (self.hovered(targets), pressed, self.visible_focus())
+    }
+
+    /// The element under the mouse. Fingers don't hover.
+    pub fn hovered(&self, targets: &[Target]) -> Option<Id> {
+        let contact = self.contacts.get(&Pointer::Mouse)?;
+        let under = hit(Pointer::Mouse, contact.position, targets).map(|target| target.id);
+        // While something is held, nothing else lights up on the way.
+        match contact.pressed {
+            Some(pressed) => under.filter(|under| *under == pressed),
+            None => under,
+        }
+    }
+
+    pub fn is_pressed(&self, id: Id, targets: &[Target]) -> bool {
+        self.space_held == Some(id)
+            || self.contacts.iter().any(|(pointer, contact)| {
+                contact.pressed == Some(id) && self.is_over_pressed(*pointer, contact, targets)
+            })
+    }
+
+    /// The focused element, if the user is moving around with the keyboard.
+    pub fn visible_focus(&self) -> Option<Id> {
+        self.focus.filter(|_| self.focus_visible)
+    }
+
+    pub fn focus(&self) -> Option<Id> {
+        self.focus
+    }
+
+    pub fn interaction(&self, id: Id) -> Interaction {
+        self.interactions.get(&id).copied().unwrap_or_default()
+    }
+
+    /**
+        Forgets what the app's code has just seen, and says whether there was anything. Two fast
+        clicks between frames are handed over one at a time, so neither gets lost.
+    */
+    pub fn finish_interactions(&mut self) -> bool {
+        let any = !self.interactions.is_empty();
+        self.interactions.retain(|_, interaction| {
+            let clicks = interaction.clicks.saturating_sub(1);
+            *interaction = Interaction {
+                clicks,
+                ..Interaction::default()
+            };
+            clicks > 0
+        });
+        any
+    }
+
+    /// Lets go of elements that are no longer on screen.
+    pub fn forget_missing(&mut self, targets: &[Target]) {
+        let exists = |id: &Id| targets.iter().any(|target| target.id == *id);
+        self.focus = self.focus.filter(exists);
+        self.space_held = self.space_held.filter(exists);
+        for contact in self.contacts.values_mut() {
+            contact.pressed = contact.pressed.filter(exists);
+        }
+    }
+
+    fn interact(&mut self, id: Id) -> &mut Interaction {
+        self.interactions.entry(id).or_default()
+    }
+
+    fn is_over_pressed(&self, pointer: Pointer, contact: &Contact, targets: &[Target]) -> bool {
+        let Some(target) = targets
+            .iter()
+            .find(|target| Some(target.id) == contact.pressed)
+        else {
+            return false;
+        };
+        // A slider stays held when the pointer strays. A button lets go, as buttons always have.
+        target.sense == Sense::Drag || reaches(pointer, contact.position, target)
+    }
+
+    fn moved(&mut self, pointer: Pointer, position: Point) {
+        let contact = self.contacts.entry(pointer).or_insert(Contact {
+            position,
+            pressed: None,
+        });
+        let moved = Point::new(
+            position.x - contact.position.x,
+            position.y - contact.position.y,
+        );
+        contact.position = position;
+        if let Some(id) = contact.pressed.filter(|_| moved != Point::default()) {
+            let dragged = &mut self.interact(id).dragged;
+            dragged.x += moved.x;
+            dragged.y += moved.y;
+        }
+    }
+
+    fn down(&mut self, pointer: Pointer, targets: &[Target]) {
+        let Some(contact) = self.contacts.get_mut(&pointer) else {
+            return;
+        };
+        let target = hit(pointer, contact.position, targets);
+        contact.pressed = target.map(|target| target.id);
+        self.focus = contact.pressed;
+        self.focus_visible = false;
+    }
+
+    fn up(&mut self, pointer: Pointer, targets: &[Target]) {
+        let Some(contact) = self.contacts.get_mut(&pointer) else {
+            return;
+        };
+        let (pressed, position) = (contact.pressed.take(), contact.position);
+        let released_on = pressed
+            .and_then(|id| targets.iter().find(|target| target.id == id))
+            .filter(|target| target.sense == Sense::Click && reaches(pointer, position, target));
+        if let Some(target) = released_on {
+            self.interact(target.id).clicks += 1;
+        }
+        if let Pointer::Finger(_) = pointer {
+            self.contacts.remove(&pointer);
+        }
+    }
+
+    fn key(&mut self, key: Key, down: bool, shift: bool, targets: &[Target]) {
+        if key == Key::Tab {
+            if down {
+                self.step_focus(shift, targets);
+            }
+            return;
+        }
+        let Some(target) = targets.iter().find(|target| Some(target.id) == self.focus) else {
+            return;
+        };
+        match (target.sense, key, down) {
+            (Sense::Click, Key::Enter, true) => self.interact(target.id).clicks += 1,
+            (Sense::Click, Key::Space, true) => self.space_held = Some(target.id),
+            (Sense::Click, Key::Space, false) => {
+                if self.space_held.take() == Some(target.id) {
+                    self.interact(target.id).clicks += 1;
+                }
+            }
+            (Sense::Drag, Key::Left | Key::Down, true) => self.interact(target.id).steps -= 1.0,
+            (Sense::Drag, Key::Right | Key::Up, true) => self.interact(target.id).steps += 1.0,
+            (Sense::Drag, Key::Home, true) => {
+                self.interact(target.id).set = Some(f32::NEG_INFINITY);
+            }
+            (Sense::Drag, Key::End, true) => self.interact(target.id).set = Some(f32::INFINITY),
+            _ => return,
+        }
+        self.focus_visible = true;
+    }
+
+    fn step_focus(&mut self, backwards: bool, targets: &[Target]) {
+        self.space_held = None;
+        self.focus_visible = true;
+        if targets.is_empty() {
+            self.focus = None;
+            return;
+        }
+        let now = targets
+            .iter()
+            .position(|target| Some(target.id) == self.focus);
+        let next = match (now, backwards) {
+            (Some(index), false) => (index + 1) % targets.len(),
+            (Some(0) | None, true) => targets.len() - 1,
+            (Some(index), true) => index - 1,
+            (None, false) => 0,
+        };
+        self.focus = Some(targets[next].id);
+    }
+}
+
+/// The element a pointer is on. The one drawn last wins, because it is on top.
+fn hit(pointer: Pointer, position: Point, targets: &[Target]) -> Option<&Target> {
+    let exact = targets
+        .iter()
+        .rev()
+        .find(|target| target.area.contains(position));
+    if exact.is_some() || pointer == Pointer::Mouse {
+        return exact;
+    }
+    targets
+        .iter()
+        .filter(|target| reaches(pointer, position, target))
+        .min_by(|a, b| {
+            a.area
+                .distance_to(position)
+                .total_cmp(&b.area.distance_to(position))
+        })
+}
+
+fn reaches(pointer: Pointer, position: Point, target: &Target) -> bool {
+    if target.area.contains(position) {
+        return true;
+    }
+    let small = target.area.width.min(target.area.height) < COMFORTABLE_TARGET;
+    matches!(pointer, Pointer::Finger(_))
+        && small
+        && target.area.distance_to(position) <= FINGER_REACH
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOUSE: Pointer = Pointer::Mouse;
+
+    fn id(number: u64) -> Id {
+        Id::ROOT.child(number)
+    }
+
+    /// Two buttons and a slider, side by side with a gap between them.
+    fn targets() -> [Target; 3] {
+        let target = |number, sense| {
+            let area = Area::new(number as f32 * 60.0, 0.0, 30.0, 30.0);
+            Target {
+                id: id(number),
+                area,
+                sense,
+            }
+        };
+        [
+            target(0, Sense::Click),
+            target(1, Sense::Click),
+            target(2, Sense::Drag),
+        ]
+    }
+
+    fn at(number: u64) -> Point {
+        Point::new(number as f32 * 60.0 + 15.0, 15.0)
+    }
+
+    fn clicks(input: &Input, number: u64) -> u32 {
+        input.interaction(id(number)).clicks
+    }
+
+    fn key(key: Key, down: bool) -> Event {
+        Event::Key {
+            key,
+            down,
+            shift: false,
+        }
+    }
+
+    fn send(input: &mut Input, events: &[Event]) {
+        for event in events {
+            input.handle(*event, &targets());
+        }
+    }
+
+    #[test]
+    fn a_click_needs_down_and_up_on_the_same_button() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[Event::Moved(MOUSE, at(0)), Event::Down(MOUSE)],
+        );
+        assert!(input.is_pressed(id(0), &targets()));
+        assert_eq!(clicks(&input, 0), 0);
+        send(&mut input, &[Event::Up(MOUSE)]);
+        assert_eq!(clicks(&input, 0), 1);
+    }
+
+    #[test]
+    fn fast_clicks_are_handed_over_one_by_one() {
+        let mut input = Input::default();
+        let click = [Event::Down(MOUSE), Event::Up(MOUSE)];
+        send(&mut input, &[Event::Moved(MOUSE, at(0))]);
+        send(&mut input, &[click, click].concat());
+        assert_eq!(clicks(&input, 0), 2);
+        assert!(input.finish_interactions());
+        assert_eq!(clicks(&input, 0), 1);
+        assert!(input.finish_interactions());
+        assert!(!input.finish_interactions());
+    }
+
+    #[test]
+    fn letting_go_elsewhere_cancels() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[Event::Moved(MOUSE, at(0)), Event::Down(MOUSE)],
+        );
+        send(&mut input, &[Event::Moved(MOUSE, at(1)), Event::Up(MOUSE)]);
+        assert_eq!(clicks(&input, 0), 0);
+        assert_eq!(clicks(&input, 1), 0);
+    }
+
+    #[test]
+    fn two_fingers_hold_two_buttons() {
+        let mut input = Input::default();
+        let (one, two) = (Pointer::Finger(1), Pointer::Finger(2));
+        send(&mut input, &[Event::Moved(one, at(0)), Event::Down(one)]);
+        send(&mut input, &[Event::Moved(two, at(1)), Event::Down(two)]);
+        assert!(input.is_pressed(id(0), &targets()) && input.is_pressed(id(1), &targets()));
+        send(&mut input, &[Event::Up(two)]);
+        assert_eq!(clicks(&input, 1), 1);
+        assert!(
+            input.is_pressed(id(0), &targets()),
+            "the first finger is still down"
+        );
+    }
+
+    #[test]
+    fn fingers_may_miss_a_little_and_a_mouse_may_not() {
+        let (targets, finger) = (targets(), Pointer::Finger(1));
+        let near = Point::new(35.0, 15.0);
+        assert!(hit(MOUSE, near, &targets).is_none());
+        assert_eq!(
+            hit(finger, near, &targets).map(|target| target.id),
+            Some(id(0))
+        );
+        assert!(hit(finger, Point::new(15.0, 60.0), &targets).is_none());
+    }
+
+    #[test]
+    fn the_keyboard_can_do_what_the_mouse_does() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[
+                key(Key::Tab, true),
+                key(Key::Tab, true),
+                key(Key::Space, true),
+            ],
+        );
+        assert_eq!(input.visible_focus(), Some(id(1)));
+        assert!(input.is_pressed(id(1), &targets()));
+        send(&mut input, &[key(Key::Space, false)]);
+        assert_eq!(clicks(&input, 1), 1);
+        input.finish_interactions();
+        send(&mut input, &[key(Key::Enter, true)]);
+        assert_eq!(clicks(&input, 1), 1);
+    }
+
+    #[test]
+    fn tab_goes_around_both_ways() {
+        let mut input = Input::default();
+        let back = Event::Key {
+            key: Key::Tab,
+            down: true,
+            shift: true,
+        };
+        send(&mut input, &[back]);
+        assert_eq!(input.focus(), Some(id(2)));
+        send(&mut input, &[key(Key::Tab, true)]);
+        assert_eq!(input.focus(), Some(id(0)));
+        input.handle(key(Key::Tab, true), &[]);
+        assert_eq!(input.focus(), None);
+    }
+
+    #[test]
+    fn a_mouse_click_hides_the_focus_ring() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[
+                key(Key::Tab, true),
+                Event::Moved(MOUSE, at(0)),
+                Event::Down(MOUSE),
+            ],
+        );
+        assert_eq!(input.focus(), Some(id(0)));
+        assert_eq!(input.visible_focus(), None);
+    }
+
+    #[test]
+    fn sliders_follow_the_drag_and_the_arrow_keys() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[Event::Moved(MOUSE, at(2)), Event::Down(MOUSE)],
+        );
+        send(&mut input, &[Event::Moved(MOUSE, Point::new(500.0, 15.0))]);
+        assert_eq!(
+            input.interaction(id(2)).dragged,
+            Point::new(500.0 - at(2).x, 0.0)
+        );
+        assert!(input.is_pressed(id(2), &targets()));
+        send(
+            &mut input,
+            &[
+                Event::Up(MOUSE),
+                key(Key::Right, true),
+                key(Key::Down, true),
+            ],
+        );
+        assert_eq!(input.interaction(id(2)).steps, 0.0);
+    }
+
+    #[test]
+    fn moving_over_nothing_changes_nothing() {
+        let mut input = Input::default();
+        let quiet = input.handle(Event::Moved(MOUSE, Point::new(45.0, 80.0)), &targets());
+        assert_eq!(quiet, Changes::default());
+        let entered = input.handle(Event::Moved(MOUSE, at(0)), &targets());
+        assert_eq!(
+            entered,
+            Changes {
+                interaction: false,
+                appearance: true
+            }
+        );
+        let within = input.handle(Event::Moved(MOUSE, Point::new(16.0, 16.0)), &targets());
+        assert_eq!(within, Changes::default());
+    }
+
+    #[test]
+    fn losing_the_window_lets_go_of_everything() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[
+                Event::Moved(MOUSE, at(0)),
+                Event::Down(MOUSE),
+                Event::Blurred,
+            ],
+        );
+        send(&mut input, &[Event::Up(MOUSE)]);
+        assert_eq!(clicks(&input, 0), 0);
+    }
+
+    #[test]
+    fn screen_readers_can_only_reach_what_exists() {
+        let mut input = Input::default();
+        send(
+            &mut input,
+            &[Event::Activate(id(1)), Event::Activate(id(99))],
+        );
+        assert_eq!(clicks(&input, 1), 1);
+        assert_eq!(clicks(&input, 99), 0);
+    }
+}

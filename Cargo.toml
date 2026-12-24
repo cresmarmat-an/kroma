@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["lab", "judges", "bench"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+repository = "https://github.com/cresmarmat-an/kroma"
+
+[workspace.dependencies]
+kroma-core = { version = "0.1.0", path = "crates/kroma-core" }
+kroma-render = { version = "0.1.0", path = "crates/kroma-render" }
+kroma-shell = { version = "0.1.0", path = "crates/kroma-shell" }
+kroma-text = { version = "0.1.0", path = "crates/kroma-text" }
+
+# Every outside crate is listed here and used by exactly one Kroma crate.
+accesskit = "0.25.2"
+accesskit_winit = "0.34.3"
+parley = "0.14.0"
+png = "0.18.1"
+swash = "0.2.11"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
+winit = "0.30.13"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,100 @@
+//! How a control is drawn, kept apart from what it does.
+
+use crate::geometry::{Area, Insets};
+use crate::paint::{Painter, TextPlace};
+use crate::semantics::Value;
+use crate::style::Visual;
+use crate::theme::Theme;
+
+/// What a look can know about the control it draws.
+#[derive(Clone, Copy)]
+pub struct State<'a> {
+    /// Where the control is.
+    pub area: Area,
+    /// Space the style asks for between the edge and the content.
+    pub padding: Insets,
+    /// The control's text.
+    pub label: &'a str,
+    /// Whether a mouse is over it.
+    pub hovered: bool,
+    /// Whether it is held down.
+    pub pressed: bool,
+    /// Whether the keyboard is on it, and the user is using the keyboard.
+    pub focused: bool,
+    /// Whether it can't be used right now.
+    pub disabled: bool,
+    /// Whether it is on, for controls that can be.
+    pub on: bool,
+    /// Its number, for controls that have one.
+    pub value: Option<Value>,
+    /// How far into being hovered it is, from 0 to 1. This one moves smoothly.
+    pub hover_amount: f32,
+    /// How far into being pressed it is, from 0 to 1. This one moves smoothly.
+    pub press_amount: f32,
+    /// How far into being on it is, from 0 to 1. This one moves smoothly.
+    pub on_amount: f32,
+    /// The finished style, with hover and press already blended in.
+    pub style: &'a Visual,
+    /// The theme around the control.
+    pub theme: &'a Theme,
+}
+
+impl State<'_> {
+    /// The area inside the padding.
+    pub fn content(&self) -> Area {
+        self.area.inset(self.padding)
+    }
+}
+
+/**
+    Draws a control. Any function that takes a painter and a state is one. Clicks, keyboard, focus
+    and the screen reader keep working whatever it draws.
+*/
+pub trait Look: 'static {
+    /// Draws the control in its present state.
+    fn draw(&self, paint: &mut Painter, state: &State);
+
+    /**
+        How far outside its area the look may draw, in logical pixels. Anything further out is cut
+        off. The layout never makes room for it.
+    */
+    fn spill(&self, state: &State) -> f32 {
+        state.style.shadow.reach().max(DEFAULT_SPILL)
+    }
+
+    /// Whether the look shows keyboard focus by itself. If not, Kroma draws a ring around it.
+    fn draws_focus(&self) -> bool {
+        false
+    }
+}
+
+/// Room for small effects such as a button's lower edge, without having to ask.
+const DEFAULT_SPILL: f32 = 8.0;
+
+impl<F: Fn(&mut Painter, &State) + 'static> Look for F {
+    fn draw(&self, paint: &mut Painter, state: &State) {
+        self(paint, state);
+    }
+}
+
+/// The look of plain text: the background if there is one, then the words from the top left.
+pub fn text_look(paint: &mut Painter, state: &State) {
+    paint.panel(state.area, state.style);
+    paint.text_at(
+        state.content(),
+        state.label,
+        state.style.text,
+        TextPlace::Start,
+    );
+}
+
+/// The look of a labeled control: the background, then the words in the middle.
+pub fn label_look(paint: &mut Painter, state: &State) {
+    paint.panel(state.area, state.style);
+    paint.text(state.content(), state.label, state.style.text);
+}
+
+/// The look of something that only holds other elements.
+pub fn panel_look(paint: &mut Painter, state: &State) {
+    paint.panel(state.area, state.style);
+}
