@@ -86,8 +86,8 @@ pub fn of(program: &str) -> Vec<Shot> {
         "playhouse" => vec![shot(
             program,
             vec![
-                Act::Click("Stalls F22, 42 pounds"),
-                Act::Click("Stalls F21, 42 pounds"),
+                Act::Click("Stalls F25, 42 pounds"),
+                Act::Click("Stalls F24, 42 pounds"),
             ],
         )],
         "depth_1" | "depth_2" => vec![only_button(program, Size::new(110.0, 84.0))],
