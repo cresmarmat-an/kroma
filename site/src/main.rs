@@ -9,6 +9,7 @@ mod page;
 mod pictures;
 mod readme;
 mod reference;
+mod release;
 mod source;
 mod tags;
 

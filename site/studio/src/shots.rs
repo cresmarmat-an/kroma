@@ -83,6 +83,13 @@ pub fn of(program: &str) -> Vec<Shot> {
             vec![Act::Drag("Minutes", 0.0, -100.0), Act::Leave],
         )],
         "leadline" => leadline(),
+        "playhouse" => vec![shot(
+            program,
+            vec![
+                Act::Click("Stalls F22, 42 pounds"),
+                Act::Click("Stalls F21, 42 pounds"),
+            ],
+        )],
         "depth_1" | "depth_2" => vec![only_button(program, Size::new(110.0, 84.0))],
         "depth_3" => vec![only_button(program, Size::new(175.0, 123.0))],
         "depth_4" => vec![bare(program, vec![])],

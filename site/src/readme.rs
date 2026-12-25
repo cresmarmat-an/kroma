@@ -33,7 +33,8 @@ fn texts(repository: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn blocks(markdown: &str) -> String {
+/// Paragraphs, lists, tables and `### titles` as HTML.
+pub fn blocks(markdown: &str) -> String {
     let blocks = markdown
         .split("\n\n")
         .map(str::trim)
@@ -42,6 +43,8 @@ fn blocks(markdown: &str) -> String {
         .map(|block| {
             if block.starts_with('|') {
                 table(block)
+            } else if let Some(title) = block.strip_prefix("### ") {
+                format!("<h3>{}</h3>\n", words(title))
             } else if let Some(list) = block.strip_prefix("- ") {
                 let items: String = list
                     .split("\n- ")
@@ -124,8 +127,8 @@ mod tests {
     #[test]
     fn paragraphs_and_lists_become_html() {
         assert_eq!(
-            blocks("\nSome `a < b`.\n\n- **One:** first\n  line\n- two\n"),
-            "<p>Some <code>a &lt; b</code>.</p>\n\
+            blocks("\nSome `a < b`.\n\n### Title\n\n- **One:** first\n  line\n- two\n"),
+            "<p>Some <code>a &lt; b</code>.</p>\n<h3>Title</h3>\n\
              <ul><li><strong>One:</strong> first\n  line</li><li>two</li></ul>\n"
         );
     }

@@ -14,8 +14,8 @@ parts: yes
 <h2 id="project">Make a project</h2>
 <div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo new hello
 cd hello
-cargo add kroma --git https://github.com/cresmarmat-an/kroma</code></pre><span class="file">Terminal</span></div>
-<p>Kroma isn't on crates.io yet, so the last line takes it straight from its repository.</p>
+{{install}}</code></pre><span class="file">Terminal</span></div>
+<p>Kroma isn't on crates.io yet, so the last line takes it straight from its repository. <a href="changelog.html">The changelog</a> says what each version has.</p>
 
 <h2 id="window">Open a window</h2>
 <p>Put this in <code>src/main.rs</code>:</p>
@@ -40,7 +40,7 @@ cargo add kroma --git https://github.com/cresmarmat-an/kroma</code></pre><span c
 <h3>Linux says a library could not be loaded</h3>
 <p>Kroma uses the system's own keyboard library. On Ubuntu and Debian it comes with <code>sudo apt install libxkbcommon-x11-0</code>. Most desktops already have it.</p>
 <h3>Something worked yesterday and doesn't today</h3>
-<p>Kroma still changes often. Your <code>Cargo.lock</code> file keeps the version you have until you run <code>cargo update</code>, so keep that file.</p>
+<p>Your <code>Cargo.lock</code> file keeps the version you have until you run <code>cargo update</code>, so keep that file. <a href="changelog.html">The changelog</a> says what is different in a newer one.</p>
 
 <ul class="next">
 <li><a href="timer.html"><strong>Build a focus timer</strong> <span>The first tutorial, starting from an empty window</span></a></li>

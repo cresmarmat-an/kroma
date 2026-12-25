@@ -1,0 +1,35 @@
+# Changelog
+
+What is new in each version of Kroma. Versions that start with 0.1 only add and fix things. Version
+0.2 may rename some, and this page will say how to follow.
+
+## 0.1.0
+
+The first version. It is stable on Windows and Linux. Macs, Android and iPhones are previews.
+
+### Build a window
+
+- A whole app is one function that describes its window. Your data stays in plain variables.
+- Text, headings, buttons, switches, sliders, text fields, password fields and pictures.
+- Rows, columns, cards and places of your own, which share the room between them.
+- Areas that scroll by wheel, finger, keyboard and handle, and lists of any length.
+
+### Make it look your way
+
+- Themes for the whole app or for a part of it, and a style for a single control.
+- Any control can be drawn by your own code, in any shape, and only that shape reacts to the mouse.
+- Curves, strokes, dashes, gradients, shadows, turned drawings and icons from SVG paths.
+- `Path::cut` makes a panel give way for whatever lies on it, with the same gap all around.
+- Shaders of your own, for moving water and the like.
+- Your own fonts, added at the start or while the app runs, beside the one that is built in.
+
+### For everybody who uses it
+
+- Every control works with the mouse, touch, keyboard and screen readers.
+- Hovering, pressing and switching blend by themselves, or not at all if you say so.
+- An app where nothing changes sleeps, and uses no processor time.
+
+### For your tests
+
+- `Tester` runs an app without a window. It clicks, drags and types, reads what is on the screen,
+  and takes pictures.

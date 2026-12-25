@@ -408,6 +408,8 @@ ins.line {
 .play:active { background: color-mix(in srgb, var(--accent), var(--shade) 26%); }
 .play:focus-visible { outline: 3px solid var(--on-accent); outline-offset: -7px; border-radius: 50%; }
 .play svg { width: 2.25rem; fill: currentColor; }
+.film + .screen { margin-top: 3.5rem; }
+.part > .note { margin-top: 1rem; font-size: 0.9375rem; }
 figcaption { max-width: 52rem; margin-top: 1rem; color: var(--quiet); font-size: 0.9375rem; }
 
 .pair {
@@ -591,12 +593,12 @@ article > .next li { margin: 0; border-top: 1px solid var(--hair); }
 .example:nth-of-type(even) > .window { order: 1; }
 .example .window { display: grid; place-items: center; }
 .example .window img { border-radius: calc(var(--round) - var(--gap)); }
-.example > :not(.window, .film) { padding: 1.25rem; }
+.example > :not(.window, .film, .screen) { padding: 1.25rem; }
 .example div > :is(p, .code) { margin-top: 0.9rem; }
 .example .pair > .code { margin-top: 0; }
 .example.whole { grid-template-columns: minmax(0, 1fr); }
 .whole .film { margin: 0; }
-.whole .film .screen { --round: 14px; }
+.whole .screen { --round: 14px; }
 .whole .film .play { --under: var(--panel); }
 .whole figcaption { padding: 0 1.25rem; }
 

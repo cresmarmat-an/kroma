@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::Result;
 use crate::highlight::{escape, rust};
 use crate::reference::{Kind, Reference};
-use crate::{pictures, readme, source};
+use crate::{pictures, readme, release, source};
 
 const OPEN: &str = "{{";
 const CLOSE: &str = "}}";
@@ -15,6 +15,8 @@ pub struct Tags {
     site: PathBuf,
     pictures: PathBuf,
     reference: Reference,
+    /// The tag of the newest version of Kroma.
+    newest: Option<String>,
 }
 
 impl Tags {
@@ -23,6 +25,7 @@ impl Tags {
             site: site.to_owned(),
             pictures: pictures.to_owned(),
             reference: Reference::read(site)?,
+            newest: release::newest(site)?,
         })
     }
 
@@ -55,6 +58,11 @@ impl Tags {
             ["counter"] => self.counter(),
             ["methods", owner] => self.reference.html(owner, Kind::Method),
             ["fields", owner] => self.reference.html(owner, Kind::Field),
+            ["install"] => Ok(release::install(self.newest.as_deref())),
+            ["changelog"] => {
+                let text = std::fs::read_to_string(self.site.join("../CHANGELOG.md"))?;
+                release::changelog(&text, self.newest.as_deref())
+            }
             ["readme"] => readme::part(&self.site, about),
             _ => Err("no such tag".into()),
         }
