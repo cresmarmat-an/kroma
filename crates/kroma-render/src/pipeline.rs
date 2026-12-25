@@ -5,7 +5,7 @@ use crate::batch::INSTANCE_BYTES;
 /// The program, and the shape of what it reads.
 pub(crate) struct Pipeline {
     layout: wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
+    pub format: wgpu::TextureFormat,
     plain: wgpu::RenderPipeline,
     /// The version that can draw everything. It is only made once something asks for it.
     rich: Option<wgpu::RenderPipeline>,
@@ -59,7 +59,7 @@ impl Pipeline {
             bind_group_layouts: &[Some(&bindings)],
             immediate_size: 0,
         });
-        let plain = create(device, PLAIN, &layout, format);
+        let plain = own(device, PLAIN, &layout, format);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("kroma"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -80,7 +80,7 @@ impl Pipeline {
     /// Gets the version that draws everything ready.
     pub fn prepare_rich(&mut self, device: &wgpu::Device) {
         if self.rich.is_none() {
-            let rich = create(device, RICH, &self.layout, self.format);
+            let rich = own(device, RICH, &self.layout, self.format);
             self.rich = Some(rich);
         }
     }
@@ -91,22 +91,47 @@ impl Pipeline {
     }
 }
 
-fn create(
+/// One of Kroma's own versions.
+fn own(
     device: &wgpu::Device,
     source: &'static str,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("kroma"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
+    let stage = Stage {
+        module: &module,
+        place: "place",
+        paint: "paint",
+    };
+    create(device, &stage, layout, format)
+}
+
+/// Code for the GPU, and which of its functions do the work.
+pub(crate) struct Stage<'a> {
+    pub module: &'a wgpu::ShaderModule,
+    /// Finds the corners of an instance.
+    pub place: &'static str,
+    /// Finds the color of a pixel.
+    pub paint: &'static str,
+}
+
+/// Makes a program that draws instances.
+pub(crate) fn create(
+    device: &wgpu::Device,
+    stage: &Stage,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("kroma"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("place"),
+            module: stage.module,
+            entry_point: Some(stage.place),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: INSTANCE_BYTES,
@@ -121,8 +146,8 @@ fn create(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("paint"),
+            module: stage.module,
+            entry_point: Some(stage.paint),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -136,7 +161,7 @@ fn create(
 }
 
 /// A picture is read with smoothing between its pixels. A list of numbers is not.
-const fn texture(filterable: bool) -> wgpu::BindingType {
+pub(crate) const fn texture(filterable: bool) -> wgpu::BindingType {
     wgpu::BindingType::Texture {
         sample_type: wgpu::TextureSampleType::Float { filterable },
         view_dimension: wgpu::TextureViewDimension::D2,
@@ -144,7 +169,7 @@ const fn texture(filterable: bool) -> wgpu::BindingType {
     }
 }
 
-fn binding(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn binding(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,

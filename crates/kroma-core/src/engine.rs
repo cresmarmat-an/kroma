@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::builder::{Builder, Stretch, Watched};
+use crate::builder::{Builder, Clock, Stretch, Watched};
 use crate::color::Color;
 use crate::edit::Editors;
 use crate::element::{Element, Node, Tree};
@@ -46,8 +46,10 @@ pub struct Frame<'a> {
     pub primitives: &'a [Primitive],
     /// What is behind everything.
     pub background: Color,
-    /// Whether something is still moving, so the next frame should follow at once.
+    /// Whether something is on its way to a place where it will rest.
     pub moving: bool,
+    /// Whether something moves that never comes to rest by itself.
+    pub running: bool,
     /// When to make another frame if nothing happens before.
     pub wake_after: Option<Duration>,
     /// When to call [`Engine::blink`] and make another frame, if nothing happens before.
@@ -106,12 +108,16 @@ pub struct Engine {
     wake_after: Option<Duration>,
     reads_hover: bool,
     watched: Watched,
+    clock: Clock,
     stale: bool,
     warned: HashSet<String>,
 }
 
 /// More waiting clicks than this in one frame are dropped, so broken hardware can't hang the app.
 const MOST_PASSES: usize = 32;
+
+/// Longer gaps count as this many seconds, so nothing jumps when a window wakes up.
+const LONGEST_STEP: f32 = 0.1;
 
 /// The WCAG minimum for normal text.
 const READABLE_CONTRAST: f32 = 4.5;
@@ -144,6 +150,7 @@ impl Engine {
             wake_after: None,
             reads_hover: false,
             watched: Watched::default(),
+            clock: Clock::default(),
             stale: true,
             warned: HashSet::new(),
         }
@@ -153,6 +160,14 @@ impl Engine {
     pub fn set_theme(&mut self, theme: Theme) {
         if *self.theme != theme {
             self.theme = Rc::new(theme);
+            self.stale = true;
+        }
+    }
+
+    /// Says whether the user wants less movement. Everything then jumps to where it belongs.
+    pub fn set_calm(&mut self, calm: bool) {
+        if self.clock.is_calm != calm {
+            self.clock.is_calm = calm;
             self.stale = true;
         }
     }
@@ -246,6 +261,12 @@ impl Engine {
         self.text.begin_frame(viewport.scale);
         let seconds = elapsed.as_secs_f32();
         let scrolling = self.advance_scrolls(seconds);
+        // Whoever wants every frame gets it, however the frame came about.
+        self.stale |= self.clock.runs_on;
+        self.clock.untold = seconds.min(LONGEST_STEP);
+        if !self.clock.is_calm {
+            self.clock.now += f64::from(self.clock.untold);
+        }
         self.stale |= self.viewport != Some(viewport) || self.is_past_a_stretch();
         if self.stale {
             self.viewport = Some(viewport);
@@ -267,10 +288,13 @@ impl Engine {
         }
         let moving = self.advance(seconds) | scrolling;
         self.paint(text, viewport);
+        let is_moving = |primitive: &Primitive| primitive.drawing.is_moving();
+        let shades = !self.clock.is_calm && self.primitives.iter().any(is_moving);
         Frame {
             primitives: &self.primitives,
             background: self.theme.background,
             moving,
+            running: shades || self.clock.runs_on,
             wake_after: self.wake_after,
             blink_after: self.caret.and_then(|_| self.blink.next()),
         }
@@ -336,6 +360,7 @@ impl Engine {
         self.wake_after = None;
         self.reads_hover = false;
         self.watched.clear();
+        self.clock.runs_on = false;
         self.stretches.clear();
         let mut builder = Builder {
             tree: &mut self.tree,
@@ -352,10 +377,12 @@ impl Engine {
             theme: self.theme.clone(),
             window: viewport.size,
             next_key: None,
+            clock: &mut self.clock,
         };
         builder.nest(window_element(&self.theme, viewport.covered), |builder| {
             view(builder)
         });
+        builder.clock.untold = 0.0;
         if cfg!(debug_assertions) {
             for (name, role) in builder.unnamed() {
                 let warning =
@@ -429,6 +456,7 @@ impl Engine {
     /// Moves every spring on. Returns whether any of them still moves.
     fn advance(&mut self, seconds: f32) -> bool {
         let hovered = self.input.hovered(&self.targets);
+        let calm = self.clock.is_calm;
         let mut moving = false;
         let mut kept = FastMap::default();
         kept.reserve(self.motions.len());
@@ -449,7 +477,8 @@ impl Engine {
             motion.on.aim(on);
             for spring in [&mut motion.hover, &mut motion.press, &mut motion.on] {
                 if spring.is_moving() {
-                    spring.advance(seconds, node.theme.motion);
+                    let duration = if calm { 0.0 } else { node.theme.motion };
+                    spring.advance(seconds, duration);
                     moving |= spring.is_moving();
                 }
             }
@@ -475,6 +504,7 @@ impl Engine {
             blink,
             active,
             caret,
+            clock,
             ..
         } = self;
         *caret = None;
@@ -490,6 +520,7 @@ impl Engine {
             cache: text,
             engine,
             pixel: 1.0 / viewport.scale,
+            time: clock.now as f32,
         };
         let hovered = input.hovered(targets);
         // Scrolling elements whose content is being drawn. Their handles go on top of it.
@@ -595,6 +626,8 @@ impl Engine {
                 match &element.form {
                     Some(form) => {
                         let form = form.clone().moved(area.x, area.y);
+                        // Two quiet edges keep the ring visible on a shape of its own color.
+                        painter.stroke(&form, FOCUS_RING_WIDTH * 3.0, state.theme.background);
                         painter.stroke(&form, FOCUS_RING_WIDTH, state.theme.accent);
                     }
                     None => draw_focus_ring(&mut painter, &state),
@@ -614,6 +647,7 @@ struct Brush<'a> {
     cache: &'a mut TextCache,
     engine: &'a mut dyn TextEngine,
     pixel: f32,
+    time: f32,
 }
 
 impl Brush<'_> {
@@ -628,6 +662,7 @@ impl Brush<'_> {
             opacity: place.opacity,
             transform: place.transform,
             pixel: self.pixel,
+            time: self.time,
         }
     }
 }

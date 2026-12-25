@@ -22,7 +22,7 @@ use crate::keyboard::{self, Asked};
 use crate::reader::{Message, Request, ScreenReader};
 use crate::report::Report;
 use crate::space::Space;
-use crate::{Options, ShellError, events};
+use crate::{Options, ShellError, calm, events};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
@@ -39,9 +39,16 @@ struct Open {
     cursor: Cursor,
     caret: Option<Area>,
     takes_text: bool,
+    /// Whether other windows lie over all of it, as far as the system says so.
+    covered: bool,
 }
 
 impl Open {
+    /// Whether nobody can see the window, so what moves in it can rest.
+    fn is_hidden(&self) -> bool {
+        self.covered || self.window.is_minimized() == Some(true)
+    }
+
     /// Tells the window what the mouse looks like, and where letters are typed if anywhere.
     fn follow(&mut self, engine: &Engine) {
         let cursor = engine.cursor();
@@ -140,6 +147,7 @@ impl App {
         self.report
             .say(|| format!("the window opened and draws with {}", renderer.adapter()));
         self.follow_system_theme(window.theme());
+        self.engine.set_calm(calm::is_wanted(events));
         let clipboard = Clipboard::new(events, &window);
         self.open = Some(Open {
             window,
@@ -149,6 +157,7 @@ impl App {
             cursor: Cursor::default(),
             caret: None,
             takes_text: false,
+            covered: false,
         });
         self.draw(events);
         if let Some(open) = &self.open {
@@ -192,7 +201,7 @@ impl App {
             format!("a frame of {width} by {height} pixels, shown: {shown:?}")
         });
 
-        let moving = frame.moving;
+        let moving = frame.moving || frame.running;
         self.refresh_at = frame.wake_after.map(|delay| now + delay);
         self.blink_at = frame.blink_after.map(|delay| now + delay);
         self.last_frame = moving.then_some(now);
@@ -202,7 +211,7 @@ impl App {
             open.clipboard.write(copied);
         }
         open.follow(&self.engine);
-        if shown == Shown::TryAgain || (moving && shown == Shown::Yes) {
+        if shown == Shown::TryAgain || (moving && shown == Shown::Yes && !open.is_hidden()) {
             open.window.request_redraw();
         }
         match shown {
@@ -347,6 +356,18 @@ impl ApplicationHandler<Message> for App {
             event if events::is_back(&event) => {
                 use winit::platform::android::ActiveEventLoopExtAndroid;
                 crate::android::step_back(events.android_app());
+            }
+            // The user may have been in the system's settings, or have looked at another window.
+            WindowEvent::Focused(true) => {
+                self.engine.set_calm(calm::is_wanted(events));
+                self.handle(vec![Event::Returned]);
+                self.redraw();
+            }
+            WindowEvent::Occluded(covered) => {
+                open.covered = covered;
+                if !covered {
+                    self.redraw();
+                }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();

@@ -7,11 +7,13 @@ use kroma_core::fill::Fill;
 use kroma_core::geometry::{Area, Point};
 use kroma_core::paint::{Drawing, Primitive, Shape};
 use kroma_core::path::{Path, Stroke};
+use kroma_core::shader::{Inputs, Shader};
 use kroma_core::text::{ShapedText, TextEngine};
 
 use crate::atlas::{Atlas, Full, GlyphKey, SHIFTS, Spot};
 use crate::gradient::{Gradients, Paint, channels};
 use crate::mask::Job;
+use crate::shades::{Blocks, Shades, program_of};
 use crate::space::Space;
 
 /// Numbers per instance: groups of four, in the order the shader lists them.
@@ -27,6 +29,8 @@ enum Kind {
     Picture = 3,
     Mask = 4,
     Cutout = 5,
+    /// Filled by a program of the app, which has a GPU program of its own.
+    Shade = 6,
 }
 
 /// The shader gets the kind and the course of the gradient in one number, this far apart.
@@ -39,6 +43,8 @@ pub(crate) struct Batch {
     pub picture: Option<u64>,
     /// Whether it needs the full version of the GPU program.
     pub rich: bool,
+    /// Which block a program of the app reads, if it is one that draws.
+    pub shade: Option<usize>,
     pub instances: Range<u32>,
 }
 
@@ -48,6 +54,7 @@ pub(crate) struct Batches {
     pub bytes: Vec<u8>,
     pub batches: Vec<Batch>,
     pub gradients: Gradients,
+    pub blocks: Blocks,
 }
 
 /// One thing to draw. Lengths are physical pixels, before it is turned.
@@ -78,7 +85,7 @@ impl Instance {
     }
 
     fn is_rich(&self) -> bool {
-        matches!(self.kind, Kind::Mask | Kind::Cutout) || self.paint.is_rich()
+        matches!(self.kind, Kind::Mask | Kind::Cutout | Kind::Shade) || self.paint.is_rich()
     }
 }
 
@@ -89,6 +96,18 @@ enum Ink {
     Paint(Paint),
     /// The picture with this number, and how it lies behind the mask.
     Picture(Paint, u64),
+    /// The program of the app that reads this block, and what it is stretched over.
+    Shade(Paint, usize),
+}
+
+/// What an instance reads that others may not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reads {
+    Nothing,
+    /// The picture with this number, or the colored letters.
+    Picture(Option<u64>),
+    /// The block with this place in the list.
+    Block(usize),
 }
 
 /// How an instance is turned, and where it may show.
@@ -149,6 +168,7 @@ impl Batches {
         self.bytes.clear();
         self.batches.clear();
         self.gradients.clear();
+        self.blocks.clear();
         for (done, primitive) in primitives.iter().enumerate() {
             let (bytes, batches) = (self.bytes.len(), self.batches.len());
             let last = self.batches.last().cloned();
@@ -194,7 +214,7 @@ impl Batches {
                     radius: radius * place.space.zoom,
                     ..Instance::new(Kind::Picture, area, Paint::picture(area, *opacity))
                 };
-                self.push(&instance, &place, Some(image.id()));
+                self.push(&instance, &place, Reads::Picture(Some(image.id())));
             }
             Drawing::Cutout {
                 image,
@@ -205,8 +225,38 @@ impl Batches {
                 let paint = Paint::picture(place.space.area(*area), *opacity);
                 self.mask(path, None, Ink::Picture(paint, image.id()), &place, tools)?;
             }
+            Drawing::Shade {
+                path,
+                shader,
+                inputs,
+                time,
+                opacity,
+            } => {
+                let area = inputs.area().unwrap_or_else(|| path.bounds());
+                let ink = if tools.shades.is_broken(program_of(shader, inputs)) {
+                    Ink::Paint(self.gradients.paint(&BROKEN.into(), || area, &place.space))
+                } else {
+                    let block = self.shade(shader, inputs, area, &place, *time);
+                    let paint = Paint::picture(place.space.area(area), *opacity);
+                    Ink::Shade(paint, block)
+                };
+                self.mask(path, None, ink, &place, tools)?;
+            }
         }
         Ok(())
+    }
+
+    fn shade(
+        &mut self,
+        shader: &Shader,
+        inputs: &Inputs,
+        area: Area,
+        place: &Place,
+        time: f32,
+    ) -> usize {
+        let program = program_of(shader, inputs);
+        self.blocks
+            .add(program, inputs, area, place.space.zoom, time)
     }
 
     fn shape(&mut self, shape: &Shape, place: &Place) {
@@ -226,7 +276,7 @@ impl Batches {
             blur: shape.blur * zoom,
             ..Instance::new(Kind::Shape, place.space.area(shape.area), paint)
         };
-        self.push(&instance, place, None);
+        self.push(&instance, place, Reads::Nothing);
     }
 
     fn mask(
@@ -244,9 +294,10 @@ impl Batches {
         let Some(job) = job else {
             return Ok(());
         };
-        let (kind, paint, picture) = match ink {
-            Ink::Paint(paint) => (Kind::Mask, paint, None),
-            Ink::Picture(paint, picture) => (Kind::Cutout, paint, Some(picture)),
+        let (kind, paint, reads) = match ink {
+            Ink::Paint(paint) => (Kind::Mask, paint, Reads::Nothing),
+            Ink::Picture(paint, picture) => (Kind::Cutout, paint, Reads::Picture(Some(picture))),
+            Ink::Shade(paint, block) => (Kind::Shade, paint, Reads::Block(block)),
         };
         let is_straight = !space.is_turned();
         let patches = tools.atlas.mask(tools.queue, &job, is_straight)?;
@@ -266,7 +317,7 @@ impl Batches {
                 source: patch.texture,
                 ..Instance::new(kind, area, paint)
             };
-            self.push(&instance, place, picture);
+            self.push(&instance, place, reads);
         }
         Ok(())
     }
@@ -297,14 +348,19 @@ impl Batches {
                     shift,
                 };
                 if let Some(spot) = tools.atlas.letter(tools.queue, tools.engine, key)? {
-                    self.push(&letter(&spot, at, zoom / drawn, paint), place, None);
+                    let reads = if spot.colored {
+                        Reads::Picture(None)
+                    } else {
+                        Reads::Nothing
+                    };
+                    self.push(&letter(&spot, at, zoom / drawn, paint), place, reads);
                 }
             }
         }
         Ok(())
     }
 
-    fn push(&mut self, instance: &Instance, place: &Place, picture: Option<u64>) {
+    fn push(&mut self, instance: &Instance, place: &Place, reads: Reads) {
         let Instance { area, paint, .. } = instance;
         let clip = place.clip;
         if area.width <= 0.0 || area.height <= 0.0 || clip.width <= 0.0 || clip.height <= 0.0 {
@@ -338,20 +394,24 @@ impl Batches {
                 .flat_map(|number| number.to_ne_bytes()),
         );
 
-        // The others never look at the picture, so they fit in any batch.
-        let picks_texture = matches!(
-            instance.kind,
-            Kind::ColoredLetter | Kind::Picture | Kind::Cutout
-        );
         let rich = instance.is_rich() || place.is_rich();
+        let (picture, shade) = match reads {
+            Reads::Nothing => (None, None),
+            Reads::Picture(picture) => (picture, None),
+            Reads::Block(block) => (None, Some(block)),
+        };
+        // Whatever reads no picture fits in any batch, and the full version draws plain things too.
+        let fits = |last: &Batch| {
+            last.shade == shade
+                && (reads == Reads::Nothing || last.picture == picture)
+                && (!rich || last.rich)
+        };
         match self.batches.last_mut() {
-            // The full version can draw plain things too, so they never end a rich batch.
-            Some(last) if (!picks_texture || last.picture == picture) && (!rich || last.rich) => {
-                last.instances.end = index + 1;
-            }
+            Some(last) if fits(last) => last.instances.end = index + 1,
             _ => self.batches.push(Batch {
                 picture,
                 rich,
+                shade,
                 instances: index..index + 1,
             }),
         }
@@ -363,7 +423,16 @@ pub(crate) struct Tools<'a> {
     pub atlas: &'a mut Atlas,
     pub queue: &'a wgpu::Queue,
     pub engine: &'a mut dyn TextEngine,
+    pub shades: &'a Shades,
 }
+
+/// What a shape looks like whose program has a mistake in it. Nobody can miss it.
+const BROKEN: Color = Color {
+    red: 1.0,
+    green: 0.0,
+    blue: 1.0,
+    opacity: 1.0,
+};
 
 /// The atlas had no room for something.
 #[derive(Clone, Copy, Debug)]
@@ -460,11 +529,13 @@ mod tests {
             (Kind::Cutout, Some(1)),
             (Kind::Picture, Some(2)),
         ] {
-            batches.push(&instance(kind, AREA), &place(AREA), picture);
+            let reads = picture.map_or(Reads::Nothing, |id| Reads::Picture(Some(id)));
+            batches.push(&instance(kind, AREA), &place(AREA), reads);
         }
         let batch = |picture, rich, instances| Batch {
             picture,
             rich,
+            shade: None,
             instances,
         };
         let expected = [
@@ -479,10 +550,38 @@ mod tests {
     }
 
     #[test]
+    fn each_use_of_a_program_gets_a_batch_of_its_own() {
+        let mut batches = Batches::default();
+        for reads in [
+            Reads::Block(0),
+            Reads::Block(0),
+            Reads::Block(1),
+            Reads::Nothing,
+        ] {
+            let kind = match reads {
+                Reads::Block(_) => Kind::Shade,
+                _ => Kind::Mask,
+            };
+            batches.push(&instance(kind, AREA), &place(AREA), reads);
+        }
+        let shades: Vec<_> = batches.batches.iter().map(|batch| batch.shade).collect();
+        assert_eq!(shades, [Some(0), Some(1), None]);
+        assert_eq!(batches.batches[0].instances, 0..2);
+    }
+
+    #[test]
     fn empty_and_hidden_things_are_skipped() {
         let mut batches = Batches::default();
-        batches.push(&instance(Kind::Shape, Area::default()), &place(AREA), None);
-        batches.push(&instance(Kind::Shape, AREA), &place(Area::default()), None);
+        batches.push(
+            &instance(Kind::Shape, Area::default()),
+            &place(AREA),
+            Reads::Nothing,
+        );
+        batches.push(
+            &instance(Kind::Shape, AREA),
+            &place(Area::default()),
+            Reads::Nothing,
+        );
         assert!(batches.batches.is_empty());
     }
 

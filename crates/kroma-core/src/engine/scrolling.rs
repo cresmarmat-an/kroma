@@ -152,8 +152,10 @@ impl Engine {
         moved
     }
 
-    /// The scrolling elements at a place in the window, from the inside out, and where that is in
-    /// the layout of each.
+    /**
+        The scrolling elements at a place in the window, from the inside out, and where that is in
+        the layout of each.
+    */
     fn scrolling_at(&self, position: Point) -> Vec<(Id, Point)> {
         let shows = |index: usize| {
             let place = &self.resting[index];
@@ -188,7 +190,12 @@ impl Engine {
         let mouse = self.input.position(Pointer::Mouse);
         let under = mouse.map_or_else(Vec::new, |mouse| self.scrolling_at(mouse));
         let near = self.scrolls.near_handle(&under);
-        self.scrolls.advance(seconds, self.theme.motion, near)
+        let duration = if self.clock.is_calm {
+            0.0
+        } else {
+            self.theme.motion
+        };
+        self.scrolls.advance(seconds, duration, near)
     }
 
     /// Whether the user can see a part of a long list that nobody has described yet.

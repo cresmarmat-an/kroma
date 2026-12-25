@@ -124,6 +124,29 @@ impl<'a, 'b> Custom<'a, 'b> {
         self
     }
 
+    /**
+        Lets it be moved around by a pointer or the arrow keys, for example over a table. It can
+        still be clicked: a press that goes nowhere is a click.
+    */
+    pub fn movable(self) -> Self {
+        self.builder.set_sense(self.element, Sense::Move);
+        self
+    }
+
+    /// How far it was moved since the last frame, in logical pixels, if it is [`Custom::movable`].
+    pub fn moved(&self) -> Point {
+        let interaction = self.builder.interaction(self.element);
+        Point::new(
+            interaction.dragged.x + interaction.nudged.x,
+            interaction.dragged.y + interaction.nudged.y,
+        )
+    }
+
+    /// Whether the Home key asks for it to go back to its first place.
+    pub fn sent_home(&self) -> bool {
+        self.builder.interaction(self.element).set == Some(f32::NEG_INFINITY)
+    }
+
     /// Finishes the control with the way it is drawn.
     pub fn draw(self, look: impl Look) -> Response<'a, 'b> {
         Response {

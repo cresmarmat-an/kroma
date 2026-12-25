@@ -6,7 +6,9 @@ use crate::color::{BLACK, WHITE};
 use crate::edit::TextLine;
 use crate::input::{Key, Pointer};
 use crate::look::label_look;
+use crate::paint::Drawing;
 use crate::path::Path;
+use crate::shader::{Inputs, Shader};
 use crate::style::Style;
 use crate::text::{FontError, GlyphImage, ShapedText, TextSpec};
 
@@ -293,6 +295,75 @@ fn an_element_can_follow_the_mouse_and_use_the_wheel() {
     engine.handle(wheel);
     frame(&mut engine, &mut view);
     assert_eq!(*seen.borrow(), (None, 30.0));
+}
+
+#[test]
+fn an_app_that_moves_something_gets_every_frame_until_it_is_done() {
+    let mut engine = Engine::new(Theme::dark());
+    let (mut runs, mut left) = (0, 0.05);
+    let mut view = |ui: &mut Builder| {
+        runs += 1;
+        if left > 0.0 {
+            left -= ui.animate();
+            // Asking twice doesn't take the time away from anyone.
+            assert_eq!(ui.animate(), FRAME.as_secs_f32());
+        }
+    };
+    let mut frames = 0;
+    let mut elapsed = FRAME;
+    loop {
+        let shown = engine.frame(&mut view, &mut Blocks, VIEWPORT, elapsed);
+        elapsed = FRAME;
+        frames += 1;
+        if !shown.running {
+            break;
+        }
+    }
+    assert_eq!((frames, runs), (5, 5));
+}
+
+#[test]
+fn a_long_rest_counts_as_a_short_step() {
+    let mut engine = Engine::new(Theme::dark());
+    let mut seen = Vec::new();
+    let mut view = |ui: &mut Builder| seen.push(ui.animate());
+    for elapsed in [Duration::from_hours(1), FRAME] {
+        engine.frame(&mut view, &mut Blocks, VIEWPORT, elapsed);
+    }
+    assert_eq!(seen, [LONGEST_STEP, FRAME.as_secs_f32()]);
+}
+
+#[test]
+fn a_moving_shader_keeps_the_window_going_unless_the_user_wants_calm() {
+    let mut engine = Engine::new(Theme::dark());
+    let shader = Shader::moving("");
+    let mut view = |ui: &mut Builder| {
+        let shader = shader.clone();
+        ui.add(Element {
+            look: Rc::new(move |paint: &mut Painter, state: &State| {
+                let circle = Path::circle(state.area.center(), 5.0);
+                paint.shade(&circle, &shader, Inputs::new());
+            }),
+            ..Element::new("water", Role::Image, "Water")
+        });
+    };
+    let mut time = 0.0;
+    for _ in 0..3 {
+        let shown = engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+        assert!(shown.running && !shown.moving);
+        let drawn = shown.primitives.iter().find_map(|primitive| {
+            let Drawing::Shade { time, .. } = primitive.drawing else {
+                return None;
+            };
+            Some(time)
+        });
+        let now = drawn.expect("the shader is drawn");
+        assert!(now > time);
+        time = now;
+    }
+    engine.set_calm(true);
+    let shown = engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+    assert!(!shown.running);
 }
 
 #[test]

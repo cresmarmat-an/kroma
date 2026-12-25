@@ -69,6 +69,10 @@ impl Offscreen {
                 texture_binding_view_dimension: None,
             });
         self.renderer.draw(scene, engine, &texture);
+        let complaints = self.renderer.complaints();
+        if !complaints.is_empty() {
+            return Err(RenderError::BadShader(complaints.join("\n")));
+        }
         self.read(&texture, size)
     }
 

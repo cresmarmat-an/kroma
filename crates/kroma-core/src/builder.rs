@@ -35,6 +35,20 @@ pub struct Builder<'a> {
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
     pub(crate) next_key: Option<u64>,
+    pub(crate) clock: &'a mut Clock,
+}
+
+/// The time an app's code can go by.
+#[derive(Default)]
+pub(crate) struct Clock {
+    /// Seconds since the app started, without the time in which nothing moved.
+    pub now: f64,
+    /// Seconds since the last frame, or none when the code runs again for the same one.
+    pub untold: f32,
+    /// Whether the code wants to run again for the next frame.
+    pub runs_on: bool,
+    /// Whether the user would rather see less movement.
+    pub is_calm: bool,
 }
 
 /// Elements that ask for more than clicks and drags.
@@ -109,6 +123,20 @@ impl Builder<'_> {
     pub fn wake_after(&mut self, delay: Duration) {
         let sooner = self.wake_after.map_or(delay, |planned| planned.min(delay));
         *self.wake_after = Some(sooner);
+    }
+
+    /**
+        Asks for another frame right after this one, and says how many seconds have passed since
+        the last. The first answer after a rest is short, because nothing was moving before it.
+    */
+    pub fn animate(&mut self) -> f32 {
+        self.clock.runs_on = true;
+        self.clock.untold
+    }
+
+    /// Whether the user turned movement off in their system.
+    pub fn is_calm(&self) -> bool {
+        self.clock.is_calm
     }
 
     /// Adds an element with nothing inside.

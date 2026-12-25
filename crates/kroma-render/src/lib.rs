@@ -10,6 +10,7 @@ mod packer;
 mod pictures;
 mod pipeline;
 mod renderer;
+mod shades;
 mod space;
 mod stops;
 mod window;

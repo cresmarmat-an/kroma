@@ -25,7 +25,7 @@ mod ui;
 pub use app::run;
 pub use app::{App, Error, Result, app};
 pub use controls::{Container, Custom, Response};
-pub use image::{ImageError, png};
+pub use image::{ImageError, jpeg, png};
 pub use ui::Ui;
 
 pub use kroma_core::color::{BLACK, CLEAR, Color, WHITE, rgb};
@@ -37,6 +37,7 @@ pub use kroma_core::look::{Field, Look, State};
 pub use kroma_core::paint::{Painter, TextPlace};
 pub use kroma_core::path::{Path, Stroke, SvgPathError};
 pub use kroma_core::semantics::{Role, Value};
+pub use kroma_core::shader::{Grid, Inputs, Shader};
 pub use kroma_core::style::{Border, Shadow, Style, Visual};
 pub use kroma_core::text::FontError;
 pub use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT, SERIF_FONT, SYSTEM_FONT, Theme};

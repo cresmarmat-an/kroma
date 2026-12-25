@@ -1,5 +1,7 @@
 //! Draws into a window.
 
+use std::collections::HashSet;
+
 use kroma_core::text::TextEngine;
 
 use crate::Scene;
@@ -24,6 +26,8 @@ pub struct WindowRenderer {
     renderer: Renderer,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
+    /// Complaints about shaders that were printed already.
+    said: HashSet<String>,
 }
 
 impl WindowRenderer {
@@ -77,6 +81,7 @@ impl WindowRenderer {
             renderer: Renderer::new(gpu, format),
             surface,
             config,
+            said: HashSet::new(),
         })
     }
 
@@ -114,6 +119,12 @@ impl WindowRenderer {
             Current::Lost => return Shown::Lost,
         };
         self.renderer.draw(scene, engine, &texture.texture);
+        for complaint in self.renderer.complaints() {
+            if !self.said.contains(complaint) {
+                eprintln!("kroma: {complaint}");
+                self.said.insert(complaint.clone());
+            }
+        }
         before_showing();
         self.renderer.gpu.queue.present(texture);
         Shown::Yes

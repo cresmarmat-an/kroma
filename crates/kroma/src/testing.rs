@@ -21,7 +21,8 @@ use std::time::Duration;
 
 use kroma_core::engine::{Engine, View, Viewport};
 use kroma_core::geometry::{Area, Insets, Point, Size};
-use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
+/// What the mouse, the keyboard and a finger do.
+pub use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
 use kroma_core::semantics::SemanticNode;
 use kroma_core::theme::Theme;
 use kroma_render::{Offscreen, RenderError, Scene};
@@ -125,6 +126,21 @@ impl Tester {
         };
         self.settle();
         self
+    }
+
+    /// Acts as if the user had turned movement off in their system.
+    pub fn calm(mut self) -> Self {
+        self.engine.set_calm(true);
+        self.settle();
+        self
+    }
+
+    /// Lets time pass, frame by frame, for apps and shaders that keep moving.
+    pub fn wait(&mut self, time: Duration) {
+        let frames = time.as_micros().div_ceil(STEP.as_micros());
+        for _ in 0..frames {
+            self.frame();
+        }
     }
 
     /// Whether anything on screen has this label.
@@ -272,14 +288,17 @@ impl Tester {
     /// Makes frames until nothing moves any more.
     fn settle(&mut self) {
         for _ in 0..MOST_STEPS {
-            if !self
-                .engine
-                .frame(&mut *self.view, &mut self.text, self.viewport, STEP)
-                .moving
-            {
+            if !self.frame() {
                 return;
             }
         }
+    }
+
+    /// Makes one frame, and says whether something is still on its way.
+    fn frame(&mut self) -> bool {
+        self.engine
+            .frame(&mut *self.view, &mut self.text, self.viewport, STEP)
+            .moving
     }
 
     fn find(&self, label: &str) -> Result<SemanticNode, TestError> {

@@ -21,6 +21,7 @@ pub mod paint;
 pub mod path;
 pub mod scroll;
 pub mod semantics;
+pub mod shader;
 pub mod style;
 pub mod text;
 pub mod theme;

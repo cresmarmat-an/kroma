@@ -16,7 +16,7 @@ Kroma calls your app's function when something it depends on changes, and sleeps
 time.
 
 Most parts are written for Kroma. Outside packages are used for GPU access, text shaping, windows,
-screen readers and PNG files. Each one is named in only one Kroma package, so it can be replaced.
+screen readers and PNG files. Kroma reads JPEG files itself. Each one is named in only one Kroma package, so it can be replaced.
 
 On Linux you need a Vulkan or OpenGL driver. Every desktop has one.
 

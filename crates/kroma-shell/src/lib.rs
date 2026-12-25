@@ -4,6 +4,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod app;
+mod calm;
 mod clicks;
 mod clipboard;
 mod events;

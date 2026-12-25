@@ -9,9 +9,10 @@ use crate::geometry::{Area, Point, Size};
 use crate::image::Image;
 use crate::look::{Field, State};
 use crate::path::{Path, Stroke};
+use crate::shader::{Inputs, Shader};
 use crate::style::{Border, Shadow, Visual};
 use crate::text::{ShapedText, TextCache, TextEngine, TextSpec};
-use crate::transform::Transform;
+use crate::transform::{STILL, Transform};
 
 /// One rounded box, or the shadow of one.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +74,26 @@ pub enum Drawing {
         /// 0 is invisible and 1 is solid.
         opacity: f32,
     },
+    /// A shape of any form that a program of the app fills.
+    Shade {
+        /// The form.
+        path: Path,
+        /// The program.
+        shader: Shader,
+        /// What it gets.
+        inputs: Rc<Inputs>,
+        /// Seconds since the app started. Always 0 for a program that doesn't use them.
+        time: f32,
+        /// 0 is invisible and 1 is solid.
+        opacity: f32,
+    },
+}
+
+impl Drawing {
+    /// Whether it looks different a moment later, even if nothing happens.
+    pub(crate) fn is_moving(&self) -> bool {
+        matches!(self, Self::Shade { shader, .. } if shader.is_moving())
+    }
 }
 
 /// An area that nothing is drawn outside of.
@@ -117,6 +138,8 @@ pub struct Painter<'a> {
     pub(crate) opacity: f32,
     pub(crate) transform: Transform,
     pub(crate) pixel: f32,
+    /// Seconds since the app started.
+    pub(crate) time: f32,
 }
 
 impl Painter<'_> {
@@ -385,9 +408,50 @@ impl Painter<'_> {
         });
     }
 
+    /**
+        Fills a shape of any form with a program of your own that runs on the GPU. It is made
+        ready when it is first drawn, so apps without one don't pay for it.
+
+        ```
+        use kroma_core::geometry::Area;
+        use kroma_core::look::State;
+        use kroma_core::paint::Painter;
+        use kroma_core::path::Path;
+        use kroma_core::shader::{Inputs, Shader};
+
+        fn sky(paint: &mut Painter, state: &State) {
+            let shader = Shader::new(
+                "fn shade(spot: Spot) -> vec4f {
+                    return vec4f(0.2, 0.4 + values.sun * spot.place.y, 0.9, 1.0);
+                }",
+            );
+            let window = Path::rounded(state.area, [20.0; 4]);
+            paint.shade(&window, &shader, Inputs::new().set("sun", state.hover_amount * 0.5));
+        }
+        ```
+    */
+    pub fn shade(&mut self, path: &Path, shader: &Shader, inputs: Inputs) {
+        self.push(Drawing::Shade {
+            path: path.clone(),
+            shader: shader.clone(),
+            inputs: Rc::new(inputs),
+            time: if shader.is_moving() { self.time } else { 0.0 },
+            opacity: self.opacity,
+        });
+    }
+
     /// Turns everything `draw` draws clockwise around a point.
     pub fn turned(&mut self, degrees: f32, center: impl Into<Point>, draw: impl FnOnce(&mut Self)) {
         self.within(Transform::around(center.into(), 1.0, degrees), draw);
+    }
+
+    /// Moves everything `draw` draws, so a drawing can count from a corner of its own.
+    pub fn moved(&mut self, right: f32, down: f32, draw: impl FnOnce(&mut Self)) {
+        let shift = Transform {
+            offset: Point::new(right, down),
+            ..STILL
+        };
+        self.within(shift, draw);
     }
 
     /// Draws everything `draw` draws larger or smaller, seen from a point.
@@ -513,7 +577,6 @@ fn is_nearly(one: Area, other: Area) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transform::STILL;
 
     fn clip(area: Area, transform: Transform) -> Clip {
         Clip {

@@ -144,8 +144,20 @@ pub enum Sense {
     Click,
     /// Dragging, and the arrow keys.
     Drag,
+    /**
+        Being moved around, by a pointer or by the arrow keys. A press that goes nowhere is a
+        click, and so is one by keyboard.
+    */
+    Move,
     /// Typing, and selecting with the mouse and the arrow keys.
     Edit,
+}
+
+impl Sense {
+    /// Whether it stays held when the pointer strays from it.
+    fn follows(self) -> bool {
+        matches!(self, Self::Drag | Self::Move)
+    }
 }
 
 /// An element that can be hit, where the last frame drew it.
@@ -190,6 +202,8 @@ pub struct Interaction {
     pub clicks: u32,
     /// How far it was dragged, in logical pixels.
     pub dragged: Point,
+    /// How far the arrow keys moved it, in logical pixels, if it can be moved.
+    pub nudged: Point,
     /// How far the wheel or a touchpad scrolled over it, if it asks for that. Down is positive.
     pub scrolled: f32,
     /// How many steps up, or down when negative, the arrow keys asked for.
@@ -203,10 +217,28 @@ const FINGER_REACH: f32 = 12.0;
 /// Below this size a control gets that extra reach. It is the smallest comfortable target.
 const COMFORTABLE_TARGET: f32 = 44.0;
 
+/// A hand is never quite still. Something is only moved once the pointer went further than this.
+const SHAKE: f32 = 4.0;
+/// How far one press of an arrow key moves something, in logical pixels, and with Shift held.
+const NUDGE: f32 = 10.0;
+const SMALL_NUDGE: f32 = 1.0;
+
 #[derive(Clone, Copy, Debug)]
 struct Contact {
     position: Point,
     pressed: Option<Id>,
+    /// Where it went down, until it leaves that place.
+    rests_at: Option<Point>,
+}
+
+impl Contact {
+    fn at(position: Point) -> Self {
+        Self {
+            position,
+            pressed: None,
+            rests_at: None,
+        }
+    }
 }
 
 /// Follows every pointer, the keyboard focus and the elements they touch.
@@ -350,7 +382,7 @@ impl Input {
             .and_then(|contact| contact.pressed);
         targets
             .iter()
-            .any(|target| Some(target.id) == pressed && target.sense == Sense::Drag)
+            .any(|target| Some(target.id) == pressed && target.sense.follows())
     }
 
     /// Makes a pointer press nothing any more, without a click.
@@ -368,11 +400,11 @@ impl Input {
             .map_or(Sense::Nothing, |target| target.sense);
         match key {
             Key::Tab => true,
-            Key::Enter | Key::Space => matches!(sense, Sense::Click | Sense::Edit),
+            Key::Enter | Key::Space => matches!(sense, Sense::Click | Sense::Move | Sense::Edit),
             Key::Left | Key::Right | Key::Home | Key::End => {
-                matches!(sense, Sense::Drag | Sense::Edit)
+                matches!(sense, Sense::Drag | Sense::Move | Sense::Edit)
             }
-            Key::Up | Key::Down => sense == Sense::Drag,
+            Key::Up | Key::Down => sense.follows(),
             Key::Backspace | Key::Delete => sense == Sense::Edit,
             Key::PageUp | Key::PageDown => false,
         }
@@ -426,23 +458,31 @@ impl Input {
             return false;
         };
         // A slider stays held when the pointer strays. A button lets go, as buttons always have.
-        target.sense == Sense::Drag || reaches(pointer, contact.position, target)
+        target.sense.follows() || reaches(pointer, contact.position, target)
     }
 
     fn moved(&mut self, pointer: Pointer, position: Point, targets: &[Target]) {
-        let contact = self.contacts.entry(pointer).or_insert(Contact {
-            position,
-            pressed: None,
-        });
-        let before = std::mem::replace(&mut contact.position, position);
+        let contact = self
+            .contacts
+            .entry(pointer)
+            .or_insert(Contact::at(position));
+        let mut before = std::mem::replace(&mut contact.position, position);
         let Some(id) = contact.pressed.filter(|_| before != position) else {
             return;
         };
+        let target = targets.iter().find(|target| target.id == id);
+        if target.is_some_and(|target| target.sense == Sense::Move)
+            && let Some(start) = contact.rests_at
+        {
+            if (position.x - start.x).hypot(position.y - start.y) < SHAKE {
+                return;
+            }
+            // What was held back until now isn't lost.
+            contact.rests_at = None;
+            before = start;
+        }
         // On a turned slider, along the slider is what counts.
-        let transform = targets
-            .iter()
-            .find(|target| target.id == id)
-            .map_or(STILL, |target| target.transform);
+        let transform = target.map_or(STILL, |target| target.transform);
         let (from, to) = (transform.undo(before), transform.undo(position));
         let dragged = &mut self.interact(id).dragged;
         dragged.x += to.x - from.x;
@@ -455,6 +495,7 @@ impl Input {
         };
         let target = hit(pointer, contact.position, targets);
         contact.pressed = target.map(|target| target.id);
+        contact.rests_at = Some(contact.position);
         // A finger on a text field may want to scroll. If not, the field gets the keyboard later.
         let waits =
             pointer != Pointer::Mouse && target.is_some_and(|target| target.sense == Sense::Edit);
@@ -468,10 +509,14 @@ impl Input {
     fn up(&mut self, pointer: Pointer, targets: &[Target]) -> Option<Id> {
         let contact = self.contacts.get_mut(&pointer)?;
         let (pressed, position) = (contact.pressed.take(), contact.position);
+        let has_moved = contact.rests_at.take().is_none();
         let released_on = pressed
             .and_then(|id| targets.iter().find(|target| target.id == id))
             .filter(|target| reaches(pointer, position, target));
-        if let Some(target) = released_on.filter(|target| target.sense == Sense::Click) {
+        let is_click = |target: &&Target| {
+            target.sense == Sense::Click || (target.sense == Sense::Move && !has_moved)
+        };
+        if let Some(target) = released_on.filter(is_click) {
             self.interact(target.id).clicks += 1;
         }
         if pointer == Pointer::Mouse {
@@ -495,19 +540,31 @@ impl Input {
             return;
         };
         match (target.sense, key, down) {
-            (Sense::Click, Key::Enter, true) => self.interact(target.id).clicks += 1,
-            (Sense::Click, Key::Space, true) => self.space_held = Some(target.id),
-            (Sense::Click, Key::Space, false) => {
+            (Sense::Click | Sense::Move, Key::Enter, true) => self.interact(target.id).clicks += 1,
+            (Sense::Click | Sense::Move, Key::Space, true) => self.space_held = Some(target.id),
+            (Sense::Click | Sense::Move, Key::Space, false) => {
                 if self.space_held.take() == Some(target.id) {
                     self.interact(target.id).clicks += 1;
                 }
             }
+            (Sense::Move, Key::Left | Key::Right | Key::Up | Key::Down, true) => {
+                let far = if shift { SMALL_NUDGE } else { NUDGE };
+                let nudged = &mut self.interact(target.id).nudged;
+                match key {
+                    Key::Left => nudged.x -= far,
+                    Key::Right => nudged.x += far,
+                    Key::Up => nudged.y -= far,
+                    _ => nudged.y += far,
+                }
+            }
             (Sense::Drag, Key::Left | Key::Down, true) => self.interact(target.id).steps -= 1.0,
             (Sense::Drag, Key::Right | Key::Up, true) => self.interact(target.id).steps += 1.0,
-            (Sense::Drag, Key::Home, true) => {
+            (Sense::Drag | Sense::Move, Key::Home, true) => {
                 self.interact(target.id).set = Some(f32::NEG_INFINITY);
             }
-            (Sense::Drag, Key::End, true) => self.interact(target.id).set = Some(f32::INFINITY),
+            (Sense::Drag | Sense::Move, Key::End, true) => {
+                self.interact(target.id).set = Some(f32::INFINITY)
+            }
             _ => return,
         }
         self.focus_visible = true;
@@ -797,5 +854,53 @@ mod tests {
         );
         assert_eq!(clicks(&input, 1), 1);
         assert_eq!(clicks(&input, 99), 0);
+    }
+
+    #[test]
+    fn something_movable_is_clicked_unless_it_was_moved() {
+        let mut target = targets()[0].clone();
+        target.sense = Sense::Move;
+        let targets = [target];
+        let mut input = Input::default();
+        let go = |input: &mut Input, event| input.handle(event, &targets);
+        go(&mut input, Event::Moved(MOUSE, at(0)));
+        go(&mut input, Event::Down(MOUSE));
+        let near = Point::new(at(0).x + SHAKE / 2.0, at(0).y);
+        go(&mut input, Event::Moved(MOUSE, near));
+        assert_eq!(input.interaction(id(0)), Interaction::default());
+        go(&mut input, Event::Up(MOUSE));
+        assert_eq!(input.interaction(id(0)).clicks, 1);
+        input.finish_interactions();
+
+        go(&mut input, Event::Moved(MOUSE, at(0)));
+        go(&mut input, Event::Down(MOUSE));
+        let far = Point::new(at(0).x + 20.0, at(0).y - 9.0);
+        go(&mut input, Event::Moved(MOUSE, far));
+        let moved = input.interaction(id(0));
+        assert_eq!((moved.clicks, moved.dragged), (0, Point::new(20.0, -9.0)));
+        // Back on it, but not a click any more.
+        go(&mut input, Event::Moved(MOUSE, at(0)));
+        go(&mut input, Event::Up(MOUSE));
+        assert_eq!(input.interaction(id(0)).clicks, 0);
+    }
+
+    #[test]
+    fn arrow_keys_move_something_movable_both_ways() {
+        let mut target = targets()[0].clone();
+        target.sense = Sense::Move;
+        let mut input = Input {
+            focus: Some(id(0)),
+            ..Input::default()
+        };
+        for (key, shift) in [(Key::Right, false), (Key::Down, false), (Key::Up, true)] {
+            let held = Held {
+                shift,
+                ..Held::default()
+            };
+            let down = true;
+            input.handle(Event::Key { key, down, held }, &[target.clone()]);
+        }
+        let nudged = input.interaction(id(0)).nudged;
+        assert_eq!(nudged, Point::new(NUDGE, NUDGE - SMALL_NUDGE));
     }
 }

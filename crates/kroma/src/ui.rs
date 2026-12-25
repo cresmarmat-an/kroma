@@ -62,4 +62,33 @@ impl Ui<'_, '_> {
     pub fn wake_after(&mut self, delay: Duration) {
         self.builder.wake_after(delay);
     }
+
+    /**
+        Runs the app's code again for the next frame, and says how many seconds have passed since
+        the last one. Call it as long as something of your own is moving, and not after that, so
+        the window can rest:
+
+        ```no_run
+        # fn main() -> kroma::Result {
+        let mut left = 3.0;
+        kroma::run("Countdown", move |ui| {
+            if left > 0.0 {
+                left -= ui.animate();
+            }
+            ui.heading(format!("{left:.1}"));
+        })
+        # }
+        ```
+    */
+    pub fn animate(&mut self) -> f32 {
+        self.builder.animate()
+    }
+
+    /**
+        Whether the user turned movement off in their system. Kroma's own movement stops by itself
+        then, and so do moving shaders. Read from Windows, macOS, iOS and Android.
+    */
+    pub fn wants_calm(&self) -> bool {
+        self.builder.is_calm()
+    }
 }

@@ -25,7 +25,6 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
         WindowEvent::MouseWheel { delta, .. } => vec![translate_wheel(*delta, scale, shift)],
         WindowEvent::Touch(touch) => translate_touch(touch, scale),
         WindowEvent::Ime(ime) => keyboard::translate_composed(ime).into_iter().collect(),
-        WindowEvent::Focused(true) => vec![Event::Returned],
         WindowEvent::Focused(false) => vec![Event::Blurred],
         _ => Vec::new(),
     }

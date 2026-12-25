@@ -18,6 +18,8 @@ pub enum RenderError {
     NoSurface(String),
     /// Reading a picture back from the GPU failed.
     NoReadback(String),
+    /// A shader of the app has a mistake in it.
+    BadShader(String),
 }
 
 impl fmt::Display for RenderError {
@@ -27,6 +29,7 @@ impl fmt::Display for RenderError {
             Self::NoDevice(cause) => write!(formatter, "the graphics driver didn't start: {cause}"),
             Self::NoSurface(cause) => write!(formatter, "the window can't be drawn to: {cause}"),
             Self::NoReadback(cause) => write!(formatter, "the picture can't be read: {cause}"),
+            Self::BadShader(cause) => formatter.write_str(cause),
         }
     }
 }

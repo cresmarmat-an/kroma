@@ -1,5 +1,7 @@
 //! Reads pictures from files.
 
+mod jpeg;
+
 use std::fmt;
 use std::io::Cursor;
 
@@ -36,6 +38,16 @@ pub fn png(file: &[u8]) -> Result<Image, ImageError> {
     bytes.truncate(info.buffer_size());
     let pixels = to_rgba(&bytes, info.color_type);
     Image::from_rgba(info.width, info.height, pixels).map_err(|error| ImageError(error.to_string()))
+}
+
+/**
+    Reads a JPEG photo from the bytes of its file. Photos made for printing, with four colors, are
+    refused.
+*/
+pub fn jpeg(file: &[u8]) -> Result<Image, ImageError> {
+    let photo = jpeg::read(file, MOST_BYTES).map_err(ImageError)?;
+    Image::from_rgba(photo.width, photo.height, photo.bytes)
+        .map_err(|error| ImageError(error.to_string()))
 }
 
 fn to_rgba(bytes: &[u8], kind: png::ColorType) -> Vec<u8> {

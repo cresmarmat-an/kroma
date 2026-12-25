@@ -10,6 +10,7 @@ use crate::batch::{Batches, INSTANCE_BYTES, Screen, Stuck, Tools};
 use crate::gpu::Gpu;
 use crate::pictures::Pictures;
 use crate::pipeline::{Pipeline, UNIFORM_BYTES};
+use crate::shades::Shades;
 use crate::stops::Stops;
 
 /// Everything on the GPU that lasts from frame to frame.
@@ -21,6 +22,7 @@ pub(crate) struct Renderer {
     atlas: Atlas,
     stops: Stops,
     pictures: Pictures,
+    shades: Shades,
     batches: Batches,
 }
 
@@ -43,6 +45,7 @@ impl Renderer {
             atlas: Atlas::new(device),
             stops: Stops::new(device),
             pictures: Pictures::default(),
+            shades: Shades::default(),
             batches: Batches::default(),
             gpu,
         }
@@ -75,6 +78,11 @@ impl Renderer {
         }
     }
 
+    /// What is wrong with the app's own programs in the last frame.
+    pub fn complaints(&self) -> &[String] {
+        self.shades.complaints()
+    }
+
     /// Draws the lists as they are.
     fn round(&mut self, view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) {
         if self.batches.batches.iter().any(|batch| batch.rich) {
@@ -104,6 +112,18 @@ impl Renderer {
             for batch in &self.batches.batches {
                 pass.set_pipeline(self.pipeline.version(batch.rich));
                 pass.set_bind_group(0, &self.bind(batch.picture), &[]);
+                if let Some(index) = batch.shade {
+                    let block = &self.batches.blocks.list[index];
+                    let group = self
+                        .shades
+                        .bind(&self.gpu, block, |id| self.pictures.view(id));
+                    let Some((program, group)) = self.shades.program(block.program).zip(group)
+                    else {
+                        continue;
+                    };
+                    pass.set_pipeline(program);
+                    pass.set_bind_group(1, &group, &[]);
+                }
                 pass.draw(0..4, batch.instances.clone());
             }
         }
@@ -119,6 +139,10 @@ impl Renderer {
                 self.pictures.load(device, queue, image);
             }
         }
+        self.shades
+            .prepare(&self.gpu, &self.pipeline, primitives, |image| {
+                self.pictures.load(device, queue, image);
+            });
     }
 
     /// Turns things into batches, making room in the atlas, and returns how many it took.
@@ -135,6 +159,7 @@ impl Renderer {
                 atlas: &mut self.atlas,
                 queue,
                 engine: &mut *engine,
+                shades: &self.shades,
             };
             let Err(Stuck { done, full }) = self.batches.fill(primitives, screen, &mut tools)
             else {
@@ -171,6 +196,7 @@ impl Renderer {
         if needed > 0 {
             queue.write_buffer(&self.instances, 0, &self.batches.bytes);
         }
+        self.shades.send(&self.gpu, &self.batches.blocks);
     }
 
     fn bind(&self, picture: Option<u64>) -> wgpu::BindGroup {

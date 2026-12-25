@@ -58,15 +58,88 @@ Its code is in the [`console` example](../crates/kroma/examples/console).
 - **Lines:** any width, with round or flat ends, dashes and dots.
 - **Colors:** one color, or many that flow into each other, on shapes, lines and text.
 - **Shadows and glows:** under boxes.
-- **Pictures:** in a box, or cut to any shape.
+- **Pictures:** PNG and JPEG files, in a box or cut to any shape.
 - **Place:** turn, resize, fade or cut off anything. `ui.at` puts it anywhere.
 - **Clicks:** with `form`, only the shape itself can be clicked, so a slice of a ring is a real
   button.
 
+## Cut a shape out of another
+
+`cut` makes room for one shape inside another. The gap is the same all the way around, and the
+corners where the two meet are soft.
+
+```rust
+let panel = Path::rounded(Area::new(0.0, 0.0, 300.0, 200.0), [24.0; 4]);
+let button = Path::circle((300.0, 100.0), 40.0);
+let panel = panel.cut(&button, 12.0, 18.0); // the gap, and how round the corners are
+```
+
+It is fast enough to do again in every frame, so the cut can follow something that moves. Fill the
+result with a color, a photo or a shader.
+
+## Let people drag something
+
+`movable` lets the mouse, a finger or the arrow keys move a control. Your app decides what to do
+with it. A press without a drag is still a click.
+
+```rust
+ui.at(self.place.x, self.place.y, |ui| {
+    let knob = ui.custom(Role::Button, "Knob").size(80.0, 80.0).movable();
+    let moved = knob.moved();
+    self.place = Point::new(self.place.x + moved.x, self.place.y + moved.y);
+    let knob = knob.draw(|paint: &mut Painter, knob: &State| {
+        paint.circle(knob.area.center(), 40.0, knob.theme.accent);
+    });
+    if knob.clicked() {
+        self.presses += 1;
+    }
+});
+```
+
+`sent_home` says when somebody pressed Home, to put it back.
+
+## Bring your own shader
+
+A shader is a small program that the graphics card runs for every pixel. Write one function in WGSL,
+and fill any shape with it:
+
+```rust
+const GLOW: &str = "
+    fn shade(spot: Spot) -> vec4f {
+        let wave = 0.5 + 0.5 * sin(spot.place.x * 6.0 + spot.time * 2.0);
+        return vec4f(values.tint.rgb * wave, 1.0);
+    }
+";
+
+let shader = Shader::moving(GLOW);
+ui.custom(Role::Image, "Glow").size(300.0, 200.0).draw(
+    move |paint: &mut Painter, glow: &State| {
+        let inputs = Inputs::new().set("tint", glow.theme.accent);
+        paint.shade(&Path::rounded(glow.area, [24.0; 4]), &shader, inputs);
+    },
+);
+```
+
+| You want | In Rust | In the shader |
+| --- | --- | --- |
+| A number, a point or a color | `.set("tint", color)` | `values.tint` |
+| A picture | `.image("photo", &photo)` | `photo(place)`, or `photo_soft(place, 2.0)` for a blurred one |
+| Many numbers, as for waves | `.grid("waves", &grid)` | `waves(place)` |
+| Movement | `Shader::moving` | `spot.time` |
+
+- `spot.place` goes from 0 to 1 across and down the shape. `spot.point` is the same in pixels.
+- A mistake never ends your app. The shape turns pink, and the terminal says what is wrong and in
+  which line.
+- A moving shader rests while nobody can see the window. It stands still for people who turned
+  animations off in their system.
+- An app without shaders pays nothing for them.
+
+The [`leadline` example](../crates/kroma/examples/leadline) uses all of this: its photo lies behind
+moving water, and its panels make way for a button that you can drag anywhere.
+
 ## What you can't draw yet
 
 - Blurred glass
-- Your own GPU programs (shaders)
 - Shadows under free shapes
 - Blend modes
 - Text with extra space between its letters, or bent along a curve
