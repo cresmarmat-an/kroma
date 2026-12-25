@@ -10,26 +10,26 @@ parts: yes
 <h2 id="theme">A theme for everything</h2>
 <p>A theme holds the colors, corners, distances and font that all controls start from. Begin with <code>Theme::dark()</code> or <code>Theme::light()</code> and change what you want.</p>
 <div class="pair">
-{{part style_1 | const PLUM; const PEACH; fn theme; fn main}}
-<div class="window">{{picture style_1 | The timer on dark plum with peach buttons and round corners}}</div>
+{{part style_1 | const CHARCOAL; const YELLOW; fn theme; fn main}}
+<div class="window">{{picture style_1 | The timer at 45:00 on charcoal, with a yellow button and round corners}}</div>
 </div>
-<p><code>mix</code> blends two colors, which keeps a palette together: the controls here are plum with a little peach in it. Notice that nothing in <code>view</code> had to change.</p>
+<p><code>mix</code> blends two colors, which keeps a palette together: the controls here are charcoal with a little white in it. Notice that nothing in <code>view</code> had to change.</p>
 
 <h2 id="one">A style for one control</h2>
 <p>A style changes a single control and leaves the rest to the theme.</p>
 <div class="pair">
-{{part style_2 | const ROSE; fn glowing}}
-<div class="window">{{picture style_2 | The Start button with a gradient from peach to rose and a glow around it}}</div>
+{{part style_2 | fn slab}}
+<div class="window">{{picture style_2 | The Start button as a thick yellow slab, lit up under the mouse}}</div>
 </div>
 <p>Give it to the button on the way:</p>
-{{lines style_2 | .main_button( ... .style(glowing())}}
-<p>What you put in <code>hovered</code> and <code>pressed</code> is blended in smoothly, so there is no animation to write. A shadow with a bright color and a wide blur makes a glow.</p>
+{{lines style_2 | .main_button( ... .style(slab())}}
+<p>What you put in <code>hovered</code> and <code>pressed</code> is blended in smoothly, so there is no animation to write. A shadow that is moved down and not blurred at all makes the side of the slab, and a shorter one makes it look pressed in.</p>
 
 <h2 id="look">A drawing of your own</h2>
 <p>When no style can say what you want, draw the control yourself. A look is a function that gets a painter and the state of the control.</p>
 <div class="pair">
 {{part style_3 | const BACK; fn reset}}
-<div class="window">{{picture style_3 | The reset button is now round with an arrow that goes back}}</div>
+<div class="window">{{picture style_3 | The Reset button is now round, with an arrow that has turned back under the mouse}}</div>
 </div>
 {{lines style_3 | .button("Reset") ... .height(44.0)}}
 <p><code>hover_amount</code> runs from 0 to 1 while the mouse arrives, so multiplying by it animates anything: here the arrow turns and gets brighter.</p>
@@ -37,5 +37,5 @@ parts: yes
 <p>It is still a button. It takes clicks, Tab and Space, and a screen reader still calls it "Reset", because none of that was ever part of the drawing.</p>
 
 <ul class="next">
-<li><a href="dial.html"><strong>Next: draw your own control</strong> <span>Turn the slider into a glowing dial</span></a></li>
+<li><a href="dial.html"><strong>Next: draw your own control</strong> <span>Turn the slider into a dial</span></a></li>
 </ul>

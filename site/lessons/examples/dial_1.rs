@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use kroma::{
-    Align, Color, Fill, Justify, Length, Painter, Path, Role, State,
+    Align, BLACK, Color, Justify, Length, Painter, Path, Role, State,
     Style, Theme, Ui, WHITE, rgb,
 };
 
@@ -34,7 +34,7 @@ impl Timer {
                 self.left = self.length();
             }
             ui.row(|ui| {
-                if ui.main_button(label).style(glowing()).clicked() {
+                if ui.main_button(label).style(slab()).clicked() {
                     self.ends = if running {
                         None
                     } else {
@@ -72,27 +72,27 @@ fn clock(time: Duration) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
-const PLUM: Color = rgb(0x2a1633);
-const PEACH: Color = rgb(0xffb199);
+const CHARCOAL: Color = rgb(0x26292b);
+const YELLOW: Color = rgb(0xffc928);
 
 fn theme() -> Theme {
     let mut theme =
-        Theme::dark().accent(PEACH).radius(20.0).spacing(10.0);
-    theme.background = PLUM;
-    theme.control = PLUM.mix(PEACH, 0.14);
-    theme.outline = PLUM.mix(PEACH, 0.3);
+        Theme::dark().accent(YELLOW).radius(20.0).spacing(10.0);
+    theme.background = CHARCOAL;
+    theme.control = CHARCOAL.mix(WHITE, 0.08);
+    theme.outline = CHARCOAL.mix(WHITE, 0.2);
     theme
 }
 
-const ROSE: Color = rgb(0xff5d8f);
-
-fn glowing() -> Style {
+/// Thick, like something you could pick up.
+fn slab() -> Style {
+    let side = YELLOW.mix(BLACK, 0.4);
     Style::new()
-        .fill(Fill::gradient(PEACH, ROSE, 45.0))
-        .shadow(ROSE.alpha(0.45), 4.0, 18.0)
-        .padding(32.0, 10.0)
-        .hovered(|style| style.shadow(ROSE.alpha(0.7), 4.0, 26.0))
-        .pressed(|style| style.scale(0.96))
+        .padding(36.0, 12.0)
+        .radius(12.0)
+        .shadow(side, 6.0, 0.0)
+        .hovered(|style| style.fill(YELLOW.mix(WHITE, 0.3)))
+        .pressed(|style| style.shadow(side, 2.0, 0.0))
 }
 
 /// An arrow that goes back, as a drawing tool would export it.
@@ -106,13 +106,13 @@ fn reset(paint: &mut Painter, button: &State) {
     paint.circle(
         center,
         22.0 - 2.0 * button.press_amount,
-        PEACH.alpha(0.12),
+        YELLOW.alpha(0.12),
     );
     paint.turned(-90.0 * button.hover_amount, center, |paint| {
         paint.stroke(
             &icon,
             2.0,
-            PEACH.alpha(0.7 + 0.3 * button.hover_amount),
+            YELLOW.alpha(0.7 + 0.3 * button.hover_amount),
         );
     });
 }
@@ -137,14 +137,14 @@ fn dial(
             paint.stroke(
                 &Path::circle(center, RING),
                 14.0,
-                PEACH.alpha(0.1),
+                WHITE.alpha(0.12),
             );
             paint.stroke(
                 &Path::arc(center, RING, TOP, end),
                 14.0,
-                PEACH,
+                YELLOW,
             );
-            paint.lettered(48.0, 650.0, |paint| {
+            paint.lettered(56.0, 300.0, |paint| {
                 paint.text(dial.area, &clock(left), WHITE);
             });
         },

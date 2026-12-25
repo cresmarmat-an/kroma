@@ -1,0 +1,13 @@
+[package]
+name = "kroma-live"
+description = "The part of Kroma that runs on its website: it cuts the panels around whatever lies on them."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+kroma-core = { path = "../../crates/kroma-core" }

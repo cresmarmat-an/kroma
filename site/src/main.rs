@@ -4,13 +4,13 @@
 
 mod check;
 mod highlight;
+mod live;
 mod page;
 mod pictures;
 mod readme;
 mod reference;
 mod source;
 mod tags;
-mod tokens;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,8 +36,7 @@ fn main() -> Result {
         let file = file?;
         fs::copy(file.path(), out.join(file.file_name()))?;
     }
-    let style = fs::read_to_string(site.join("static/style.css"))?;
-    fs::write(out.join("style.css"), tokens::css() + &style)?;
+    live::build(site, &out)?;
 
     let tags = tags::Tags::new(site, &pictures)?;
     let pages = page::read_all(&site.join("pages"))?;

@@ -1,7 +1,7 @@
 /*
     Everything here is extra: without it, every page still shows all of its content. It remembers
-    the color picked on the home page, adds buttons that copy code, and makes the two pictures on
-    the home page react.
+    the color picked on the home page, adds buttons that copy code, plays the film in its place,
+    and makes the two pictures on the home page react.
 */
 "use strict";
 
@@ -40,12 +40,12 @@ function readableOn(color) {
 }
 
 /** The color itself, or as little darker or lighter as it takes to see a line of it. */
-function lineOn(background, color) {
-  const goal = partsOf(readableOn(background));
+function lineOn(ground, color) {
+  const goal = partsOf(readableOn(ground));
   const parts = partsOf(color);
   for (let step = 0; step <= 20; step += 1) {
     const mixed = hexOf(parts.map((part, index) => part + ((goal[index] - part) * step) / 20));
-    if (contrast(mixed, background) >= LINE_CONTRAST) return mixed;
+    if (contrast(mixed, ground) >= LINE_CONTRAST) return mixed;
   }
   return hexOf(goal);
 }
@@ -55,12 +55,11 @@ function wear(color) {
   style.setProperty("--accent", color);
   const [on, off] = [readableOn(color), readableOn(readableOn(color))];
   style.setProperty("--on-accent", on);
-  style.setProperty("--off-accent", off);
   style.setProperty("--shade", contrast(color, on) > AMPLE_CONTRAST ? on : off);
   const used = getComputedStyle(document.documentElement);
   for (const theme of ["light", "dark"]) {
-    const background = used.getPropertyValue(`--${theme}-background`).trim();
-    style.setProperty(`--line-on-${theme}`, lineOn(background, color));
+    const ground = used.getPropertyValue(`--${theme}-ground`).trim();
+    style.setProperty(`--line-on-${theme}`, lineOn(ground, color));
   }
 }
 
@@ -84,10 +83,11 @@ function remember(color) {
 
 function addCopyButtons() {
   if (!navigator.clipboard) return;
-  for (const box of document.querySelectorAll(".code")) {
+  for (const box of document.querySelectorAll(".code, .add")) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "copy";
+    button.dataset.on = "";
     button.textContent = "Copy";
     button.addEventListener("click", async () => {
       try {
@@ -101,6 +101,33 @@ function addCopyButtons() {
     });
     box.append(button);
   }
+}
+
+/** Plays the film where its picture was. Without this, the link opens the film by itself. */
+function startFilm(film) {
+  const link = film.querySelector(".play");
+  const screen = film.querySelector(".screen");
+  link.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const picture = screen.querySelector("img");
+    const video = document.createElement("video");
+    Object.assign(video, {
+      src: link.href,
+      poster: picture.currentSrc,
+      width: picture.width,
+      height: picture.height,
+      controls: true,
+      loop: true,
+      muted: true,
+      playsInline: true,
+      autoplay: true,
+    });
+    video.setAttribute("aria-label", picture.alt);
+    screen.replaceChildren(video);
+    link.hidden = true;
+    video.focus();
+  });
 }
 
 /** Kroma's own pictures of the counter, from Count: 0 to this one. */
@@ -276,7 +303,10 @@ if (color) wear(color);
 
 document.addEventListener("DOMContentLoaded", () => {
   addCopyButtons();
-  const [counter, wheel] = [".counter", ".wheel"].map((name) => document.querySelector(name));
+  const [film, counter, wheel] = [".film", ".counter", ".wheel"].map((name) =>
+    document.querySelector(name),
+  );
+  if (film) startFilm(film);
   if (counter) startCounter(counter);
   if (wheel) startWheel(wheel);
 });

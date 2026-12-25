@@ -1,5 +1,5 @@
 [workspace]
-members = ["lessons", "studio"]
+members = ["lessons", "live", "studio"]
 
 [package]
 name = "kroma-site"
@@ -15,3 +15,11 @@ kroma = { path = "../crates/kroma" }
 [profile.dev]
 opt-level = 1
 debug = false
+
+# Only the website's little module is built this way, and it is sent to every reader.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

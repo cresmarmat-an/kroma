@@ -1260,6 +1260,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kroma-live"
+version = "0.1.0"
+dependencies = [
+ "kroma-core",
+]
+
+[[package]]
 name = "kroma-render"
 version = "0.1.0"
 dependencies = [

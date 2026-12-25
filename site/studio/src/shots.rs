@@ -1,6 +1,8 @@
 //! Which pictures are taken of which program, and what happens in the window before each.
 
-use real_kroma::Size;
+use std::time::Duration;
+
+use real_kroma::{Area, Size};
 
 /// Something a user does.
 pub enum Act {
@@ -13,6 +15,8 @@ pub enum Act {
     /// Holds a control down, until [`Act::Release`].
     Press(&'static str),
     Release,
+    /// Lets time pass, for programs that move by themselves.
+    Wait(Duration),
     /// Moves the mouse out of the window.
     Leave,
 }
@@ -25,10 +29,22 @@ pub struct Shot {
     pub size: Option<Size>,
     /// Whether the page has to know where the buttons are.
     pub finds_buttons: bool,
+    /// Without the window's own color, so that it lies on whatever the page has there.
+    pub is_bare: bool,
+    /// Saved as JPEG, because photos make huge PNG files.
+    pub has_photos: bool,
+    /// The only part of the window that is in the picture.
+    pub part: Option<Area>,
 }
 
 /// How far the counter on the home page counts.
 const MOST_CLICKS: usize = 9;
+/// Where the jellyfish in front is in the window of the dive planner.
+const JELLY: Area = Area::new(430.0, 72.0, 460.0, 520.0);
+/// Where the buttons of the timer are in its window.
+const BUTTONS: Area = Area::new(70.0, 182.0, 220.0, 88.0);
+/// By then the dive planner has come in, and its water moves.
+const SETTLED: Duration = Duration::from_secs(2);
 
 /// The pictures of a program. One that isn't named here gets a single picture of its start.
 pub fn of(program: &str) -> Vec<Shot> {
@@ -39,12 +55,40 @@ pub fn of(program: &str) -> Vec<Shot> {
             program,
             vec![Act::Drag("Minutes", 28.0, 0.0), Act::Leave],
         )],
+        "style_1" => vec![shot(
+            program,
+            vec![Act::Drag("Minutes", 56.0, 0.0), Act::Leave],
+        )],
+        "style_2" => vec![shot(
+            program,
+            vec![Act::Drag("Minutes", 72.0, 0.0), Act::Hover("Start")],
+        )],
+        "style_3" => vec![
+            shot(
+                program,
+                vec![Act::Drag("Minutes", -36.0, 0.0), Act::Hover("Reset")],
+            ),
+            Shot {
+                part: Some(BUTTONS),
+                ..shot("buttons", vec![Act::Leave])
+            },
+        ],
+        "timer_4" => vec![shot(
+            program,
+            vec![Act::Drag("Minutes", -52.0, 0.0), Act::Leave],
+        )],
         "dial_2" => vec![shot(program, vec![Act::Drag("Minutes", 0.0, -64.0)])],
-        "style_2" => vec![shot(program, vec![Act::Hover("Start")])],
-        "style_3" => vec![shot(program, vec![])],
+        "focus" => vec![shot(
+            program,
+            vec![Act::Drag("Minutes", 0.0, -100.0), Act::Leave],
+        )],
+        "leadline" => leadline(),
+        "depth_1" | "depth_2" => vec![only_button(program, Size::new(110.0, 84.0))],
+        "depth_3" => vec![only_button(program, Size::new(175.0, 123.0))],
+        "depth_4" => vec![bare(program, vec![])],
         "wheel" => vec![
-            shot(program, vec![]),
-            shot("wheel-picked", vec![Act::ClickAt(497.0, 543.0), Act::Leave]),
+            bare(program, vec![]),
+            bare("wheel-picked", vec![Act::ClickAt(497.0, 543.0), Act::Leave]),
         ],
         "list" => vec![shot(
             program,
@@ -77,7 +121,39 @@ fn shot(name: impl Into<String>, acts: Vec<Act>) -> Shot {
         acts,
         size: None,
         finds_buttons: false,
+        is_bare: false,
+        has_photos: false,
+        part: None,
     }
+}
+
+fn bare(name: &str, acts: Vec<Act>) -> Shot {
+    Shot {
+        is_bare: true,
+        ..shot(name, acts)
+    }
+}
+
+/// A program whose window is empty but for a button, without that empty part.
+fn only_button(program: &str, size: Size) -> Shot {
+    Shot {
+        size: Some(size),
+        ..bare(program, vec![])
+    }
+}
+
+/// The whole dive planner, and one jellyfish in it.
+fn leadline() -> Vec<Shot> {
+    let photo = |name: &str, acts, part| Shot {
+        has_photos: true,
+        part,
+        ..shot(name, acts)
+    };
+    let settled = vec![Act::Leave, Act::Wait(SETTLED)];
+    vec![
+        photo("leadline", settled, None),
+        photo("jelly", vec![], Some(JELLY)),
+    ]
 }
 
 /// The counter at every number, with its button alone, under the mouse and held down.

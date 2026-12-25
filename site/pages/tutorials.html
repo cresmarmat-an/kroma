@@ -1,13 +1,13 @@
 title: Kroma tutorials
 description: Four tutorials that build one app with Kroma, from an empty window to a drawn dial with tests.
 
-<div class="plain">
-<h1>Tutorials</h1>
+<header class="panel title" data-panel>
+<h1>Learn by making</h1>
 <p class="lead">Four tutorials, one app. Each starts where the last one ends, and every program on the way is complete, so you can run it at any step.</p>
+</header>
 <ol class="lessons">
-<li><a class="window" href="timer.html" tabindex="-1">{{picture timer_4 | A plain timer at 25:00 with a slider and two buttons}}</a><div><h2><a href="timer.html">Build a focus timer</a></h2><p>Text, buttons, a slider, a clock that ticks, and putting things where you want them.</p></div></li>
-<li><a class="window" href="style.html" tabindex="-1">{{picture style_3 | The timer in plum and peach with a glowing button}}</a><div><h2><a href="style.html">Make it look like yours</a></h2><p>A theme for the whole app, a style for one button, and a button you draw yourself.</p></div></li>
-<li><a class="window" href="dial.html" tabindex="-1">{{picture focus | The timer as a glowing dial}}</a><div><h2><a href="dial.html">Draw your own control</a></h2><p>Replace the slider with a dial that Kroma doesn't have, and keep the keyboard and screen readers working.</p></div></li>
-<li><a class="window" href="testing.html" tabindex="-1">{{picture dial_2 | The dial turned to 41 minutes}}</a><div><h2><a href="testing.html">Test it without a window</a></h2><p>Click, drag and take pictures in <code>cargo test</code>.</p></div></li>
+<li><a class="lesson" href="timer.html"><span class="face" data-panel><span class="stage follows">{{picture timer_4 | A plain timer with large numbers, a slider and two buttons}}</span><span class="words"><strong>Build a focus timer</strong><span>Text, buttons, a slider, a clock that ticks, and putting things where you want them.</span></span></span><span class="go" data-on></span></a></li>
+<li><a class="lesson" href="style.html"><span class="face" data-panel><span class="stage">{{picture buttons | A thick yellow Start button beside a round one with an arrow}}</span><span class="words"><strong>Make it look like yours</strong><span>A theme for the whole app, a style for one button, and a button you draw yourself.</span></span></span><span class="go" data-on></span></a></li>
+<li><a class="lesson" href="dial.html"><span class="face" data-panel><span class="stage">{{picture focus | A dial with sixty marks, turned to 50 minutes}}</span><span class="words"><strong>Draw your own control</strong><span>Replace the slider with a dial that Kroma doesn't have, and keep the keyboard and screen readers working.</span></span></span><span class="go" data-on></span></a></li>
+<li><a class="lesson" href="testing.html"><span class="face" data-panel><span class="stage follows">{{sample focus | test.drag( ... assert_eq!(}}</span><span class="words"><strong>Test it without a window</strong><span>Click, drag and take pictures in <code>cargo test</code>.</span></span></span><span class="go" data-on></span></a></li>
 </ol>
-</div>

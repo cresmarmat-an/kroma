@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use kroma::{Align, Color, Justify, Length, Style, Theme, Ui, rgb};
+use kroma::{
+    Align, Color, Justify, Length, Style, Theme, Ui, WHITE, rgb,
+};
 
 struct Timer {
     minutes: f32,
@@ -70,15 +72,15 @@ fn clock(time: Duration) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
-const PLUM: Color = rgb(0x2a1633);
-const PEACH: Color = rgb(0xffb199);
+const CHARCOAL: Color = rgb(0x26292b);
+const YELLOW: Color = rgb(0xffc928);
 
 fn theme() -> Theme {
     let mut theme =
-        Theme::dark().accent(PEACH).radius(20.0).spacing(10.0);
-    theme.background = PLUM;
-    theme.control = PLUM.mix(PEACH, 0.14);
-    theme.outline = PLUM.mix(PEACH, 0.3);
+        Theme::dark().accent(YELLOW).radius(20.0).spacing(10.0);
+    theme.background = CHARCOAL;
+    theme.control = CHARCOAL.mix(WHITE, 0.08);
+    theme.outline = CHARCOAL.mix(WHITE, 0.2);
     theme
 }
 

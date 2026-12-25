@@ -1,29 +1,30 @@
 use kroma::{
-    Area, Color, Fill, Painter, Path, Point, Role, Shadow, State,
-    Stroke, Theme, WHITE, rgb,
+    Area, BLACK, Color, Fill, Painter, Path, Point, Role, Shadow,
+    State, Stroke, Theme, WHITE, rgb,
 };
 
-const NIGHT: Color = rgb(0x0f1226);
-const SKY: Color = rgb(0x4cc9f0);
-const PINK: Color = rgb(0xf72585);
+const CHARCOAL: Color = rgb(0x26292b);
+const YELLOW: Color = rgb(0xffc928);
+const RUST: Color = rgb(0xd9572b);
+const SEA: Color = rgb(0x2f6fe0);
 
 fn drawing(paint: &mut Painter, canvas: &State) {
     let area = canvas.area;
     let at = |x: f32, y: f32| Point::new(area.x + x, area.y + y);
 
-    // A box with a glow, then a gradient on a circle.
+    // A box above its shadow, then a gradient on a circle.
     let tile = Area::new(area.x, area.y, 90.0, 90.0);
-    let glow = Shadow {
-        color: PINK.alpha(0.6),
-        drop: 0.0,
-        blur: 20.0,
+    let below = Shadow {
+        color: BLACK.alpha(0.5),
+        drop: 8.0,
+        blur: 16.0,
     };
-    paint.shadow(tile, 20.0, glow);
-    paint.rounded(tile, 20.0, Fill::gradient(PINK, SKY, 45.0));
+    paint.shadow(tile, 20.0, below);
+    paint.rounded(tile, 20.0, Fill::gradient(YELLOW, RUST, 45.0));
     paint.circle(
         at(165.0, 45.0),
         45.0,
-        Fill::outward([(0.0, WHITE), (1.0, SKY)]),
+        Fill::outward([(0.0, WHITE), (1.0, SEA)]),
     );
 
     // Any shape, filled or as a line, and turned.
@@ -36,7 +37,7 @@ fn drawing(paint: &mut Painter, canvas: &State) {
         90.0,
         90.0,
     ));
-    paint.fill(&star, rgb(0xffd166));
+    paint.fill(&star, YELLOW);
     paint.turned(20.0, star.bounds().center(), |paint| {
         paint.stroke(
             &star,
@@ -53,7 +54,7 @@ fn drawing(paint: &mut Painter, canvas: &State) {
     paint.stroke(
         &Path::smooth(&points),
         5.0,
-        Fill::gradient(SKY, PINK, 0.0),
+        Fill::gradient(SEA, YELLOW, 0.0),
     );
 
     // Letters take gradients too.
@@ -63,14 +64,14 @@ fn drawing(paint: &mut Painter, canvas: &State) {
         paint.text(
             line,
             canvas.label,
-            Fill::gradient(SKY, PINK, 0.0),
+            Fill::gradient(SEA, YELLOW, 0.0),
         );
     });
 }
 
 fn main() -> kroma::Result {
     let mut theme = Theme::dark();
-    theme.background = NIGHT;
+    theme.background = CHARCOAL;
     kroma::app("Drawing")
         .theme(theme)
         .size(368.0, 290.0)

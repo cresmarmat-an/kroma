@@ -35,6 +35,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -47,7 +48,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test the builder and the lessons
-        run: cargo test --package kroma-site --package kroma-lessons --all-targets
+        run: |
+          cargo test --package kroma-site --package kroma-lessons --all-targets
+          cargo test --package kroma-studio --lib
 
       - name: Build the site
         run: cargo run

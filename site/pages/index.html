@@ -1,19 +1,30 @@
 title: Kroma, a GPU-drawn UI framework in Rust
 description: An easy UI framework in Rust, for apps and tools of every kind. A whole app is one function, and any control can look any way you can draw it.
 
-<section class="hero">
+<section class="mosaic">
+<div class="panel intro" data-panel>
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/title-dark.png"><img src="pictures/title-light.png" width="1995" height="360" alt="Kroma" fetchpriority="high"></picture></h1>
-<div class="words">
-<p class="lead">Draw any interface you can think of, in Rust. Kroma is an easy UI framework for apps and tools of every kind, on computers and phones. It draws on the GPU, and it takes care of the mouse, touch, keyboard and screen readers.</p>
-<div class="buttons">
-<a class="button main" href="start.html">Get started</a>
-<a class="button" href="tutorials.html">See the tutorials</a>
+<p class="say">Draw any interface you can think of.</p>
+<p class="lead">Kroma is an easy UI framework in Rust, for apps and tools of every kind, on computers and phones. It draws on the GPU, and it takes care of the mouse, touch, keyboard and screen readers.</p>
 </div>
-</div>
-<div class="big">
-{{first-picture ember | Ember, an editor for game effects: presets on the left, connected nodes with a burning campfire in the middle, a color wheel and sliders on the right, and a timeline below}}
-<p class="note">Ember, <a href="examples.html">an example app</a> that edits game effects. Kroma draws all of it, the flame and the name above included.</p>
-</div>
+<a class="photo" href="#leadline"><span class="face" data-panel>{{first-picture jelly | A spotted jellyfish in deep blue water, with a line that says 12 m}}<span class="credit">Photo: RaDu GaLaN, CC BY-SA 3.0</span></span></a>
+<a class="card loud" href="start.html"><span class="face" data-panel><strong>Get started</strong><span>Your first window is ten lines of code.</span></span><span class="go" data-on></span></a>
+<div class="card add"><div class="face" data-panel><p>Add it to a Rust project</p>
+<pre class="command"><code>cargo add kroma --git https://github.com/cresmarmat-an/kroma</code></pre></div></div>
+<a class="card paper" href="tutorials.html"><span class="face" data-panel><strong>Learn by making</strong><span>Four tutorials, one app.</span></span><span class="go" data-on></span></a>
+<button class="mover" type="button" data-on hidden aria-describedby="mover-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>Drag</button>
+<p class="unseen" id="mover-hint">Drag it, or use the arrow keys, and the panels make way.</p>
+</section>
+<p class="note under" id="mover-note" hidden>Drag the round button. Kroma's own code cuts the panels around it, here in your browser.</p>
+
+<section class="part" id="leadline">
+<h2>Real apps, drawn from nothing</h2>
+<p>Leadline plans dives. Its big photo lies behind real waves, its panels make way for a button, and all of it is <a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/leadline">one of the examples</a>.</p>
+<figure class="film">
+<div class="screen" data-panel>{{picture leadline | Leadline, a dive planner. A photo of jellyfish fills most of the window. Beside it are a ground plan of dive sites with one in yellow, two smaller photos, and cards with the time and the depth}}</div>
+<a class="play" href="leadline.mp4" data-on><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span class="unseen">Play the film of Leadline</span></a>
+<figcaption>Photos: jellyfish by RaDu GaLaN (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>), <a href="https://www.flickr.com/photos/155485295@N04/28898305427/">cuttlefish</a> by Jim Coleman (<a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>), islet by sigisagi (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>). Kroma cut them to the panels and moves them like water.</figcaption>
+</figure>
 </section>
 
 <section class="part">
@@ -29,7 +40,7 @@ description: An easy UI framework in Rust, for apps and tools of every kind. A w
 </div>
 </section>
 
-<section class="part shapes">
+<section class="part shapes panel" data-panel>
 <div>
 <h2>Nothing has to be a box</h2>
 <p>This wheel is <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/wheel.rs">a Kroma program</a> with 120 buttons, each in the form of a slice. Only the shape you see reacts to the mouse, and the keyboard and screen readers reach every one.</p>
@@ -40,20 +51,20 @@ description: An easy UI framework in Rust, for apps and tools of every kind. A w
 {{picture wheel | A color wheel of five rings, each cut into 24 slices, from pale colors in the middle to deep ones outside}}
 <svg viewBox="0 0 688 688" aria-hidden="true"><path class="near"/><path class="picked"/><circle cx="344" cy="344" r="91" fill="none"/><text x="344" y="344"></text></svg>
 <div class="unseen" hidden>
-<label>Hue of this site <input type="range" min="0" max="23" value="16"></label>
-<label>Shade of this site <input type="range" min="0" max="4" value="3"></label>
+<label>Hue of this site <input type="range" min="0" max="23" value="5"></label>
+<label>Shade of this site <input type="range" min="0" max="4" value="1"></label>
 </div>
 </div>
 </section>
 
 <section class="part">
 <h2>Go as deep as you want</h2>
-<p>This is one timer at four depths. Each step changes how it looks and leaves alone how it works. <a href="tutorials.html">The tutorials</a> build it from an empty window.</p>
-<ol class="levels">
-<li><div class="window">{{picture timer_4 | A plain timer at 25:00 with a slider and the buttons Start and Reset}}</div><h3>Use it as it comes</h3><p>Light or dark, as the computer is set.</p></li>
-<li><div class="window">{{picture style_1 | The same timer on dark plum with peach buttons and round corners}}</div><h3>Set a theme</h3><p>Colors, corners, spacing and the font, for the whole app.</p></li>
-<li><div class="window">{{picture style_3 | The timer with a glowing gradient on Start and a round arrow button for reset}}</div><h3>Change one control</h3><p>Another style, or a drawing of your own.</p></li>
-<li><div class="window">{{picture focus | The timer as a glowing dial with the time in its middle}}</div><h3>Invent a control</h3><p>A dial that Kroma never had, in under 100 lines.</p></li>
+<p>This is one button at four depths. Each step changes more of how it looks, and none of how it works.</p>
+<ol class="depths">
+<li><div class="stage follows">{{picture depth_1 | A small plain button called Dive}}</div><div><h3>Use it as it comes</h3><p>Light or dark, as the computer is set.</p>{{lines depth_1 | if ui.button( ... } }}</div></li>
+<li><div class="stage">{{picture depth_2 | The button in yellow with round ends}}</div><div><h3>Set a theme</h3><p>Colors, corners, spacing and the font, for the whole app.</p>{{lines depth_2 | let mut theme ... theme.background = CHARCOAL;}}</div></li>
+<li><div class="stage">{{picture depth_3 | The button as a thick yellow slab}}</div><div><h3>Change one control</h3><p>A style of its own. What happens under the mouse blends in by itself.</p>{{part depth_3 | fn slab}}</div></li>
+<li><div class="stage">{{picture depth_4 | The button as a yellow disk in the corner of a dark panel, which has a round cut-out around it}}</div><div><h3>Draw it yourself</h3><p>Any shape you can think of. This one can be dragged, and the panel makes way.</p>{{lines depth_4 | let panel = ... , NIGHT);}}</div></li>
 </ol>
 </section>
 
@@ -64,13 +75,12 @@ description: An easy UI framework in Rust, for apps and tools of every kind. A w
 <div><dt>Smooth movement</dt><dd>Hovering, pressing and switching blend by themselves. One number in the theme sets the speed or turns it off.</dd></div>
 <div><dt>Long lists</dt><dd>A list asks only for the rows on screen, so a hundred thousand of them scroll like fifty.</dd></div>
 <div><dt>Tests without a window</dt><dd>A test clicks, types and drags in your app, reads what is on screen, and saves pictures of it.</dd></div>
-<div><dt>Text</dt><dd>A font is built in. Text fields can select, copy and undo.</dd></div>
+<div><dt>Text</dt><dd>A font is built in, and you can add your own. Text fields can select, copy and undo.</dd></div>
 <div><dt>Setup</dt><dd>One line adds Kroma to a Rust project. It has no other program to install and no build script to write.</dd></div>
 </dl>
 </section>
 
-<section class="part early">
+<section class="part panel early" data-panel>
 <h2>Kroma is early</h2>
 <p>Today it works on Windows and Linux. Phones and Macs come next. Menus, tables and several other things are still missing, and its functions will change. <a href="status.html">The status page</a> says what works today.</p>
-<a class="button" href="start.html">Open your first window</a>
 </section>

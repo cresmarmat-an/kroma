@@ -1,13 +1,14 @@
 //! Everything in Kroma, except that running a program takes its pictures instead of opening its
 //! window. So every picture on the website is drawn by the very code beside it.
 
+mod jpeg;
 mod shots;
 
 use std::fmt::Write;
 use std::path::{Path as FilePath, PathBuf};
 
 use kroma_core::input::{Event, Pointer};
-use real_kroma::testing::Tester;
+use real_kroma::testing::{Screenshot, Tester};
 
 pub use real_kroma::*;
 
@@ -31,6 +32,7 @@ pub fn app(_title: impl Into<String>) -> App {
     App {
         theme: None,
         size: Size::new(720.0, 480.0),
+        fonts: Vec::new(),
     }
 }
 
@@ -38,6 +40,7 @@ pub fn app(_title: impl Into<String>) -> App {
 pub struct App {
     theme: Option<Theme>,
     size: Size,
+    fonts: Vec<Vec<u8>>,
 }
 
 impl App {
@@ -53,8 +56,14 @@ impl App {
         self
     }
 
+    /// Adds a font from the bytes of its file.
+    pub fn add_font(mut self, file: impl Into<Vec<u8>>) -> Self {
+        self.fonts.push(file.into());
+        self
+    }
+
     /// Takes the pictures that the program's name asks for.
-    pub fn run(self, view: impl FnMut(&mut Ui) + 'static) -> Result {
+    pub fn run(mut self, mut view: impl FnMut(&mut Ui) + 'static) -> Result {
         let folder = PathBuf::from(std::env::var_os(FOLDER).ok_or("KROMA_PICTURES is not set")?);
         let program = std::env::current_exe()?;
         let program = program
@@ -62,14 +71,24 @@ impl App {
             .and_then(|name| name.to_str()?.strip_prefix(PREFIX))
             .ok_or("the name of a program here starts with studio-")?
             .to_owned();
-        let mut tester = Tester::new(view);
+        let mut fonts = std::mem::take(&mut self.fonts);
+        let mut tester = Tester::new(move |ui| {
+            for font in fonts.drain(..) {
+                ui.add_font(font)
+                    .expect("a font that the program brings along");
+            }
+            view(ui);
+        });
         for shot in shots::of(&program) {
             let size = shot.size.unwrap_or(self.size);
             tester = tester.window(size.width, size.height, 1.0);
             for act in &shot.acts {
                 act.play(&mut tester)?;
             }
-            for (ending, theme) in self.themes() {
+            for (ending, mut theme) in self.themes() {
+                if shot.is_bare {
+                    theme.background = CLEAR;
+                }
                 tester = tester.theme(theme);
                 let name = format!("{}{ending}", shot.name);
                 tester = take(tester, &shot, size, &folder.join(name))?;
@@ -90,14 +109,45 @@ impl App {
 fn take(mut tester: Tester, shot: &Shot, size: Size, file: &FilePath) -> Result<Tester> {
     for scale in SCALES {
         tester = tester.window(size.width, size.height, scale);
-        let name = format!("{}@{scale}x.png", file.display());
-        tester.screenshot()?.save(name)?;
+        let name = format!("{}@{scale}x", file.display());
+        let mut picture = tester.screenshot()?;
+        if let Some(part) = shot.part {
+            picture = cropped(&picture, part, scale);
+        }
+        if shot.has_photos {
+            std::fs::write(name + ".jpg", photo(&picture)?)?;
+        } else {
+            picture.save(name + ".png")?;
+        }
     }
     tester = tester.window(size.width, size.height, 1.0);
     if shot.finds_buttons {
         std::fs::write(file.with_extension("places"), places(&tester, size)?)?;
     }
     Ok(tester)
+}
+
+/// Only the pixels in a part of the window, which has to lie inside the picture.
+fn cropped(picture: &Screenshot, part: Area, scale: f32) -> Screenshot {
+    let [left, top, width, height] =
+        [part.x, part.y, part.width, part.height].map(|side| (side * scale).round() as u32);
+    let across = left as usize * 4..(left + width) as usize * 4;
+    let rows = picture.pixels.chunks_exact(picture.width as usize * 4);
+    let rows = rows.skip(top as usize).take(height as usize);
+    Screenshot {
+        width,
+        height,
+        pixels: rows.flat_map(|row| &row[across.clone()]).copied().collect(),
+    }
+}
+
+fn photo(picture: &Screenshot) -> Result<Vec<u8>> {
+    let photo = jpeg::Picture {
+        width: picture.width as usize,
+        height: picture.height as usize,
+        pixels: &picture.pixels,
+    };
+    Ok(jpeg::write(&photo).ok_or("the picture is too large for a JPEG file")?)
 }
 
 /// The left, top, width and height of every button, in percent of the picture.
@@ -136,6 +186,7 @@ impl Act {
             ]),
             Self::Press(label) => tester.press(label)?,
             Self::Release => tester.release(),
+            Self::Wait(time) => tester.wait(*time),
             Self::Leave => tester.send(&[Event::Moved(Pointer::Mouse, OUTSIDE)]),
         }
         Ok(())

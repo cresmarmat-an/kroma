@@ -94,3 +94,23 @@ path = "../lessons/examples/tour_layout.rs"
 [[example]]
 name = "studio-tour_drawing"
 path = "../lessons/examples/tour_drawing.rs"
+
+[[example]]
+name = "studio-leadline"
+path = "../../crates/kroma/examples/leadline/main.rs"
+
+[[example]]
+name = "studio-depth_1"
+path = "../lessons/examples/depth_1.rs"
+
+[[example]]
+name = "studio-depth_2"
+path = "../lessons/examples/depth_2.rs"
+
+[[example]]
+name = "studio-depth_3"
+path = "../lessons/examples/depth_3.rs"
+
+[[example]]
+name = "studio-depth_4"
+path = "../lessons/examples/depth_4.rs"

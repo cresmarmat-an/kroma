@@ -25,13 +25,13 @@ parts: yes
 <p><code>value</code> ties the control to a number and its limits. That one line gives you the arrow keys, and lets a screen reader say the number and change it.</p>
 <p>The ring gets a little wider under the mouse, so people can tell that it can be turned.</p>
 
-<h2 id="finish">Make it glow</h2>
+<h2 id="finish">Finish the drawing</h2>
 <p>The rest is only drawing. Cut it into small functions that each take the painter.</p>
 <div class="pair">
 {{part focus | fn dial; fn marks; fn handle}}
-<div class="window">{{picture focus | The finished dial with a gradient from peach to rose, marks for every five minutes and a glowing handle}}</div>
+<div class="window">{{picture focus | The finished dial at 50 minutes, with a mark for every minute, longer ones for every five, and a white knob}}</div>
 </div>
-<p><code>Fill::around</code> is a gradient that runs around a point like the hand of a clock. <code>turned</code> turns everything drawn inside it, so a mark is always the same short line, drawn twelve times.</p>
+<p><code>turned</code> turns everything drawn inside it, so a mark is always the same short line, drawn sixty times. The knob is two circles: a larger one in the color of the window makes the gap around it.</p>
 <p>You now know all the tools Kroma's own controls are made with. They use nothing else, so whatever they can do, yours can too. <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/focus.rs">The finished program</a> is one file.</p>
 
 <h2 id="shape">Controls that aren't boxes</h2>

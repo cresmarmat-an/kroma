@@ -48,6 +48,7 @@ impl Tags {
             ["code", name] => self.program(name, None),
             ["code", name, "since", earlier] => self.program(name, Some(earlier)),
             ["part", name] => self.parts(name, about),
+            ["sample", name] => self.sample(name, about),
             ["lines", name] => self.lines(name, about),
             ["picture", name] => pictures::html(&self.pictures, name, about, false),
             ["first-picture", name] => pictures::html(&self.pictures, name, about, true),
@@ -93,10 +94,22 @@ impl Tags {
 
     /// The lines from one that has the first words to one that has the last, as in `if ... }`.
     fn lines(&self, name: &str, ends: &str) -> Result<String> {
+        let lines = self.stretch(name, ends)?;
+        Ok(code(name, &lines, &vec![false; lines.lines().count()]))
+    }
+
+    /// Such lines as a decoration, with nothing to read or copy.
+    fn sample(&self, name: &str, ends: &str) -> Result<String> {
+        let lines = rust(&self.stretch(name, ends)?);
+        Ok(format!(
+            r#"<code class="sample" aria-hidden="true">{lines}</code>"#
+        ))
+    }
+
+    fn stretch(&self, name: &str, ends: &str) -> Result<String> {
         let text = source::read(&self.site, name)?;
         let (first, last) = ends.split_once(" ... ").ok_or("no ` ... ` in it")?;
-        let lines = source::stretch(&text, first, last)?;
-        Ok(code(name, &lines, &vec![false; lines.lines().count()]))
+        source::stretch(&text, first, last)
     }
 
     /// The counter's pictures, with real buttons over the ones that Kroma drew.
@@ -125,6 +138,6 @@ fn code(name: &str, text: &str, new: &[bool]) -> String {
         .collect();
     let name = escape(name);
     format!(
-        r#"<div class="code"><pre tabindex="0" role="group" aria-label="{name}.rs"><code>{lines}</code></pre></div>"#
+        r#"<div class="code"><pre class="listing" tabindex="0" role="group" aria-label="{name}.rs" data-panel><code>{lines}</code></pre><span class="file">src/main.rs</span></div>"#
     )
 }

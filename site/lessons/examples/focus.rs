@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
 use kroma::{
-    Align, Area, Color, Fill, Justify, Length, Painter, Path, Point,
-    Role, Shadow, State, Style, Theme, Ui, WHITE, rgb,
+    Align, BLACK, Color, Justify, Length, Painter, Path, Point, Role,
+    State, Style, Theme, Ui, WHITE, rgb,
 };
 
 struct Timer {
@@ -34,7 +34,7 @@ impl Timer {
                 self.left = self.length();
             }
             ui.row(|ui| {
-                if ui.main_button(label).style(glowing()).clicked() {
+                if ui.main_button(label).style(slab()).clicked() {
                     self.ends = if running {
                         None
                     } else {
@@ -72,28 +72,27 @@ fn clock(time: Duration) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
-const PLUM: Color = rgb(0x2a1633);
-const PEACH: Color = rgb(0xffb199);
+const CHARCOAL: Color = rgb(0x26292b);
+const YELLOW: Color = rgb(0xffc928);
 
 fn theme() -> Theme {
     let mut theme =
-        Theme::dark().accent(PEACH).radius(20.0).spacing(10.0);
-    theme.background = PLUM;
-    theme.control = PLUM.mix(PEACH, 0.14);
-    theme.outline = PLUM.mix(PEACH, 0.3);
+        Theme::dark().accent(YELLOW).radius(20.0).spacing(10.0);
+    theme.background = CHARCOAL;
+    theme.control = CHARCOAL.mix(WHITE, 0.08);
+    theme.outline = CHARCOAL.mix(WHITE, 0.2);
     theme
 }
 
-const VIOLET: Color = rgb(0x9d6bff);
-const ROSE: Color = rgb(0xff5d8f);
-
-fn glowing() -> Style {
+/// Thick, like something you could pick up.
+fn slab() -> Style {
+    let side = YELLOW.mix(BLACK, 0.4);
     Style::new()
-        .fill(Fill::gradient(PEACH, ROSE, 45.0))
-        .shadow(ROSE.alpha(0.45), 4.0, 18.0)
-        .padding(32.0, 10.0)
-        .hovered(|style| style.shadow(ROSE.alpha(0.7), 4.0, 26.0))
-        .pressed(|style| style.scale(0.96))
+        .padding(36.0, 12.0)
+        .radius(12.0)
+        .shadow(side, 6.0, 0.0)
+        .hovered(|style| style.fill(YELLOW.mix(WHITE, 0.3)))
+        .pressed(|style| style.shadow(side, 2.0, 0.0))
 }
 
 /// An arrow that goes back, as a drawing tool would export it.
@@ -107,13 +106,13 @@ fn reset(paint: &mut Painter, button: &State) {
     paint.circle(
         center,
         22.0 - 2.0 * button.press_amount,
-        PEACH.alpha(0.12),
+        YELLOW.alpha(0.12),
     );
     paint.turned(-90.0 * button.hover_amount, center, |paint| {
         paint.stroke(
             &icon,
             2.0,
-            PEACH.alpha(0.7 + 0.3 * button.hover_amount),
+            YELLOW.alpha(0.7 + 0.3 * button.hover_amount),
         );
     });
 }
@@ -142,26 +141,10 @@ fn dial(
         .clamp(1.0, 60.0);
     dial.draw(move |paint: &mut Painter, dial: &State| {
         let center = dial.area.center();
-        let end = TOP + 360.0 * hour;
-        let wide = 14.0 + 3.0 * dial.hover_amount;
-        // It starts early, as the round end sticks out over the top.
-        let warm = Fill::around(
-            TOP - 10.0,
-            [(0.0, PEACH), (0.5, ROSE), (1.0, VIOLET)],
-        );
-        paint.stroke(
-            &Path::circle(center, RING),
-            14.0,
-            PEACH.alpha(0.1),
-        );
-        paint.stroke(
-            &Path::arc(center, RING, TOP, end),
-            wide,
-            warm.over(dial.area),
-        );
-        marks(paint, center);
-        handle(paint, center, end, wide);
-        paint.lettered(48.0, 650.0, |paint| {
+        marks(paint, center, hour);
+        let wide = 11.0 + 2.0 * dial.hover_amount;
+        handle(paint, center, TOP + 360.0 * hour, wide);
+        paint.lettered(56.0, 300.0, |paint| {
             paint.text(dial.area, &clock(left), WHITE);
         });
     })
@@ -169,23 +152,25 @@ fn dial(
     *minutes != before
 }
 
-/// A line for every five minutes, longer at the quarters.
-fn marks(paint: &mut Painter, center: Point) {
-    for mark in 0..12 {
-        let length = if mark % 3 == 0 { 10.0 } else { 5.0 };
-        paint.turned(30.0 * mark as f32, center, |paint| {
-            let from = center.x + RING - 18.0;
+/// A line for every minute, longer every five.
+fn marks(paint: &mut Painter, center: Point, hour: f32) {
+    for mark in 0..60 {
+        let length = if mark % 5 == 0 { 22.0 } else { 14.0 };
+        let is_left = (mark as f32) < hour * 60.0;
+        let color = if is_left { YELLOW } else { WHITE.alpha(0.2) };
+        paint.turned(TOP + 6.0 * mark as f32, center, |paint| {
+            let outside = center.x + RING;
             paint.line(
-                (from, center.y),
-                (from - length, center.y),
-                2.0,
-                PEACH.alpha(0.4),
+                (outside, center.y),
+                (outside - length, center.y),
+                4.0,
+                color,
             );
         });
     }
 }
 
-/// The glowing knob at the end of the ring.
+/// The knob at the end, with a gap around it.
 fn handle(
     paint: &mut Painter,
     center: Point,
@@ -193,16 +178,9 @@ fn handle(
     wide: f32,
 ) {
     paint.turned(degrees, center, |paint| {
-        let knob =
-            Area::around(&[Point::new(center.x + RING, center.y)])
-                .grow(wide * 0.8);
-        let glow = Shadow {
-            color: ROSE.alpha(0.8),
-            drop: 0.0,
-            blur: 16.0,
-        };
-        paint.shadow(knob, knob.width / 2.0, glow);
-        paint.rounded(knob, knob.width / 2.0, WHITE);
+        let knob = Point::new(center.x + RING - 7.0, center.y);
+        paint.circle(knob, wide + 6.0, CHARCOAL);
+        paint.circle(knob, wide, WHITE);
     });
 }
 

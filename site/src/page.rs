@@ -93,15 +93,16 @@ impl Page {
         let name = if self.file == FIRST {
             ""
         } else {
-            r#"<a class="name" href="index.html">Kroma</a>"#
+            r#"<a class="name" href="index.html" data-on>Kroma</a>"#
         };
         let main = if self.has_parts {
             format!(
-                r#"<main id="content" class="guide">{}<article>{body}</article></main>"#,
+                r#"<main id="content" class="sheet guide" data-panel>{}<article>{body}</article></main>"#,
                 parts(body)?
             )
         } else {
-            format!(r#"<main id="content">{body}</main>"#)
+            let class = if self.file == FIRST { "home" } else { "wall" };
+            format!(r#"<main id="content" class="{class}">{body}</main>"#)
         };
         Ok(format!(
             r##"<!doctype html>
@@ -120,20 +121,21 @@ impl Page {
 <meta property="og:image:alt" content="Kroma">
 <meta name="twitter:card" content="summary_large_image">
 {icons}
-<link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="albert.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="site.js"></script>
+<script src="live.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#content">Skip to the content</a>
 <header class="top">
 {name}
-<nav aria-label="Pages"><ul>{menu}<li><a href="{REPOSITORY}">GitHub</a></li></ul></nav>
+<nav aria-label="Pages" data-on><ul>{menu}<li><a href="{REPOSITORY}">GitHub</a></li></ul></nav>
 </header>
 {main}
 <footer>
 <p>Kroma drew every picture of a window on this site, from the code in <a href="{REPOSITORY}">its repository</a>.</p>
-<p>Free to use under the <a href="{REPOSITORY}/blob/main/LICENSE">MIT license</a>. Made by <a href="https://github.com/cresmarmat-an">Cresmar Mat-an</a>.</p>
+<p>Free to use under the <a href="{REPOSITORY}/blob/main/LICENSE">MIT license</a>. The photos have <a href="{REPOSITORY}/blob/main/crates/kroma/examples/leadline/photos/CREDITS.md">licenses of their own</a>. Made by <a href="https://github.com/cresmarmat-an">Cresmar Mat-an</a>.</p>
 </footer>
 </body>
 </html>

@@ -1,53 +1,69 @@
 title: Kroma examples
 description: Programs made with Kroma that you can run, with their pictures and code.
 
-<div class="plain">
+<header class="panel title" data-panel>
 <h1>Examples</h1>
 <p class="lead">Each one is a program in the repository. Get it once, then run any of them.</p>
-<div class="code"><pre tabindex="0"><code>git clone https://github.com/cresmarmat-an/kroma
-cd kroma</code></pre></div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>git clone https://github.com/cresmarmat-an/kroma
+cd kroma</code></pre><span class="file">Terminal</span></div>
+</header>
 
-<section class="example"><div class="window">{{picture ember | Ember, an editor for game effects with presets, connected nodes, a flame, a color wheel and a timeline}}</div><div>
-<h2>Ember</h2>
-<p>An editor for game effects. Drag the nodes, turn the color wheel, search the presets and play the timeline.</p>
-<div class="code"><pre tabindex="0"><code>cargo run --release --example ember</code></pre></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/ember">Code of Ember</a></p></div></section>
+<section class="example whole panel" data-panel>
+<figure class="film">
+<div class="screen" data-panel>{{picture leadline | Leadline, a dive planner. A photo of jellyfish fills most of the window. Beside it are a ground plan of dive sites with one in yellow, two smaller photos, and cards with the time and the depth}}</div>
+<a class="play" href="leadline.mp4" data-on><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span class="unseen">Play the film of Leadline</span></a>
+<figcaption>Photos: jellyfish by RaDu GaLaN (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>), <a href="https://www.flickr.com/photos/155485295@N04/28898305427/">cuttlefish</a> by Jim Coleman (<a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>), islet by sigisagi (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>). Kroma cut them to the panels and moves them like water.</figcaption>
+</figure>
+<div class="pair">
+<div>
+<h2>Leadline</h2>
+<p>A dive planner. Drag the yellow button and the panels make way for it. The photo lies behind waves that a small shader draws, and the ground plan is one shape for each dive site.</p>
+<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/leadline">Code of Leadline</a></p>
+</div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example leadline</code></pre><span class="file">Terminal</span></div>
+</div>
+</section>
 
-<section class="example"><div class="window">{{picture console | A ring of six buttons around a dial, a honeycomb of switches, a tilted ticket and a smooth chart}}</div><div>
+<section class="example panel" data-panel><div class="window">{{picture console | A ring of six buttons around a dial, a honeycomb of switches, a tilted ticket and a smooth chart}}</div><div>
 <h2>Console</h2>
 <p>A design without a plain box in it. Buttons cut from a ring, switches in a honeycomb, a tilted ticket and a chart.</p>
-<div class="code"><pre tabindex="0"><code>cargo run --release --example console</code></pre></div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example console</code></pre><span class="file">Terminal</span></div>
 <p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/console">Code of Console</a></p></div></section>
 
-<section class="example"><div class="window">{{picture settings | A settings window with text fields, a password, a switch, a slider and a list of shortcuts}}</div><div>
-<h2>Settings</h2>
-<p>A form that scrolls: text fields, a password, a switch that turns a slider off, and a list that shrinks as you search it.</p>
-<div class="code"><pre tabindex="0"><code>cargo run --release --example settings</code></pre></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/settings.rs">Code of Settings</a></p></div></section>
-
-<section class="example"><div class="window">{{picture list | A list scrolled to item 50000, a log beside it, and cards that scroll sideways}}</div><div>
-<h2>Lists</h2>
-<p>A hundred thousand rows, a log that stays at its end, and cards that scroll sideways.</p>
-<div class="code"><pre tabindex="0"><code>cargo run --release --example list</code></pre></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/list.rs">Code of Lists</a></p></div></section>
-
-<section class="example"><div class="window">{{picture looks | One Play button in four looks, and a volume knob}}</div><div>
-<h2>Looks</h2>
-<p>The same Play button as a theme, a style and two drawings, and a volume knob made from nothing.</p>
-<div class="code"><pre tabindex="0"><code>cargo run --release --example looks</code></pre></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/looks.rs">Code of Looks</a></p></div></section>
-
-<section class="example"><div class="window">{{picture wheel-picked | A color wheel of 120 slices. An orange one has a line inside its edge, and its number is in the middle}}</div><div>
+<section class="example panel" data-panel><div class="window open">{{picture wheel-picked | A color wheel of 120 slices. An orange one has a line inside its edge, and its number is in the middle}}</div><div>
 <h2>Color wheel</h2>
 <p>120 buttons in the form of slices. The one you pick gets a line, and its number shows in the middle.</p>
-<div class="code"><pre tabindex="0"><code>cd site
-cargo run --release -p kroma-lessons --example wheel</code></pre></div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cd site
+cargo run --release -p kroma-lessons --example wheel</code></pre><span class="file">Terminal</span></div>
 <p><a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/wheel.rs">Code of Color wheel</a></p></div></section>
 
-<section class="example"><div class="window">{{picture focus | A timer as a glowing dial, at 25:00}}</div><div>
+<section class="example panel" data-panel><div class="window">{{picture settings | A settings window with text fields, a password, a switch, a slider and a list of shortcuts}}</div><div>
+<h2>Settings</h2>
+<p>A form that scrolls: text fields, a password, a switch that turns a slider off, and a list that shrinks as you search it.</p>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example settings</code></pre><span class="file">Terminal</span></div>
+<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/settings.rs">Code of Settings</a></p></div></section>
+
+<section class="example panel" data-panel><div class="window">{{picture focus | A timer as a dial with sixty marks, at 50:00}}</div><div>
 <h2>Focus</h2>
 <p>The timer from <a href="tutorials.html">the tutorials</a>, with its tests.</p>
-<div class="code"><pre tabindex="0"><code>cd site
-cargo run --release -p kroma-lessons --example focus</code></pre></div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cd site
+cargo run --release -p kroma-lessons --example focus</code></pre><span class="file">Terminal</span></div>
 <p><a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/focus.rs">Code of Focus</a></p></div></section>
-</div>
+
+<section class="example panel" data-panel><div class="window">{{picture list | A list scrolled to item 50000, a log beside it, and cards that scroll sideways}}</div><div>
+<h2>Lists</h2>
+<p>A hundred thousand rows, a log that stays at its end, and cards that scroll sideways.</p>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example list</code></pre><span class="file">Terminal</span></div>
+<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/list.rs">Code of Lists</a></p></div></section>
+
+<section class="example panel" data-panel><div class="window">{{picture ember | Ember, an editor for game effects with presets, connected nodes, a flame, a color wheel and a timeline}}</div><div>
+<h2>Ember</h2>
+<p>An editor for game effects. Drag the nodes, turn the color wheel, search the presets and play the timeline.</p>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example ember</code></pre><span class="file">Terminal</span></div>
+<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/ember">Code of Ember</a></p></div></section>
+
+<section class="example panel" data-panel><div class="window">{{picture looks | One Play button in four looks, and a volume knob}}</div><div>
+<h2>Looks</h2>
+<p>The same Play button as a theme, a style and two drawings, and a volume knob made from nothing.</p>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example looks</code></pre><span class="file">Terminal</span></div>
+<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/looks.rs">Code of Looks</a></p></div></section>

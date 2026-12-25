@@ -2,8 +2,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use kroma::{Color, Painter, Path, Point, Role, State, Ui};
+use kroma::{Color, Painter, Path, Point, Role, State, Ui, rgb};
 
+/// What is in the middle before anything is chosen.
+const YELLOW: Color = rgb(0xffc928);
 const SIZE: f32 = 640.0;
 const MIDDLE: Point = Point::new(SIZE / 2.0, SIZE / 2.0);
 const HUES: usize = 24;
@@ -27,16 +29,18 @@ const INSIDE: f32 = 5.0;
 const LINE: f32 = 3.0;
 
 fn main() -> kroma::Result {
-    let mut picked = None;
+    let mut chosen = YELLOW;
     kroma::app("Color wheel")
         .size(SIZE + 48.0, SIZE + 48.0)
         .run(move |ui| {
-            let chosen = picked.unwrap_or(ui.theme().accent);
             ui.column(|ui| {
                 for ring in 0..RINGS.len() {
                     for hue in 0..HUES {
-                        let clicked = swatch(ui, ring, hue, chosen);
-                        picked = clicked.or(picked);
+                        if let Some(color) =
+                            swatch(ui, ring, hue, chosen)
+                        {
+                            chosen = color;
+                        }
                     }
                 }
                 middle(ui, chosen);
