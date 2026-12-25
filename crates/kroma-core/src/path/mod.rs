@@ -1,5 +1,6 @@
 //! Shapes of any form, made of lines and curves.
 
+mod cut;
 mod flatten;
 mod shapes;
 mod stroke;

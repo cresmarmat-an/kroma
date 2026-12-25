@@ -175,6 +175,14 @@ impl Area {
         Self::new(x, y, width, height)
     }
 
+    /// Whether the two areas share at least a point, even if one of them has no width or height.
+    pub(crate) fn meets(self, other: Self) -> bool {
+        self.x <= other.right()
+            && other.x <= self.right()
+            && self.y <= other.bottom()
+            && other.y <= self.bottom()
+    }
+
     /// The shortest distance from a point to this area. Zero inside.
     pub fn distance_to(self, point: Point) -> f32 {
         let dx = (self.x - point.x).max(point.x - self.right()).max(0.0);
