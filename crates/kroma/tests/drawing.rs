@@ -156,14 +156,29 @@ fn round_cuts_apply_to_everything_inside() -> Result<(), TestError> {
     Ok(())
 }
 
-#[test]
-fn pictures_fill_any_form_without_being_squeezed() -> Result<(), TestError> {
-    // Twice as wide as tall: the left half is red and the right half is blue.
+/// Twice as wide as tall: the left half is red and the right half is blue.
+fn red_and_blue() -> Image {
     let half = |color: [u8; 4]| std::iter::repeat_n(color, 20).flatten();
     let row: Vec<u8> = half([255, 0, 0, 255])
         .chain(half([0, 0, 255, 255]))
         .collect();
-    let image = Image::from_rgba(40, 20, row.repeat(20)).expect("the size is right");
+    Image::from_rgba(40, 20, row.repeat(20)).expect("the size is right")
+}
+
+#[test]
+fn a_look_chooses_which_part_of_a_picture_shows() -> Result<(), TestError> {
+    let image = red_and_blue();
+    let picture = draw(move |paint| {
+        let area = Area::new(-100.0, 0.0, 200.0, 100.0);
+        paint.picture_over(&Path::circle((50.0, 50.0), 40.0), &image, area);
+    })?;
+    check(&picture, &[(15, 50, BLUE), (85, 50, BLUE), (5, 5, BLACK)]);
+    Ok(())
+}
+
+#[test]
+fn pictures_fill_any_form_without_being_squeezed() -> Result<(), TestError> {
+    let image = red_and_blue();
     let picture = draw(move |paint| {
         paint.picture(&Path::circle((50.0, 50.0), 40.0), &image);
     })?;

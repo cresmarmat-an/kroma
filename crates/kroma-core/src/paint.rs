@@ -369,8 +369,16 @@ impl Painter<'_> {
 
     /// Fills a shape of any form with a picture. What doesn't fit is cut off, not squeezed.
     pub fn picture(&mut self, path: &Path, image: &Image) {
+        self.picture_over(path, image, image.cover(path.bounds()));
+    }
+
+    /**
+        Fills a shape of any form with the part of a picture that lies behind it, when the whole
+        picture is stretched over `area`. That lets a look choose which part shows.
+    */
+    pub fn picture_over(&mut self, path: &Path, image: &Image, area: Area) {
         self.push(Drawing::Cutout {
-            area: image.cover(path.bounds()),
+            area,
             image: image.clone(),
             path: path.clone(),
             opacity: self.opacity,
