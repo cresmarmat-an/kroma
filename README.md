@@ -12,19 +12,29 @@
 <p align="center">An easy UI framework in Rust, for apps and tools of every kind.</p>
 
 <p align="center">
-  <img src="assets/ember.png" alt="Ember, an editor for game effects: presets on the left, connected boxes with a burning campfire in the middle, a color wheel and sliders on the right, and a timeline below" width="100%" />
+  <img src="assets/leadline.jpg" alt="Leadline, a dive planner: jellyfish behind moving water, a map of dive places, two sea photos, and a round yellow Dive button that the panels curve around" width="100%" />
 </p>
 
 <p align="center">
-  <img src="assets/ember-nodes.png" alt="Close-up of three connected boxes: waves of noise, turbulence values, and a violet color strip" width="32%" />
-  <img src="assets/ember-output.png" alt="Close-up of a teal flame" width="32%" />
-  <img src="assets/ember-wheel.png" alt="Close-up of four colors above a color wheel" width="32%" />
+  <img src="assets/leadline-drag.webp" alt="The Dive button is dragged over the water and between the panels. The panels make way for it, and the water ripples" width="49%" />
+  <img src="assets/leadline-dive.webp" alt="The sea rises over a rocky island as the dive begins, and the light fades" width="49%" />
 </p>
 
-This app is made with Kroma. You can run it yourself, and everything in it works.
+<p align="center">
+  <sub>
+    Photos by RaDu GaLaN (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>),
+    Jim Coleman (<a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>) and
+    sigisagi (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>), cut and moved by Kroma.
+    Each photo keeps its own license.
+    <a href="crates/kroma/examples/leadline/photos/CREDITS.md">More about the photos</a>
+  </sub>
+</p>
+
+This dive planner is made with Kroma. You can run it yourself, and everything in it works.
 
 - **Easy:** a small app is about ten lines of code.
-- **Your own look:** change the colors, use any font, or draw every button yourself.
+- **Your own look:** change the colors, use any font, draw every button yourself, or bring your own
+  shaders.
 - **Light:** when nothing changes on the screen, your app rests.
 
 ## Your first app
@@ -55,10 +65,11 @@ You need [Rust](https://rust-lang.org/tools/install) 1.96 or newer. Download thi
 terminal in its folder, and run:
 
 ```sh
-cargo run --release --example ember
+cargo run --release --example leadline
 ```
 
-Change `ember` to `counter`, `settings`, `list`, `fonts`, `looks` or `console` to see the others.
+Change `leadline` to `ember`, `counter`, `settings`, `list`, `fonts`, `looks` or `console` to see the
+others.
 
 ## What works today
 
@@ -69,7 +80,7 @@ Kroma is new. It can still change, so don't build a finished product on it yet.
 | Windows | Works |
 | Linux | Works |
 | Android | Early test |
-| macOS | Not tried yet |
+| macOS | Early test, works on Apple chips |
 | iPhone | Early test, not working yet |
 
 **Ready:** text, text fields, buttons, switches, sliders, pictures, scrolling, long lists, themes
