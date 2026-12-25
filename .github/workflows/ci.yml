@@ -108,8 +108,8 @@ jobs:
         shell: pwsh
         run: |
           # The counter's light background, the yellow button, a dark cell, the space between
-          # the panels, and the check's card.
-          $programs = @{ counter = 'F6F6F8'; looks = 'FFC857'; console = '171A2E'; leadline = '26292B'; 'kroma-check' = '1E1E23' }
+          # the panels, the theater's pink paper, and the check's card.
+          $programs = @{ counter = 'F6F6F8'; looks = 'FFC857'; console = '171A2E'; leadline = '26292B'; playhouse = 'F4B6C4'; 'kroma-check' = '1E1E23' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
       - uses: actions/upload-artifact@v7

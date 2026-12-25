@@ -617,8 +617,9 @@ impl Engine {
             };
             let mut painter = brush.painter(node, &place, window);
             if place.clip.is_none() {
-                // One cut has to do, and one that was asked for matters more than this one.
-                painter.clip = spilled.inside(&window);
+                // One cut has to do, and one that was asked for matters more than this one. What is
+                // outside the window can't show anyway, and cutting there would lose round corners.
+                painter.clip = spilled;
             }
             element.look.draw(&mut painter, &state);
             if state.focused && !element.look.draws_focus() {

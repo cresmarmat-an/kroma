@@ -5,6 +5,7 @@ use crate::builder::ElementRef;
 use crate::color::{BLACK, WHITE};
 use crate::edit::TextLine;
 use crate::input::{Key, Pointer};
+use crate::layout::Length;
 use crate::look::label_look;
 use crate::paint::Drawing;
 use crate::path::Path;
@@ -175,6 +176,28 @@ fn a_look_can_not_paint_over_its_neighbors() {
     let frame = frame(&mut engine, &mut view);
     let greedy = frame.primitives.last().expect("the look drew a shape");
     assert_eq!(greedy.clip.area, Area::new(16.0, 16.0, 76.0, 36.0));
+}
+
+#[test]
+fn a_round_cut_stays_round_at_the_edge_of_the_window() {
+    let mut engine = Engine::new(Theme::dark());
+    let round = |paint: &mut Painter, state: &State| {
+        paint.clipped(state.area, 40.0, |paint| paint.rect(state.area, WHITE));
+    };
+    let mut view = |ui: &mut Builder| {
+        let mut element = Element::new("disc", Role::Image, "Disc");
+        element.look = Rc::new(round);
+        element.layout = BoxLayout {
+            place: Some(Point::new(-60.0, -60.0)),
+            width: Length::Px(80.0),
+            height: Length::Px(80.0),
+            ..BoxLayout::default()
+        };
+        ui.add(element);
+    };
+    let frame = frame(&mut engine, &mut view);
+    let disc = frame.primitives.last().expect("the look drew a shape");
+    assert_eq!(disc.clip.radius, 40.0);
 }
 
 #[test]
