@@ -10,11 +10,16 @@
         android:extractNativeLibs="true"
         android:label="Kroma check"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar.Fullscreen">
+        <!--
+            Android replaces the screen of a running app when the phone's look changes. Kroma ends
+            the process then, and without stateNotNeeded Android would close the app for good.
+        -->
         <activity
             android:name=".LabActivity"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment"
             android:exported="true"
             android:screenOrientation="portrait"
+            android:stateNotNeeded="true"
             android:windowSoftInputMode="stateHidden|adjustNothing">
             <meta-data android:name="android.app.lib_name" android:value="kroma_lab" />
             <intent-filter>

@@ -73,6 +73,21 @@ def wait_until_drawn():
     raise RuntimeError(f"the phone check drew nothing in {SECONDS_TO_OPEN} s")
 
 
+def process_id():
+    """The number of the app's process, or None while it isn't running."""
+    found = subprocess.run(["adb", "shell", "pidof", APP], capture_output=True).stdout.split()
+    return found[0].decode() if found else None
+
+
+def wait_until_replaced(old):
+    deadline = time.monotonic() + SECONDS_TO_OPEN
+    while time.monotonic() < deadline:
+        if process_id() not in (None, old):
+            return
+        time.sleep(1)
+    raise RuntimeError(f"Android didn't start the app again in {SECONDS_TO_OPEN} s")
+
+
 def explain(folder):
     """Prints what the phone showed and said, for someone who can only read the log."""
     save_picture(folder, "failed")
@@ -83,13 +98,13 @@ def explain(folder):
     print(f"screen {screen.width}x{screen.height}, most common colors {colors.most_common(6)}")
     windows = adb("shell", "dumpsys", "window").decode(errors="replace")
     print("\n".join(line for line in windows.splitlines() if "mCurrentFocus" in line))
-    process = subprocess.run(["adb", "shell", "pidof", APP], capture_output=True).stdout.split()
+    process = process_id()
     print("the app is running" if process else "the app is gone")
     if process:
         # Where each of the app's threads is stuck. Only an emulator lets anyone look.
         subprocess.run(["adb", "root"], capture_output=True)
         adb("wait-for-device")
-        stacks = adb("shell", "debuggerd", "-b", process[0].decode()).decode(errors="replace")
+        stacks = adb("shell", "debuggerd", "-b", process).decode(errors="replace")
         print(stacks[:STACK_LETTERS])
     # Android keeps the reason for every end of an app, also when nothing was written down.
     print(adb("shell", "dumpsys", "activity", "exit-info", APP).decode(errors="replace"))
@@ -113,14 +128,15 @@ def leave_and_return():
 def survive_a_new_look():
     """A change to the phone's own look makes Android replace the screen of a running app.
 
-    Android then waits for the old one to end, and once waited forever.
+    Android then waits for the old one to end, and once waited forever. It must also bring the app
+    back by itself, so nothing here opens it again. A new phone does this in its first minutes.
     """
     for state in ["enable", "disable"]:
+        old = process_id()
         adb("shell", "cmd", "overlay", state, "--user", "0", ANY_LOOK)
-        time.sleep(SECONDS_TO_LEAVE)
-        adb("shell", "am", "start", "-W", "-n", f"{APP}/.LabActivity")
+        wait_until_replaced(old)
         wait_until_drawn()
-    print("it came back after the phone's look changed")
+    print("it came back by itself after the phone's look changed")
 
 
 def try_out(apk, folder):
