@@ -136,51 +136,74 @@ pub(crate) struct Screen {
 }
 
 impl Batches {
-    /// Rebuilds the lists. Fails when something doesn't fit the atlas, which then has to change.
+    /**
+        Rebuilds the lists. When something doesn't fit the atlas, they end right before it, and the
+        answer says how many things they hold.
+    */
     pub fn fill(
         &mut self,
         primitives: &[Primitive],
         screen: Screen,
         tools: &mut Tools,
-    ) -> Result<(), Full> {
+    ) -> Result<(), Stuck> {
         self.bytes.clear();
         self.batches.clear();
         self.gradients.clear();
-        for primitive in primitives {
-            let place = Place::new(primitive, screen);
-            match &primitive.drawing {
-                Drawing::Shape(shape) => self.shape(shape, &place),
-                Drawing::Text { text, origin, fill } => {
-                    self.text(text, *origin, fill, &place, tools)?;
+        for (done, primitive) in primitives.iter().enumerate() {
+            let (bytes, batches) = (self.bytes.len(), self.batches.len());
+            let last = self.batches.last().cloned();
+            if let Err(full) = self.add(primitive, screen, tools) {
+                // Half of a text may be in the lists already.
+                self.bytes.truncate(bytes);
+                self.batches.truncate(batches);
+                if let (Some(batch), Some(before)) = (self.batches.last_mut(), last) {
+                    *batch = before;
                 }
-                Drawing::Path { path, stroke, fill } => {
-                    if !fill.is_invisible() {
-                        let paint = self.gradients.paint(fill, || path.bounds(), &place.space);
-                        self.mask(path, *stroke, Ink::Paint(paint), &place, tools)?;
-                    }
+                return Err(Stuck { done, full });
+            }
+        }
+        Ok(())
+    }
+
+    fn add(
+        &mut self,
+        primitive: &Primitive,
+        screen: Screen,
+        tools: &mut Tools,
+    ) -> Result<(), Full> {
+        let place = Place::new(primitive, screen);
+        match &primitive.drawing {
+            Drawing::Shape(shape) => self.shape(shape, &place),
+            Drawing::Text { text, origin, fill } => {
+                self.text(text, *origin, fill, &place, tools)?;
+            }
+            Drawing::Path { path, stroke, fill } => {
+                if !fill.is_invisible() {
+                    let paint = self.gradients.paint(fill, || path.bounds(), &place.space);
+                    self.mask(path, *stroke, Ink::Paint(paint), &place, tools)?;
                 }
-                Drawing::Image {
-                    image,
-                    area,
-                    radius,
-                    opacity,
-                } => {
-                    let area = place.space.area(*area);
-                    let instance = Instance {
-                        radius: radius * place.space.zoom,
-                        ..Instance::new(Kind::Picture, area, Paint::picture(area, *opacity))
-                    };
-                    self.push(&instance, &place, Some(image.id()));
-                }
-                Drawing::Cutout {
-                    image,
-                    area,
-                    path,
-                    opacity,
-                } => {
-                    let paint = Paint::picture(place.space.area(*area), *opacity);
-                    self.mask(path, None, Ink::Picture(paint, image.id()), &place, tools)?;
-                }
+            }
+            Drawing::Image {
+                image,
+                area,
+                radius,
+                opacity,
+            } => {
+                let area = place.space.area(*area);
+                let instance = Instance {
+                    radius: radius * place.space.zoom,
+                    ..Instance::new(Kind::Picture, area, Paint::picture(area, *opacity))
+                };
+                self.push(&instance, &place, Some(image.id()));
+            }
+            Drawing::Cutout {
+                image,
+                area,
+                path,
+                opacity,
+            } => {
+                let paint = Paint::picture(place.space.area(*area), *opacity);
+                self.mask(path, None, Ink::Picture(paint, image.id()), &place, tools)?;
             }
         }
         Ok(())
@@ -226,10 +249,7 @@ impl Batches {
             Ink::Picture(paint, picture) => (Kind::Cutout, paint, Some(picture)),
         };
         let is_straight = !space.is_turned();
-        let patches = match tools.atlas.mask(tools.queue, &job, is_straight) {
-            Err(_) if tools.leaves_out => return Ok(()),
-            result => result?,
-        };
+        let patches = tools.atlas.mask(tools.queue, &job, is_straight)?;
         for patch in patches.iter() {
             let piece = &patch.piece;
             let area = if patches.len() == 1 && !job.is_exact() {
@@ -276,11 +296,7 @@ impl Batches {
                     glyph: glyph.id,
                     shift,
                 };
-                let spot = match tools.atlas.letter(tools.queue, tools.engine, key) {
-                    Err(_) if tools.leaves_out => None,
-                    result => result?,
-                };
-                if let Some(spot) = spot {
+                if let Some(spot) = tools.atlas.letter(tools.queue, tools.engine, key)? {
                     self.push(&letter(&spot, at, zoom / drawn, paint), place, None);
                 }
             }
@@ -347,8 +363,14 @@ pub(crate) struct Tools<'a> {
     pub atlas: &'a mut Atlas,
     pub queue: &'a wgpu::Queue,
     pub engine: &'a mut dyn TextEngine,
-    /// Whether to leave out what doesn't fit instead of asking for more room.
-    pub leaves_out: bool,
+}
+
+/// The atlas had no room for something.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stuck {
+    /// How many things came before it and are in the lists.
+    pub done: usize,
+    pub full: Full,
 }
 
 /// Four sizes between a letter and one twice as large.

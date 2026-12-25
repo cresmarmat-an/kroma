@@ -473,9 +473,9 @@ impl Clip {
         let high = onto_self(Point::new(area.right(), area.bottom()));
         let outside_area = Area::around(&[low, high]);
         let area = self.area.intersect(outside_area);
-        let radius = if area == self.area {
+        let radius = if is_nearly(area, self.area) {
             self.radius
-        } else if area == outside_area {
+        } else if is_nearly(area, outside_area) {
             outside.radius * outside.transform.scale / self.transform.scale
         } else {
             // Some corners are new, and rounding those would cut off too much.
@@ -487,6 +487,19 @@ impl Clip {
             ..self
         }
     }
+}
+
+/// Whether two areas only differ by what rounding numbers leaves behind.
+fn is_nearly(one: Area, other: Area) -> bool {
+    const SLACK: f32 = 0.01;
+    [
+        one.x - other.x,
+        one.y - other.y,
+        one.right() - other.right(),
+        one.bottom() - other.bottom(),
+    ]
+    .iter()
+    .all(|apart| apart.abs() < SLACK)
 }
 
 #[cfg(test)]
@@ -508,6 +521,19 @@ mod tests {
         let twice = Transform::around(Point::default(), 2.0, 0.0);
         let inside = clip(Area::new(2.0, 2.0, 10.0, 10.0), twice).inside(&outside);
         assert_eq!(inside.area, Area::new(2.0, 2.0, 3.0, 3.0));
+    }
+
+    #[test]
+    fn a_round_clip_stays_round_anywhere_in_a_larger_one() {
+        let outside = clip(Area::new(0.0, 0.0, 1440.0, 900.0), STILL);
+        for step in 0..1000 {
+            let place = step as f32 * 1.337 + 0.1;
+            let round = Clip {
+                radius: 17.0,
+                ..clip(Area::new(place, place * 0.6, 34.3, 34.3), STILL)
+            };
+            assert_eq!(round.inside(&outside).radius, 17.0, "at {place}");
+        }
     }
 
     #[test]

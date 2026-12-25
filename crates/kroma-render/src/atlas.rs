@@ -268,35 +268,40 @@ impl Atlas {
         Ok([x, y, x, y])
     }
 
-    /**
-        Makes room by forgetting old pictures, on a larger page if `larger` says so. Returns false
-        when the page is as large as it may be.
-    */
-    pub fn make_room(&mut self, device: &wgpu::Device, full: Full, larger: bool) -> bool {
-        let largest = match full {
-            Full::Letters => LARGEST_LETTERS,
-            Full::Masks => LARGEST_MASKS,
-        };
-        let limit = device.limits().max_texture_dimension_2d.min(largest);
+    /// Makes room by forgetting old pictures, on a larger page if `larger` says so.
+    pub fn make_room(&mut self, device: &wgpu::Device, full: Full, larger: bool) {
+        let limit = largest_side(device, full);
         let next = |page: &Page| {
             let side = if larger { page.side * 2 } else { page.side };
             side.min(limit)
         };
         match full {
             Full::Letters => {
-                let could_grow = self.plain.side < limit || self.colored.side < limit;
                 self.plain = Page::new(device, next(&self.plain), PLAIN_FORMAT);
                 self.colored = Page::new(device, next(&self.colored), COLORED_FORMAT);
                 self.letters.clear();
-                could_grow
             }
             Full::Masks => {
-                let could_grow = self.mask_page.side < limit;
                 self.mask_page = Page::new(device, next(&self.mask_page), PLAIN_FORMAT);
                 self.masks.clear();
                 self.covered = None;
-                could_grow
             }
         }
     }
+
+    pub fn can_grow(&self, device: &wgpu::Device, full: Full) -> bool {
+        let limit = largest_side(device, full);
+        match full {
+            Full::Letters => self.plain.side < limit || self.colored.side < limit,
+            Full::Masks => self.mask_page.side < limit,
+        }
+    }
+}
+
+fn largest_side(device: &wgpu::Device, full: Full) -> u32 {
+    let largest = match full {
+        Full::Letters => LARGEST_LETTERS,
+        Full::Masks => LARGEST_MASKS,
+    };
+    device.limits().max_texture_dimension_2d.min(largest)
 }

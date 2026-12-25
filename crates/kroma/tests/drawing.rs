@@ -278,9 +278,9 @@ fn many_different_paths_keep_showing() -> Result<(), TestError> {
     Ok(())
 }
 
-/// Shapes that need more room than there is are left out one by one, and what comes later shows.
+/// Shapes that need more room than the GPU has at once are drawn in rounds, and none is missing.
 #[test]
-fn a_page_with_too_many_shapes_still_ends_well() -> Result<(), TestError> {
+fn a_page_with_too_many_shapes_is_drawn_in_rounds() -> Result<(), TestError> {
     /// Each takes the room of the whole window, and all of them more than the GPU has.
     const COUNT: usize = 80;
     const WINDOW: f32 = 1000.0;
@@ -291,22 +291,31 @@ fn a_page_with_too_many_shapes_still_ends_well() -> Result<(), TestError> {
                 |paint: &mut Painter, canvas: &State| {
                     paint.rect(canvas.area, BLACK);
                     for number in 0..COUNT {
-                        let shift = number as f32 * 0.3;
+                        let shift = number as f32 * 0.01;
                         let mut comb = vec![Point::new(0.0, WINDOW)];
                         for tooth in 0..200 {
                             let x = tooth as f32 * 5.0 + shift;
                             comb.push(Point::new(x, WINDOW));
                             comb.push(Point::new(x + 2.5, 20.0));
                         }
-                        paint.fill(&Path::polygon(&comb), WHITE);
+                        paint.fill(
+                            &Path::polygon(&comb),
+                            if number % 2 == 0 { WHITE } else { BLUE },
+                        );
+                        // One dot after each shape says that it was reached.
+                        let dot = Area::new(number as f32 * 12.0, 0.0, 10.0, 10.0);
+                        paint.fill(&Path::rounded(dot, [2.0; 4]), RED);
                     }
-                    paint.rect(Area::new(0.0, 0.0, 10.0, 10.0), RED);
                 },
             );
         });
     })
     .window(WINDOW, WINDOW, 1.0);
     let picture = app.screenshot()?;
-    check(&picture, &[(5, 5, RED)]);
+    for number in 0..COUNT as u32 {
+        check(&picture, &[(number * 12 + 5, 5, RED)]);
+    }
+    // The last shape lies over all others.
+    check(&picture, &[(1, 990, BLUE)]);
     Ok(())
 }
