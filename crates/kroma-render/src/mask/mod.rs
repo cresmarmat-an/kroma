@@ -3,6 +3,7 @@
 mod inside;
 mod line;
 mod pieces;
+mod tiles;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -10,6 +11,7 @@ use kroma_core::geometry::{Area, Point};
 use kroma_core::path::{Corners, Path, Step, Stroke};
 
 pub(crate) use pieces::{Look, Piece};
+pub(crate) use tiles::Tile;
 
 /// Corners of a path are kept to this part of a pixel. Finer steps would not be visible.
 const STEPS_PER_PIXEL: f32 = 32.0;
@@ -94,6 +96,16 @@ impl Job {
     /// Whether one pixel of the mask is one pixel of the screen.
     pub fn is_exact(&self) -> bool {
         self.detail == 1.0
+    }
+
+    /// The mask in squares that can be drawn one by one. Only for large shapes.
+    pub fn tiles(&self) -> Option<Vec<Tile>> {
+        let (width, height) = self.size();
+        let is_large = width * height > pieces::SMALL as usize;
+        (self.stroke.is_none() && is_large).then(|| {
+            let outline = self.path.outline(1.0);
+            tiles::tiles(&outline, self.path.is_even_odd(), width, height)
+        })
     }
 
     /// Draws the mask.

@@ -21,10 +21,20 @@ pub(crate) struct Piece {
     pub look: Look,
 }
 
-const SIDE: u32 = 64;
+pub(super) const SIDE: u32 = 64;
 /// Cutting a mask up to this large would cost more than it saves.
-const SMALL: u32 = SIDE * SIDE * 3;
+pub(super) const SMALL: u32 = SIDE * SIDE * 3;
 const COVERED: u8 = 255;
+
+/// Makes a full piece longer by a full one right behind it, and says if that was possible.
+pub(super) fn join(last: &mut Piece, next: &Piece) -> bool {
+    let is_behind = last.top == next.top && last.left + last.width == next.left;
+    let is_full = last.look == Look::Full && next.look == Look::Full;
+    if is_behind && is_full {
+        last.width += next.width;
+    }
+    is_behind && is_full
+}
 
 impl Mask {
     /// The mask in one piece.
@@ -51,22 +61,15 @@ impl Mask {
                 let Some(look) = self.look_at(left, top, width, height) else {
                     continue;
                 };
-                match pieces.last_mut() {
-                    Some(last)
-                        if look == Look::Full
-                            && last.look == Look::Full
-                            && last.top == top
-                            && last.left + last.width == left =>
-                    {
-                        last.width += width;
-                    }
-                    _ => pieces.push(Piece {
-                        left,
-                        top,
-                        width,
-                        height,
-                        look,
-                    }),
+                let piece = Piece {
+                    left,
+                    top,
+                    width,
+                    height,
+                    look,
+                };
+                if !pieces.last_mut().is_some_and(|last| join(last, &piece)) {
+                    pieces.push(piece);
                 }
             }
         }

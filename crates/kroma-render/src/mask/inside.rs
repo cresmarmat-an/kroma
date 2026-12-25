@@ -11,34 +11,46 @@ use super::byte;
     left to right, that is how often the path runs around a pixel, with exact shares at the edges.
 */
 pub(super) fn cover(outline: &Outline, even_odd: bool, width: usize, height: usize) -> Vec<u8> {
+    let turns = vec![0.0; height];
+    cover_lines(outline.closed_lines(), &turns, even_odd, width, height)
+}
+
+/// The same for any lines. `turns` says how often the path runs around the left end of each row.
+pub(super) fn cover_lines(
+    lines: impl Iterator<Item = (Point, Point)>,
+    turns: &[f32],
+    even_odd: bool,
+    width: usize,
+    height: usize,
+) -> Vec<u8> {
     let mut rows = Rows {
         // One more on each row, for what a line leaves to the pixel on its right.
         changes: vec![0.0; (width + 1) * height],
         width,
         height,
     };
-    for (from, to) in outline.closed_lines() {
+    for (from, to) in lines {
         rows.add(from, to);
     }
-    let covered = if even_odd { every_other } else { any_turn };
     let mut pixels = Vec::with_capacity(width * height);
-    for row in rows.changes.chunks_exact(width + 1) {
-        let mut turns = 0.0;
+    for (row, turns) in rows.changes.chunks_exact(width + 1).zip(turns) {
+        let mut turns = *turns;
         pixels.extend(row[..width].iter().map(|change| {
             turns += change;
-            byte(covered(turns))
+            byte(share(turns, even_odd))
         }));
     }
     pixels
 }
 
-fn any_turn(turns: f32) -> f32 {
-    turns.abs().min(1.0)
-}
-
-fn every_other(turns: f32) -> f32 {
-    let rest = turns.abs() % 2.0;
-    rest.min(2.0 - rest)
+/// How much of a pixel is covered that the path runs around so often.
+pub(super) fn share(turns: f32, even_odd: bool) -> f32 {
+    if even_odd {
+        let rest = turns.abs() % 2.0;
+        rest.min(2.0 - rest)
+    } else {
+        turns.abs().min(1.0)
+    }
 }
 
 struct Rows {

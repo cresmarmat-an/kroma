@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use kroma_core::text::TextEngine;
 
-use crate::mask::{Job, Look, Piece};
+use crate::mask::{Job, Look, Piece, Tile};
 use crate::packer::Packer;
 
 /// A letter at one size and one position within a pixel.
@@ -90,6 +90,18 @@ impl Page {
         }
     }
 
+    /// Forgets everything in it, and doubles its side if it should be `larger`.
+    fn empty(&mut self, device: &wgpu::Device, larger: bool, limit: u32) {
+        let side = if larger { self.side * 2 } else { self.side };
+        let side = side.min(limit);
+        if side == self.side {
+            // Frames before this one have been handed to the GPU, so it can be written over.
+            self.packer = Packer::new(side);
+        } else {
+            *self = Self::new(device, side, self.texture.format());
+        }
+    }
+
     /// Finds room for a picture and gives its left, top, right and bottom, from 0 to 1.
     fn put(
         &mut self,
@@ -141,6 +153,8 @@ pub(crate) struct Atlas {
     letters: HashMap<GlyphKey, Option<Spot>>,
     mask_page: Page,
     masks: HashMap<MaskKey, Rc<[Patch]>>,
+    /// Where the squares of large shapes are, which many masks of one moving shape share.
+    tiles: HashMap<u64, [f32; 4]>,
     /// The middle of a few covered pixels, which every full piece shows.
     covered: Option<[f32; 4]>,
 }
@@ -163,6 +177,7 @@ impl Atlas {
             letters: HashMap::new(),
             mask_page: Page::new(device, FIRST_SIDE / 2, PLAIN_FORMAT),
             masks: HashMap::new(),
+            tiles: HashMap::new(),
             covered: None,
         }
     }
@@ -224,9 +239,50 @@ impl Atlas {
         if let Some(patches) = self.masks.get(&key) {
             return Ok(patches.clone());
         }
+        let tiles = if key.1 { job.tiles() } else { None };
+        let patches: Rc<[Patch]> = match tiles {
+            Some(tiles) => self.put_tiles(queue, tiles)?.into(),
+            None => self.put_pieces(queue, job, key.1)?.into(),
+        };
+        self.masks.insert(key, patches.clone());
+        Ok(patches)
+    }
+
+    /// Draws the squares of a large shape that are new.
+    fn put_tiles(&mut self, queue: &wgpu::Queue, tiles: Vec<Tile>) -> Result<Vec<Patch>, Full> {
+        let mut patches = Vec::with_capacity(tiles.len());
+        for Tile { piece, ink } in tiles {
+            let texture = match ink {
+                None => self.covered(queue)?,
+                Some(ink) => match self.tiles.get(&ink.key) {
+                    Some(texture) => *texture,
+                    None => {
+                        let pixels = ink.draw();
+                        let texture = self.put_mask(queue, piece.width, piece.height, &pixels)?;
+                        self.tiles.insert(ink.key, texture);
+                        texture
+                    }
+                },
+            };
+            patches.push(Patch { piece, texture });
+        }
+        Ok(patches)
+    }
+
+    /// Draws a whole mask, and cuts it into pieces if it may be cut.
+    fn put_pieces(
+        &mut self,
+        queue: &wgpu::Queue,
+        job: &Job,
+        in_pieces: bool,
+    ) -> Result<Vec<Patch>, Full> {
         let mask = job.draw();
-        let pieces = if key.1 { mask.pieces() } else { mask.whole() };
-        let patches: Result<Vec<Patch>, Full> = pieces
+        let pieces = if in_pieces {
+            mask.pieces()
+        } else {
+            mask.whole()
+        };
+        pieces
             .into_iter()
             .map(|piece| {
                 let texture = match piece.look {
@@ -238,10 +294,7 @@ impl Atlas {
                 };
                 Ok(Patch { piece, texture })
             })
-            .collect();
-        let patches: Rc<[Patch]> = patches?.into();
-        self.masks.insert(key, patches.clone());
-        Ok(patches)
+            .collect()
     }
 
     fn put_mask(
@@ -271,19 +324,16 @@ impl Atlas {
     /// Makes room by forgetting old pictures, on a larger page if `larger` says so.
     pub fn make_room(&mut self, device: &wgpu::Device, full: Full, larger: bool) {
         let limit = largest_side(device, full);
-        let next = |page: &Page| {
-            let side = if larger { page.side * 2 } else { page.side };
-            side.min(limit)
-        };
         match full {
             Full::Letters => {
-                self.plain = Page::new(device, next(&self.plain), PLAIN_FORMAT);
-                self.colored = Page::new(device, next(&self.colored), COLORED_FORMAT);
+                self.plain.empty(device, larger, limit);
+                self.colored.empty(device, larger, limit);
                 self.letters.clear();
             }
             Full::Masks => {
-                self.mask_page = Page::new(device, next(&self.mask_page), PLAIN_FORMAT);
+                self.mask_page.empty(device, larger, limit);
                 self.masks.clear();
+                self.tiles.clear();
                 self.covered = None;
             }
         }
