@@ -27,9 +27,9 @@ HEADER_BYTES = 16
 # Where things are, as shares of the screen's width and height.
 TYPING_FIELD = (0.5, 0.15)
 TYPING_FIELD_ENDS = 0.21
-LOG_LINES = 80
+LOG_LINES = 160
 STACK_LETTERS = 24_000
-LOG_WORDS = [APP, "Rust", "AndroidRuntime", "DEBUG", "kroma", "ulkan"]
+LOG_WORDS = [APP, "Rust", "AndroidRuntime", "DEBUG", "/vulkan", "Fatal signal", "onfiguration"]
 MIDDLE_ROW_KEYS = [(0.2, 0.83), (0.4, 0.83), (0.6, 0.83)]
 
 
@@ -91,7 +91,9 @@ def explain(folder):
         adb("wait-for-device")
         stacks = adb("shell", "debuggerd", "-b", process[0].decode()).decode(errors="replace")
         print(stacks[:STACK_LETTERS])
-    log = adb("logcat", "-d", "-v", "brief").decode(errors="replace").splitlines()
+    # Android keeps the reason for every end of an app, also when nothing was written down.
+    print(adb("shell", "dumpsys", "activity", "exit-info", APP).decode(errors="replace"))
+    log = adb("logcat", "-d", "-v", "time").decode(errors="replace").splitlines()
     told = [line for line in log if any(word in line for word in LOG_WORDS)]
     print("\n".join(told[-LOG_LINES:]))
 
