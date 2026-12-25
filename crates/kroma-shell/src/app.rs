@@ -236,6 +236,11 @@ impl App {
     }
 
     fn fail(&mut self, events: &ActiveEventLoop, error: ShellError) {
+        // The window library never returns on iOS, so the app would stay open with a black screen.
+        if cfg!(target_os = "ios") {
+            eprintln!("kroma: {error}");
+            std::process::exit(1);
+        }
         self.outcome = Err(error);
         events.exit();
     }

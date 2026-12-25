@@ -43,7 +43,7 @@ if ! look_for iphone-1-opened "Sign in"; then
     echo "What the app said:"
     cat "$pictures/iphone.log"
     echo "What the app is doing:"
-    sample settings 2 -mayDie | sed -n '1,70p' || true
+    sample settings 2 -mayDie 2> /dev/null | sed -n '1,70p' || echo "Nothing. It has ended."
     echo "What the phone wrote about it:"
     xcrun simctl spawn booted log show --last 4m --style compact \
         --predicate 'process == "settings"' | cut -c 1-220 | tail -60 || true
