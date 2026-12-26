@@ -58,7 +58,7 @@ This opens a window with a number and a button. Each click adds one.
 To use Kroma in your own project, you need [Rust](https://rust-lang.org/tools/install) 1.96 or newer:
 
 ```sh
-cargo add kroma --git https://github.com/cresmarmat-an/kroma
+cargo add kroma --git https://github.com/cresmarmat-an/kroma --tag v0.1.0
 ```
 
 [The website](https://cresmarmat-an.github.io/kroma/) has tutorials that start from here.
