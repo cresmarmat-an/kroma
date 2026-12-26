@@ -10,7 +10,8 @@ for name in kroma egui iced slint gpui; do (cd $name && cargo build --release); 
 
 Measured on December 24, 2026, on Linux with X11, on a rented 4-core computer with no graphics
 card. All five drew on the processor, so expect other numbers on a real PC. Differences of a few
-milliseconds or megabytes are noise.
+milliseconds or megabytes are noise. Kroma was measured again on December 26 for version 0.1.0, and
+only its size and its crates changed.
 
 | | Kroma 0.1 | egui 0.38 | iced 0.14 | Slint 1.19 | GPUI 0.3 |
 | --- | --- | --- | --- | --- | --- |
@@ -18,9 +19,9 @@ milliseconds or megabytes are noise.
 | First letters on screen | 77 ms | 86 ms | 97 ms | 98 ms | 118 ms |
 | Processor time in 10 s at rest | 0 ms | 0 ms | 0 to 10 ms | 0 ms | 0 to 30 ms |
 | Memory of its own | 36 MB | 38 MB | 37 MB | 49 MB | 45 MB |
-| Program size | 12.0 MB | 15.2 MB | 10.9 MB | 15.9 MB | 19.6 MB |
+| Program size | 12.7 MB | 15.2 MB | 10.9 MB | 15.9 MB | 19.6 MB |
 | Outside crates on Windows | 139 | 180 | 165 | 249 | 259 |
-| Outside crates on Linux | 238 | 281 | 243 | 348 | 441 |
+| Outside crates on Linux | 239 | 281 | 243 | 348 | 441 |
 
 Lines leave out blanks, comments and the window size. Crates count each version once, with
 default features, and include build scripts.

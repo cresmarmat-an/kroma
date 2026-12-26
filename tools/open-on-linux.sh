@@ -10,7 +10,13 @@ shift 2
 least_pixels=2000
 # In hundredths of a second, during five seconds of rest.
 most_work=50
+most_looks=40
 mkdir -p "$pictures"
+
+# How many pixels of a picture have exactly this color.
+count() {
+    convert "$1" -fill black +opaque "#$2" -fill white -opaque "#$2" -format '%[fx:int(mean*w*h)]' info:
+}
 
 Xvfb :77 -screen 0 1440x1000x24 >/dev/null 2>&1 &
 screen=$!
@@ -24,19 +30,25 @@ for pair in "$@"; do
     color=${pair#*=}
     KROMA_LOG=1 "$programs/$name" 2>"$pictures/$name.txt" &
     app=$!
-    sleep 5
-    import -window root "$pictures/$name.png"
-    if ! kill -0 $app 2>/dev/null; then
-        cat "$pictures/$name.txt"
-        echo "$name closed by itself"
-        exit 1
-    fi
-    found=$(convert "$pictures/$name.png" -fill black +opaque "#$color" -fill white -opaque "#$color" \
-        -format '%[fx:int(mean*w*h)]' info:)
+    found=0
+    # A computer without a graphics card takes its time for the first picture.
+    for _ in $(seq $most_looks); do
+        sleep 1
+        if ! kill -0 $app 2>/dev/null; then
+            cat "$pictures/$name.txt"
+            echo "$name closed by itself"
+            exit 1
+        fi
+        import -window root "$pictures/$name.png"
+        found=$(count "$pictures/$name.png" "$color")
+        [ "$found" -lt $least_pixels ] || break
+    done
     if [ "$found" -lt $least_pixels ]; then
         echo "$name shows #$color in only $found pixels"
         exit 1
     fi
+    # What moves when a window opens has to come to an end.
+    sleep 2
     work() { awk '{print $14 + $15}' "/proc/$app/stat"; }
     before=$(work)
     sleep 5
