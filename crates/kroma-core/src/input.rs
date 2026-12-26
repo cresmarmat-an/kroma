@@ -22,6 +22,7 @@ pub enum Pointer {
 
 /// Keys that controls react to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Key {
     /// Moves focus on.
     Tab,
@@ -64,6 +65,7 @@ pub struct Held {
 
 /// What a key combination asks a text field to do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Shortcut {
     /// Selects the whole text.
     SelectAll,
@@ -93,6 +95,7 @@ impl Shortcut {
 
 /// Something the user or a screen reader did.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Event {
     /// A pointer is at a new place. A finger that touches down sends this first.
     Moved(Pointer, Point),

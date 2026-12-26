@@ -9,6 +9,7 @@ use crate::theme::Theme;
 
 /// What a look can know about the control it draws.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct State<'a> {
     /// Where the control is.
     pub area: Area,
@@ -44,6 +45,7 @@ pub struct State<'a> {
 
 /// What a text field shows right now.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Field<'a> {
     pub(crate) shown: &'a Shown,
     /// How far text that is too long has moved to the left and up.

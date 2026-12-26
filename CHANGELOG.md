@@ -6,6 +6,7 @@ What is new in each version of Kroma. Versions that start with 0.1 only add and 
 ## 0.1.0
 
 The first version. It is stable on Windows and Linux. Macs, Android and iPhones are previews.
+[Known issues](docs/known-issues.md) lists what doesn't work yet.
 
 ### Build a window
 
@@ -29,6 +30,9 @@ The first version. It is stable on Windows and Linux. Macs, Android and iPhones 
 - Shaders of your own, for moving water and the like.
 - Controls that people can drag, with the mouse, a finger or the arrow keys.
 - Your own fonts, added at the start or while the app runs, beside the one that is built in.
+
+- Nine examples, each with a look of its own: a dive planner, a ticket office, an editor for pixel
+  animations, a weather log, a music player from three decades, a type sheet and more.
 
 ### For everybody who uses it
 

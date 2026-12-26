@@ -1,0 +1,64 @@
+# Known issues
+
+What doesn't work yet in version 0.1, and what to do about it. If you find something that isn't
+here, please [open an issue](https://github.com/cresmarmat-an/kroma/issues).
+
+## On every system
+
+| What | Until it works |
+| --- | --- |
+| An app has one window | Use dialogs, tabs or panels |
+| No dialogs of the system for opening and saving files | Add the [`rfd`](https://crates.io/crates/rfd) package. [How to](apps.md#open-and-save-files) |
+| A text area is made for notes, not for whole books. Very long texts get slow to type in | Split them into pages |
+| Text in a field has one font and one color | Draw your own with `ui.custom` |
+| Text that isn't in a field can't be selected | Offer a button that calls `ui.copy` |
+| Text can be shown from right to left, but the rest of the window doesn't turn around | |
+| A list taller than about 16 million pixels scrolls in small jumps | Show a part of it, or let people search |
+| No blurred glass, no blend modes, no shadows under free shapes, no 3D views | [Shaders](looks.md#bring-your-own-shader) can do some of it |
+| Pictures are PNG and JPEG files | Turn others into pixels yourself, and use `Image::from_rgba` |
+
+## Windows
+
+Nothing special is known.
+
+A program that you download may get a warning from Windows, because it isn't signed. That is the
+same for every program without a certificate, whatever it is made with.
+
+## Linux
+
+- **Tests that draw crashed on one computer.** On December 24, 2026, the tests that take pictures
+  ended with a memory error (SIGSEGV) in two of three runs on GitHub's Linux computers. Those have
+  no graphics card and use a slow stand-in, Mesa's lavapipe 26.2.4. Since then all tests of a
+  program share one connection to the graphics driver, and the crash hasn't come back in 12 runs.
+  It never happened here in hundreds of tries with the same version, and a memory checker found
+  nothing, so the cause isn't proven. Apps weren't affected: they have only one connection anyway.
+  Every change to Kroma now draws these pictures 20 times on the same kind of computer.
+- **The title bar on GNOME with Wayland** comes from Kroma's window library, because GNOME leaves it
+  to the app. It may look a little different from the ones beside it.
+- **Without movement:** Kroma can't see yet when you turned animations off in the desktop's settings.
+
+## macOS (preview)
+
+- Apple chips: a test app opens, draws, and takes clicks and typing. All tests pass.
+- Intel chips aren't proven yet.
+- An app isn't packed into an `.app` for you.
+
+## Android (preview)
+
+- A test app opens, draws and takes typed text in an emulator. It hasn't run on a real phone.
+- Screen readers can't read the window yet.
+- There is no template for a new project yet. The [phone check](../lab/android) shows how one is
+  built.
+- An app has to have `android:stateNotNeeded="true"` in its manifest. Without it, Android may not
+  open it again after the phone changes its look or its language.
+
+## iPhone and iPad (preview)
+
+- A test app builds, installs and starts in Apple's simulator, but it can't draw there. The
+  graphics library that Kroma uses, wgpu 31, leaves the simulator out, or ends the app while it
+  tries out a feature that the simulator doesn't have.
+- It hasn't run on a real iPhone or iPad.
+
+## The web
+
+Kroma doesn't run in a browser yet.

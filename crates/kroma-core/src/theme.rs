@@ -17,6 +17,7 @@ pub const SERIF_FONT: &str = "serif";
 
 /// Values shared by the whole app, or by one panel of it.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Theme {
     /// Behind everything.
     pub background: Color,

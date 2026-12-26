@@ -40,6 +40,7 @@ use crate::image::{ImageError, write_png};
 
 /// Why a test could not do what it was told.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum TestError {
     /// Nothing on screen has this label.
     NotFound(String),

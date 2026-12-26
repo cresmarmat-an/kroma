@@ -1,5 +1,7 @@
 //! The window: tools on the left, the picture in the middle, colors on the right, film below.
 
+use std::time::{Duration, Instant};
+
 use kroma::{
     Align, Area, Color, Container, Cursor, Length, Painter, Point, Role, State, Style, Ui,
 };
@@ -28,8 +30,9 @@ pub struct Bench {
     is_mixing: bool,
     is_playing: bool,
     speed: f32,
-    /// How many pictures the animation is in.
-    progress: f32,
+    /// The picture that the animation shows, and since when.
+    shown: usize,
+    since: Instant,
     shows_lines: bool,
     shows_ghost: bool,
 }
@@ -46,7 +49,8 @@ impl Bench {
             is_mixing: false,
             is_playing: true,
             speed: 8.0,
-            progress: 0.0,
+            shown: 0,
+            since: Instant::now(),
             shows_lines: true,
             shows_ghost: true,
         }
@@ -101,9 +105,15 @@ impl Bench {
     fn play_on(&mut self, ui: &mut Ui) {
         // People who want no movement get still pictures, and can go through them on the film.
         if self.is_playing && !ui.wants_calm() {
-            self.progress += ui.animate() * self.speed;
+            let turn = Duration::from_secs_f32(1.0 / self.speed);
+            if self.since.elapsed() >= turn {
+                self.shown += 1;
+                self.since = Instant::now();
+            }
+            // The window sleeps between two pictures instead of drawing the same one again.
+            ui.wake_after(turn.saturating_sub(self.since.elapsed()));
         }
-        self.progress %= self.sprite.frames.len() as f32;
+        self.shown %= self.sprite.frames.len();
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Sprite)) {
@@ -259,7 +269,8 @@ impl Bench {
     }
 
     fn preview(&mut self, ui: &mut Ui, place: (f32, f32)) {
-        let index = (self.progress as usize).min(self.sprite.frames.len() - 1);
+        // The menus may have taken a picture away since.
+        let index = self.shown.min(self.sprite.frames.len() - 1);
         let (picture, colors) = (self.sprite.frames[index].clone(), self.sprite.colors);
         on_card(ui, place, |ui| {
             const SCALE: f32 = 6.0;

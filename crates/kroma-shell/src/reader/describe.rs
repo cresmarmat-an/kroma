@@ -62,7 +62,6 @@ fn node_id(id: Id) -> NodeId {
 
 fn node(element: &SemanticNode) -> Node {
     let mut node = Node::new(match element.role {
-        Role::Group => ReaderRole::GenericContainer,
         Role::Text => ReaderRole::Label,
         Role::Heading => ReaderRole::Heading,
         Role::Image => ReaderRole::Image,
@@ -91,6 +90,8 @@ fn node(element: &SemanticNode) -> Node {
         Role::Tree => ReaderRole::Tree,
         Role::TreeItem => ReaderRole::TreeItem,
         Role::Link => ReaderRole::Link,
+        // A group, or something newer than this list.
+        _ => ReaderRole::GenericContainer,
     });
     let area = element.area;
     node.set_bounds(Rect {

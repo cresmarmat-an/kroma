@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore: ["**.md", "assets/**", "docs/**", "site/**"]
   pull_request:
     branches: [main]
@@ -27,10 +28,10 @@ jobs:
       - uses: actions/checkout@v7
 
       # The runner has no graphics card, so the drawing tests run on a software one.
-      - name: Install a software graphics driver
+      - name: Install a software graphics driver and a screen that nobody sees
         run: |
           sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers
+          sudo apt-get install -y mesa-vulkan-drivers xvfb imagemagick
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -55,6 +56,29 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+      # They crashed twice in three runs once, before all of them shared one connection to the
+      # graphics driver. See docs/known-issues.md.
+      - name: Draw the test pictures again and again
+        run: |
+          for round in $(seq 20); do
+            cargo test --quiet --package kroma --test drawing --locked >drawing.txt 2>&1 \
+              || { echo "Round $round failed"; cat drawing.txt; exit 1; }
+          done
+          echo "All 20 rounds passed"
+
+      - name: Open the examples and take their pictures
+        run: |
+          tools/open-on-linux.sh target/debug/examples target/pictures \
+            counter=F2F3F3 settings=F2F3F3 hopper=2C6A54 looks=2F8C88 weather=FDFCF4 fonts=EFF0EE \
+            playhouse=F4B6C4 seedbook=F2F3F3 leadline=26292B
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-pictures
+          path: target/pictures
+          if-no-files-found: ignore
 
       - name: Compare the layout with taffy
         working-directory: judges
@@ -107,10 +131,10 @@ jobs:
       - name: Open the programs and take their pictures
         shell: pwsh
         run: |
-          # The light background of the counter and the seed book, the green mat, the wall behind the
-          # radio, the weather station's paper, the type sheet, the space between the panels, the
-          # theater's pink paper, and the check's card.
-          $programs = @{ counter = 'F2F3F3'; hopper = '2C6A54'; looks = '2F8C88'; weather = 'FDFCF4'; fonts = 'EFF0EE'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'F2F3F3'; 'kroma-check' = '292C2D' }
+          # The light background of the counter, the form and the seed book, the green mat, the wall
+          # behind the radio, the weather station's paper, the type sheet, the space between the
+          # panels, the theater's pink paper, and the check's card.
+          $programs = @{ counter = 'F2F3F3'; settings = 'F2F3F3'; hopper = '2C6A54'; looks = '2F8C88'; weather = 'FDFCF4'; fonts = 'EFF0EE'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'F2F3F3'; 'kroma-check' = '292C2D' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
       - name: Open one that loses the graphics driver again and again
@@ -143,6 +167,25 @@ jobs:
             target/release/examples/seedbook.exe
             target/release/examples/kroma-check.exe
           if-no-files-found: error
+
+  fresh:
+    name: Use Kroma in a new project (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # The tag itself when there is one, and otherwise exactly what was pushed.
+      - name: Add Kroma to an empty project, build it and test it
+        shell: bash
+        run: |
+          tools/fresh-project.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            ${{ github.ref_type == 'tag' && '--tag "$GITHUB_REF_NAME"' || '--rev "$GITHUB_SHA"' }}
 
   android:
     name: Build and open the phone check (Android)

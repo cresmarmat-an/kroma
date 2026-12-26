@@ -7,6 +7,7 @@ use crate::id::Id;
 
 /// What kind of thing an element is.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Role {
     /// Only holds other elements.
     #[default]
@@ -118,6 +119,7 @@ impl Value {
 
 /// One element as a screen reader sees it.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SemanticNode {
     /// Which element.
     pub id: Id,

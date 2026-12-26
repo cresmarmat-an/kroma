@@ -2,6 +2,7 @@
 
 /// What the mouse should look like where it is.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Cursor {
     /// The usual arrow.
     #[default]

@@ -63,7 +63,6 @@ impl Open {
             self.cursor = cursor;
             self.window.set_cursor_visible(cursor != Cursor::Hidden);
             self.window.set_cursor(match cursor {
-                Cursor::Arrow | Cursor::Hidden => CursorIcon::Default,
                 Cursor::Text => CursorIcon::Text,
                 Cursor::Hand => CursorIcon::Pointer,
                 Cursor::Grab => CursorIcon::Grab,
@@ -72,6 +71,8 @@ impl Open {
                 Cursor::ResizeDown => CursorIcon::NsResize,
                 Cursor::Cross => CursorIcon::Crosshair,
                 Cursor::Forbidden => CursorIcon::NotAllowed,
+                // The arrow, and a hidden one, whose shape doesn't matter.
+                _ => CursorIcon::Default,
             });
         }
         // On a phone, this also opens and closes the keyboard.

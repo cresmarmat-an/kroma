@@ -25,6 +25,7 @@ pub struct TextSpec {
 
 /// Why a font could not be added.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum FontError {
     /// The file is damaged, or something else than a font.
     NotAFont,

@@ -16,7 +16,8 @@ Kroma calls your app's function when something it depends on changes, and sleeps
 time.
 
 Most parts are written for Kroma. Outside packages are used for GPU access, text shaping, windows,
-screen readers and PNG files. Kroma reads JPEG files itself. Each one is named in only one Kroma package, so it can be replaced.
+screen readers and PNG files. Kroma reads JPEG files itself. Each one is named in only one Kroma
+package, so it can be replaced.
 
 On Linux you need a Vulkan or OpenGL driver. Every desktop has one.
 
@@ -24,11 +25,11 @@ On Linux you need a Vulkan or OpenGL driver. Every desktop has one.
 
 | System | What has been tested |
 | --- | --- |
-| Windows | Every change is tested, and a real window is opened |
+| Windows | Every change is tested. Every example is opened in a real window, and one of them loses its graphics driver again and again |
 | Linux | Every change is tested, and the pictures it draws are checked |
 | Android | A test app opens, draws and takes typed text in an emulator, not on a real phone yet |
 | macOS | On a Mac with an Apple chip, a test app opens, draws, and takes clicks and typing. Intel Macs aren't proven yet |
-| iPhone | A test app builds and starts in Apple's simulator, but doesn't draw there yet |
+| iPhone | A test app builds and starts in Apple's simulator, but can't draw there. It hasn't been on a real phone |
 | Web | Not started |
 
 ## Run the tests
@@ -49,5 +50,5 @@ graphics card it uses, and what became of each frame.
 
 ## Licenses
 
-Kroma is under the [MIT license](../LICENSE). The font inside it is Inter, under the
-[SIL Open Font License](../crates/kroma-text/fonts/OFL.txt).
+Kroma is under the [MIT license](../LICENSE). [Licenses](licenses.md) says what belongs with an app
+that uses it, and where the fonts and photos of the examples come from.

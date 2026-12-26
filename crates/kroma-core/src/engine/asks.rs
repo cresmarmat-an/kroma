@@ -9,6 +9,7 @@ use crate::theme::Theme;
 
 /// What an app asked the window to do. Nothing in it means that it didn't ask.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Asks {
     /// Other words for the title bar.
     pub title: Option<String>,
