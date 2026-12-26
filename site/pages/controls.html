@@ -1,0 +1,81 @@
+title: Every control in Kroma
+description: Buttons, fields, menus, dialogs, tabs, trees and tables in Kroma, each with a picture and its code.
+menu: reference.html
+parts: yes
+
+<h1>Every control</h1>
+<p class="lead">What Kroma has ready for you, with a picture and the code behind it. All of them work with the mouse, touch, the keyboard and screen readers.</p>
+<p>They look like this until you say otherwise. A <a href="style.html">theme or a style</a> changes their look, and you can <a href="dial.html">draw your own</a>.</p>
+
+<h2 id="buttons">Buttons, switches and sliders</h2>
+<div class="pair">
+{{part tour_controls | impl Mixer}}
+<div class="window">{{picture tour_controls | A window with a heading, a text field, a slider, a switch, two buttons and a line of quiet text}}</div>
+</div>
+<p><code>main_button</code> is for what people came to do. Use one in a window, and <code>button</code> for the rest.</p>
+
+<h2 id="choices">Choices and numbers</h2>
+<div class="pair">
+{{part tour_choices | enum Turn; impl Print}}
+<div class="window">{{picture tour_choices | A window for printing with a list of papers, two round choices, a tick box, a number and a button with a few words below it}}</div>
+</div>
+<p><code>radio</code> works with any type of yours that can be compared. <code>number_field</code> takes only numbers in its range.</p>
+<p><code>tooltip</code> shows its words after the mouse has rested on a control. This is <code>select</code> when it is open:</p>
+<div class="window">{{picture choices-open | The list of papers is open, with A4 ticked and the mouse over A5}}</div>
+
+<h2 id="writing">Text and links</h2>
+<div class="pair">
+{{part tour_writing | impl Postcard}}
+<div class="window">{{picture tour_writing | A postcard to Grandma with a few lines of text, a link and a button called Send}}</div>
+</div>
+<p>There is also <code>password_field</code>, which shows a dot for each letter. A link opens the browser or the mail program.</p>
+
+<h2 id="tabs">Tabs</h2>
+<div class="pair">
+{{part tour_tabs | impl Settings}}
+<div class="window">{{picture tour_tabs | Two tabs called Look and Sound, with a slider for the volume below}}</div>
+</div>
+<p>Kroma shows the tabs, and your code shows the page that belongs to them.</p>
+
+<h2 id="menus">Menus</h2>
+<div class="pair">
+{{lines notes_2 | ui.menu_bar( ... }); }}
+<div class="window">{{picture notes_2 | The open File menu with Save and Close}}</div>
+</div>
+<p>Inside a menu you can also put a <code>submenu</code>. <code>context_menu</code> on a control opens one with the right mouse button. <a href="notes.html">Build a notes app</a> uses all of this, and shortcuts too.</p>
+
+<h2 id="dialogs">Dialogs</h2>
+<div class="pair">
+{{part notes_3 | fn question}}
+<div class="window">{{picture notes_3 | A dialog asks Save your notes? and has two buttons}}</div>
+</div>
+<p>A dialog shows for as long as its <code>bool</code> is true, and Escape sets it to false.</p>
+
+<h2 id="tables">Tables, trees and panels</h2>
+<div class="window">{{picture seeds_3 | A tree with kinds of seeds beside a table with seeds}}</div>
+{{part seeds_3 | fn view; fn kinds}}
+<p>A table takes any number of rows, and can be sorted. <a href="seeds.html">Keep a box of seeds</a> builds this one step by step. For rows that aren't a table, there is <code>ui.list</code>.</p>
+
+<h2 id="waiting">While something takes long</h2>
+<div class="pair">
+{{part tour_waiting | impl Maps}}
+<div class="window">{{picture tour_waiting | A bar that is a little more than half full, and a turning ring beside the words Looking for newer maps}}</div>
+</div>
+<p>Slow work belongs on another thread, so the window stays quick. A <code>Waker</code> tells the window that there is news:</p>
+{{part loading | fn download; struct Maps; impl Maps}}
+
+<h2 id="window">The window</h2>
+<p>A few things have no picture, because the window or the computer does them:</p>
+<ul>
+<li><code>ui.shortcut("Ctrl+S")</code> listens for keys.</li>
+<li><code>ui.close_asked()</code> lets you ask before the window closes.</li>
+<li><code>ui.dropped_files()</code> says which files were dropped on it.</li>
+<li><code>ui.set_title(...)</code> changes its title, and <code>ui.set_full_screen(true)</code> fills the screen.</li>
+<li><code>ui.set_theme(...)</code> changes the look of everything in it, as for a dark mode.</li>
+<li><code>ui.copy(...)</code> puts text on the clipboard.</li>
+</ul>
+
+<ul class="next">
+<li><a href="reference.html"><strong>Look up the details</strong> <span>Everything you can call, on one page</span></a></li>
+<li><a href="notes.html"><strong>Build a notes app</strong> <span>Menus, shortcuts and a question before it closes</span></a></li>
+</ul>

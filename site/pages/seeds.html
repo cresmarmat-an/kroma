@@ -1,0 +1,37 @@
+title: Tables, trees and right-click menus in Kroma
+description: A Kroma tutorial. Show a collection in a table, sort it, add a menu for the right mouse button and a tree beside it.
+menu: tutorials.html
+parts: yes
+
+<h1>Keep a box of seeds</h1>
+<p class="lead">A list of seeds, as somebody with a garden might keep it. The same parts make a file browser, a music library or a shop's stock.</p>
+<p>You need a project that has Kroma in it. <a href="start.html">Get started</a> makes one in three lines. The marked lines are the new ones.</p>
+
+<h2 id="table">Show a table</h2>
+<p>Your app keeps the rows in any way it likes. Kroma asks for one cell at a time.</p>
+<div class="window">{{picture seeds_1 | A table with nine kinds of seeds, what they are and how many packets there are}}</div>
+{{code seeds_1}}
+<p>The <code>Table</code> remembers what the user does: which row is picked, and how wide each column is. Drag the line between two titles to try it. The column without a width takes the room that is left.</p>
+<p>Kroma asks only for the rows on screen. So a million rows are as quick as nine.</p>
+
+<h2 id="sort">Sort it, and add a menu</h2>
+<p>A click on a title says how to sort. Kroma shows the arrow, and your app moves the rows, because only it knows what comes first.</p>
+<div class="window">{{picture seeds_2 | The table sorted by packets, with a menu over the picked row that says Sow a packet and Copy the name}}</div>
+{{code seeds_2 since seeds_1}}
+<p><code>context_menu</code> opens with the right mouse button, and with the menu key of the keyboard. The row under the mouse is picked first. The menu takes the same items as any other.</p>
+<p>The menu only notes what was clicked. The seeds change after the table is done with them.</p>
+
+<h2 id="tree">Pick a kind beside it</h2>
+<p><code>split</code> divides the window in two, with an edge to drag between them. On the left goes a tree, which can fold its branches.</p>
+<div class="window">{{picture seeds_3 | A tree with the kinds Vegetable, Herb and Flower, beside a table that shows only vegetables}}</div>
+{{code seeds_3 since seeds_2}}
+<p>Kroma calls the function once for each part, and remembers how wide the user made the panel.</p>
+<p>Rows are no longer places in the whole list. <code>shown</code> says which seed each row stands for, so the menu still finds the right one.</p>
+<p><code>selected</code> marks the kind that is picked. The arrow keys go through the tree and fold it, and through the table too.</p>
+
+<p>One of <a href="examples.html#seedbook">the examples</a> is Seedbook, a whole app for such a collection. It searches, edits and saves.</p>
+
+<ul class="next">
+<li><a href="controls.html"><strong>Look at every control</strong> <span>One picture and a few lines of code for each</span></a></li>
+<li><a href="style.html"><strong>Make it look like yours</strong> <span>A theme, a style for one button, and a button you draw</span></a></li>
+</ul>

@@ -56,6 +56,11 @@ impl App {
         self
     }
 
+    /// Changes nothing, since nobody resizes a picture.
+    pub fn min_size(self, _width: f32, _height: f32) -> Self {
+        self
+    }
+
     /// Adds a font from the bytes of its file.
     pub fn add_font(mut self, file: impl Into<Vec<u8>>) -> Self {
         self.fonts.push(file.into());
@@ -176,6 +181,7 @@ impl Act {
     fn play(&self, tester: &mut Tester) -> Result {
         match self {
             Self::Click(label) => tester.click(label)?,
+            Self::RightClick(label) => tester.right_click(label)?,
             Self::Hover(label) => tester.hover(label)?,
             Self::Drag(label, x, y) => tester.drag(label, *x, *y)?,
             Self::Scroll(label, x, y) => tester.scroll(label, *x, *y)?,
@@ -186,6 +192,8 @@ impl Act {
             ]),
             Self::Press(label) => tester.press(label)?,
             Self::Release => tester.release(),
+            Self::Type(text) => tester.type_text(text),
+            Self::Close => tester.send(&[Event::CloseAsked]),
             Self::Wait(time) => tester.wait(*time),
             Self::Leave => tester.send(&[Event::Moved(Pointer::Mouse, OUTSIDE)]),
         }

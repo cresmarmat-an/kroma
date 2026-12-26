@@ -134,3 +134,47 @@ path = "../lessons/examples/water_1.rs"
 [[example]]
 name = "studio-tide"
 path = "../lessons/examples/tide.rs"
+
+[[example]]
+name = "studio-notes_1"
+path = "../lessons/examples/notes_1.rs"
+
+[[example]]
+name = "studio-notes_2"
+path = "../lessons/examples/notes_2.rs"
+
+[[example]]
+name = "studio-notes_3"
+path = "../lessons/examples/notes_3.rs"
+
+[[example]]
+name = "studio-seeds_1"
+path = "../lessons/examples/seeds_1.rs"
+
+[[example]]
+name = "studio-seeds_2"
+path = "../lessons/examples/seeds_2.rs"
+
+[[example]]
+name = "studio-seeds_3"
+path = "../lessons/examples/seeds_3.rs"
+
+[[example]]
+name = "studio-tour_choices"
+path = "../lessons/examples/tour_choices.rs"
+
+[[example]]
+name = "studio-tour_writing"
+path = "../lessons/examples/tour_writing.rs"
+
+[[example]]
+name = "studio-tour_tabs"
+path = "../lessons/examples/tour_tabs.rs"
+
+[[example]]
+name = "studio-tour_waiting"
+path = "../lessons/examples/tour_waiting.rs"
+
+[[example]]
+name = "studio-seedbook"
+path = "../../crates/kroma/examples/seedbook/main.rs"

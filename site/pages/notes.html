@@ -1,0 +1,44 @@
+title: Build a notes app with Kroma
+description: A Kroma tutorial. Build a notes app with a large text box, menus, shortcuts and a question before it closes.
+menu: tutorials.html
+parts: yes
+
+<h1>Build a notes app</h1>
+<p class="lead">It keeps one page of notes in a file. On the way you meet menus, shortcuts and dialogs.</p>
+<p>You need a project that has Kroma in it. <a href="start.html">Get started</a> makes one in three lines. The marked lines are the new ones.</p>
+
+<h2 id="write">A place to write</h2>
+<p>A text area is a text field for many lines. It changes a <code>String</code> of yours directly.</p>
+<div class="pair">
+{{code notes_1}}
+<div class="window">{{picture notes_1 | A window with a large text box and three lines of notes in it}}</div>
+</div>
+<p>Long lines go on below, and the box scrolls when the text gets too long for it. The hint shows for as long as nothing is written.</p>
+
+<h2 id="menus">Menus and shortcuts</h2>
+<p>So far nothing is saved. A menu can do that, and Ctrl+S too.</p>
+<div class="pair">
+{{code notes_2 since notes_1}}
+<div class="window">{{picture notes_2 | The open File menu with Save and Close, over the notes}}</div>
+</div>
+<p>A menu is like a small window: a function fills it, and <code>item</code> says whether it was <code>clicked()</code>. The arrow keys, Enter and Escape work in it without a line from you.</p>
+<p><code>keys("Ctrl+S")</code> only shows the keys beside the words. <code>ui.shortcut("Ctrl+S")</code> is what listens. Ask for it outside of the menu, because the menu's function runs only while the menu is open. On a Mac, Ctrl means the Command key.</p>
+<p>Writing a file can fail, for example on a full disk. The app then says so instead of losing the text quietly.</p>
+
+<h2 id="ask">Ask before it closes</h2>
+<p>If somebody closes the window now, everything new is gone. An app that calls <code>close_asked()</code> decides for itself when to close.</p>
+<div class="pair">
+{{code notes_3 since notes_2}}
+<div class="window">{{picture notes_3 | A dialog asks Save your notes? and has the buttons Throw away and Save}}</div>
+</div>
+<p>A dialog shows for as long as its <code>bool</code> is true. Nothing behind it works until then, not even shortcuts. Escape sets the <code>bool</code> to false, and here that means: go on writing.</p>
+<p>Both ways to close, the cross of the window and the menu, go through the same <code>close</code> function. So none of them forgets to ask.</p>
+
+<h2 id="test">Make sure it asks</h2>
+<p>This is worth a test, since a mistake here costs somebody their notes. The test closes a window that isn't there:</p>
+{{part notes_3 | mod tests}}
+<p><code>asks()</code> says what the app wanted from its window. <a href="testing.html">Test it without a window</a> shows what else a test can do.</p>
+
+<ul class="next">
+<li><a href="seeds.html"><strong>Next: a box of seeds</strong> <span>A table to sort, a menu for the right button and a list of kinds</span></a></li>
+</ul>

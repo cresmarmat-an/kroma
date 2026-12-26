@@ -10,11 +10,7 @@ parts: yes
 {{methods App}}
 
 <h2 id="controls">Add things</h2>
-<p>All of these are methods of the <code>ui</code> your function gets.</p>
-<div class="pair">
-{{part tour_controls | impl Mixer}}
-<div class="window">{{picture tour_controls | A window with a heading, a text field, a slider, a switch, two buttons and a line of quiet text}}</div>
-</div>
+<p>All of these are methods of the <code>ui</code> your function gets. <a href="controls.html">Every control</a> shows each one with a picture and its code.</p>
 {{methods Ui}}
 
 <h2 id="response">Ask and change a control</h2>
@@ -28,6 +24,14 @@ parts: yes
 <div class="window">{{picture tour_layout | A heading and a button at the two ends of a row, above a card with three files and their sizes}}</div>
 </div>
 {{methods Container}}
+
+<h2 id="table">Table</h2>
+<p>What <code>ui.table</code> needs. Your app keeps it from one time to the next, because it remembers what the user did.</p>
+{{methods Table}}
+<h3>Column</h3>
+{{methods Column}}
+<h3>Sorted</h3>
+{{fields Sorted}}
 
 <h2 id="theme">Theme</h2>
 <p>Give one to <code>app(...).theme(...)</code>, or to <code>ui.themed</code> for only a part of the window. These are plain fields that you can set:</p>

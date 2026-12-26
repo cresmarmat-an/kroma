@@ -7,6 +7,8 @@ use real_kroma::{Area, Size};
 /// Something a user does.
 pub enum Act {
     Click(&'static str),
+    /// Clicks with the right mouse button.
+    RightClick(&'static str),
     Hover(&'static str),
     Drag(&'static str, f32, f32),
     Scroll(&'static str, f32, f32),
@@ -15,6 +17,9 @@ pub enum Act {
     /// Holds a control down, until [`Act::Release`].
     Press(&'static str),
     Release,
+    Type(&'static str),
+    /// Tries to close the window.
+    Close,
     /// Lets time pass, for programs that move by themselves.
     Wait(Duration),
     /// Moves the mouse out of the window.
@@ -43,6 +48,12 @@ const MOST_CLICKS: usize = 9;
 const JELLY: Area = Area::new(430.0, 72.0, 460.0, 520.0);
 /// Where the buttons of the timer are in its window.
 const BUTTONS: Area = Area::new(70.0, 182.0, 220.0, 88.0);
+/// By then a menu is open, and nothing moves any more.
+const OPEN: Duration = Duration::from_millis(600);
+/// By then the words beside a control show.
+const TOLD: Duration = Duration::from_secs(2);
+/// What somebody wrote into the notes.
+const NOTE: &str = "Ask Ana for the key\nBread, milk, coffee\nTrain on Friday at 7:15, platform 4";
 /// By then the dive planner has come in, and water moves.
 const SETTLED: Duration = Duration::from_secs(2);
 
@@ -127,6 +138,55 @@ pub fn of(program: &str) -> Vec<Shot> {
                 Act::Leave,
             ],
         )],
+        "notes_1" => vec![shot(
+            program,
+            vec![Act::Click("Notes"), Act::Type(NOTE), Act::Leave],
+        )],
+        "notes_2" => vec![shot(
+            program,
+            vec![
+                Act::Click("Notes"),
+                Act::Type(NOTE),
+                Act::Click("File"),
+                Act::Hover("Save"),
+                Act::Wait(OPEN),
+            ],
+        )],
+        "notes_3" => vec![shot(
+            program,
+            vec![
+                Act::Click("Notes"),
+                Act::Type(NOTE),
+                Act::Close,
+                Act::Leave,
+                Act::Wait(OPEN),
+            ],
+        )],
+        "seedbook" => vec![shot(
+            program,
+            vec![Act::Click("Cherokee Purple tomato"), Act::Leave],
+        )],
+        "seeds_1" => vec![shot(program, vec![Act::Click("Carrot Nantes"), Act::Leave])],
+        "seeds_2" => vec![shot(
+            program,
+            vec![
+                Act::Click("Packets"),
+                Act::Click("Packets"),
+                Act::Click("Carrot Nantes"),
+                Act::RightClick("Carrot Nantes"),
+                Act::Hover("Sow a packet"),
+                Act::Wait(OPEN),
+            ],
+        )],
+        "seeds_3" => vec![shot(program, vec![Act::Click("Vegetable"), Act::Leave])],
+        "tour_choices" => vec![
+            shot(program, vec![Act::Hover("Print"), Act::Wait(TOLD)]),
+            shot(
+                "choices-open",
+                vec![Act::ClickAt(100.0, 65.0), Act::Hover("A5"), Act::Wait(OPEN)],
+            ),
+        ],
+        "tour_tabs" => vec![shot(program, vec![Act::Click("Sound"), Act::Leave])],
         "tour_controls" => vec![shot(program, vec![Act::Click("Save"), Act::Leave])],
         _ => vec![shot(program, vec![])],
     }
