@@ -35,6 +35,9 @@ same for every program without a certificate, whatever it is made with.
   Every change to Kroma now draws these pictures 20 times on the same kind of computer.
 - **The title bar on GNOME with Wayland** comes from Kroma's window library, because GNOME leaves it
   to the app. It may look a little different from the ones beside it.
+- **A Linux without a desktop,** such as a server or a container, may lack a library that every
+  desktop has. If an app says that `libxkbcommon-x11.so` could not be loaded, install
+  `libxkbcommon-x11-0` (Debian and Ubuntu) or `libxkbcommon-x11` (Fedora and Arch).
 - **Without movement:** Kroma can't see yet when you turned animations off in the desktop's settings.
 
 ## macOS (preview)
