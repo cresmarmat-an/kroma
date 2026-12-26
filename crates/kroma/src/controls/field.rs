@@ -1,12 +1,14 @@
-//! One line of text that the user can change.
+//! Text that the user can change.
 
 use std::rc::Rc;
 
 use kroma_core::edit::Shown;
 use kroma_core::element::Element;
+use kroma_core::geometry::Size;
 use kroma_core::input::Sense;
 use kroma_core::layout::BoxLayout;
 use kroma_core::look::FieldLook;
+use kroma_core::scroll::{Axis, Scrolling};
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
 
@@ -15,6 +17,7 @@ use super::button::DISABLED_OPACITY;
 use crate::Ui;
 
 const WIDTH: f32 = 220.0;
+const AREA_SIZE: Size = Size::new(320.0, 120.0);
 
 impl<'b> Ui<'_, 'b> {
     /**
@@ -34,12 +37,55 @@ impl<'b> Ui<'_, 'b> {
         self.field(label.as_ref(), text, true)
     }
 
+    /**
+        Adds a field for text with many lines. Long lines go on below, and it scrolls when the
+        text gets too long for it. It is made for notes and messages, not for whole books: every
+        change measures the paragraph it is in, and all the text is looked through each time.
+    */
+    pub fn text_area(&mut self, label: impl AsRef<str>, text: &mut String) -> Response<'_, 'b> {
+        let shown = Shown {
+            many_lines: true,
+            ..Shown::default()
+        };
+        let layout = BoxLayout {
+            width: AREA_SIZE.width.into(),
+            height: AREA_SIZE.height.into(),
+            ..BoxLayout::default()
+        };
+        self.field_with(
+            Element {
+                layout,
+                sense: Sense::Write,
+                field: Some(shown),
+                scrolling: Some(Scrolling::new(Axis::Down)),
+                ..Element::new("text_area", Role::TextArea, label.as_ref())
+            },
+            text,
+        )
+    }
+
     fn field(&mut self, label: &str, text: &mut String, secret: bool) -> Response<'_, 'b> {
-        let theme = self.theme();
+        let shown = Shown {
+            secret,
+            ..Shown::default()
+        };
         let layout = BoxLayout {
             width: WIDTH.into(),
             ..BoxLayout::default()
         };
+        self.field_with(
+            Element {
+                layout,
+                sense: Sense::Edit,
+                field: Some(shown),
+                ..Element::new("text_field", Role::TextField, label)
+            },
+            text,
+        )
+    }
+
+    fn field_with(&mut self, field: Element, text: &mut String) -> Response<'_, 'b> {
+        let theme = self.theme();
         let style = Style::new()
             .fill(theme.surface)
             .text(theme.text)
@@ -48,15 +94,9 @@ impl<'b> Ui<'_, 'b> {
             .padding(theme.spacing * 1.25, theme.spacing)
             .disabled(|style| style.opacity(DISABLED_OPACITY));
         let element = self.builder.add(Element {
-            layout,
             style,
             look: Rc::new(FieldLook),
-            sense: Sense::Edit,
-            field: Some(Shown {
-                secret,
-                ..Shown::default()
-            }),
-            ..Element::new("text_field", Role::TextField, label)
+            ..field
         });
         self.builder.edit(element, text);
         Response {

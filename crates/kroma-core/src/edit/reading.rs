@@ -3,92 +3,126 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use super::{Caret, DOT, TextLine};
+use super::{Caret, DOT, Manner, Page};
+use crate::geometry::Point;
 
 pub(super) struct Reading {
     text: String,
-    secret: bool,
-    line: Rc<TextLine>,
+    manner: Manner,
+    page: Rc<Page>,
 }
 
 impl Reading {
-    pub fn new(text: &str, secret: bool, measure: &mut dyn FnMut(&str) -> Rc<TextLine>) -> Self {
-        let line = if secret {
+    pub fn new(text: &str, manner: Manner, measure: &mut dyn FnMut(&str) -> Rc<Page>) -> Self {
+        let page = if manner.secret {
             measure(&hide(text))
         } else {
-            measure(&flat(text))
+            measure(text)
         };
         Self {
             text: text.to_owned(),
-            secret,
-            line,
+            manner,
+            page,
         }
+    }
+
+    pub fn has_many_lines(&self) -> bool {
+        self.manner.many_lines
     }
 
     pub fn len(&self) -> usize {
         self.text.len()
     }
 
-    pub fn x(&self, caret: Caret) -> f32 {
-        self.line.x(shown_caret(&self.text, caret, self.secret))
+    /// Whether one place comes before another, as the user sees it.
+    pub fn is_before(&self, one: Caret, other: Caret) -> bool {
+        let place = |caret| {
+            let area = self.page.caret_area(self.shown_caret(caret));
+            (area.y, area.x)
+        };
+        place(one) < place(other)
     }
 
-    pub fn caret_at(&self, x: f32) -> Caret {
-        self.real_caret(self.line.caret_at(x))
+    /// How far from the left edge a caret stands.
+    pub fn x(&self, caret: Caret) -> f32 {
+        self.page.caret_area(self.shown_caret(caret)).x
+    }
+
+    pub fn caret_at(&self, point: Point) -> Caret {
+        self.real_caret(self.page.caret_at(point))
     }
 
     pub fn left(&self, caret: Caret) -> Caret {
-        self.real_caret(self.line.left(shown_caret(&self.text, caret, self.secret)))
+        self.real_caret(self.page.left(self.shown_caret(caret)))
     }
 
     pub fn right(&self, caret: Caret) -> Caret {
-        self.real_caret(self.line.right(shown_caret(&self.text, caret, self.secret)))
+        self.real_caret(self.page.right(self.shown_caret(caret)))
+    }
+
+    /// The caret on the row above or below.
+    pub fn beside(&self, caret: Caret, down: bool, x: f32) -> Caret {
+        self.real_caret(self.page.beside(self.shown_caret(caret), down, x))
+    }
+
+    /// Where the row of a caret starts and ends.
+    pub fn ends(&self, caret: Caret) -> (Caret, Caret) {
+        let (start, end) = self.page.ends(self.shown_caret(caret));
+        (self.real_caret(start), self.real_caret(end))
     }
 
     pub fn previous(&self, index: usize) -> usize {
-        self.real(self.line.previous(self.shown(index)))
+        self.real(self.page.previous(self.shown(index)))
     }
 
     pub fn next(&self, index: usize) -> usize {
-        self.real(self.line.next(self.shown(index)))
+        self.real(self.page.next(self.shown(index)))
     }
 
     /// In a secret text, words stay hidden too, so all of it counts as one.
     pub fn previous_word(&self, index: usize) -> usize {
-        if self.secret {
+        if self.manner.secret {
             0
         } else {
-            self.line.previous_word(&self.text, index)
+            self.page.previous_word(&self.text, index)
         }
     }
 
     pub fn next_word(&self, index: usize) -> usize {
-        if self.secret {
+        if self.manner.secret {
             self.len()
         } else {
-            self.line.next_word(&self.text, index)
+            self.page.next_word(&self.text, index)
         }
     }
 
-    /// The word under a place on the line.
-    pub fn word_at(&self, x: f32) -> Range<usize> {
-        if self.secret {
+    /// The word under a point.
+    pub fn word_at(&self, point: Point) -> Range<usize> {
+        if self.manner.secret {
             return 0..self.len();
         }
-        let clusters = &self.line.clusters;
-        let under = clusters
-            .iter()
-            .find(|cluster| x < cluster.x + cluster.width);
-        self.line
-            .word_around(under.map_or(self.len(), |cluster| cluster.bytes.start))
+        self.page.word_at(point)
+    }
+
+    /// Everything that three clicks select.
+    pub fn whole_at(&self, point: Point) -> Range<usize> {
+        if self.manner.many_lines {
+            self.page.paragraph_at(point)
+        } else {
+            0..self.len()
+        }
+    }
+
+    fn shown_caret(&self, caret: Caret) -> Caret {
+        shown_caret(&self.text, caret, self.manner.secret)
     }
 
     fn shown(&self, index: usize) -> usize {
-        to_shown(&self.text, index, self.secret)
+        to_shown(&self.text, index, self.manner.secret)
     }
 
     fn real(&self, index: usize) -> usize {
-        if !self.secret {
+        if !self.manner.secret {
             return index;
         }
         let mut starts = self.text.char_indices().map(|(start, _)| start);

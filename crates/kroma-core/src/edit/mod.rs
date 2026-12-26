@@ -1,8 +1,9 @@
-//! Typing, selecting and undoing in one line of text.
+//! Typing, selecting and undoing in text that the user can change.
 
 mod fields;
 mod history;
 mod line;
+mod page;
 mod reading;
 
 use std::ops::Range;
@@ -10,12 +11,25 @@ use std::rc::Rc;
 
 pub(crate) use fields::Editors;
 pub use line::{Caret, Cluster, TextLine};
+pub(crate) use page::{Page, Row};
 
+use crate::geometry::Point;
 use history::{History, Kind, Moment};
 use reading::Reading;
 
 /// How a letter of a secret text shows.
 const DOT: char = '•';
+/// What a tab turns into. The key itself goes to the next control.
+const TAB: &str = "    ";
+
+/// What sort of text a field holds.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Manner {
+    /// Whether it is a secret, such as a password.
+    pub secret: bool,
+    /// Whether it can have line breaks, and long lines go on below.
+    pub many_lines: bool,
+}
 
 /// Something the user did to a text. It waits until the app's code hands over the text.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,15 +48,15 @@ pub(crate) enum Edit {
         to: Goal,
         select: bool,
     },
-    /// A pointer went down on the line.
+    /// A pointer went down on the text.
     Press {
-        x: f32,
+        at: Point,
         grain: Grain,
         select: bool,
     },
     /// It moved while it was held.
     Pull {
-        x: f32,
+        at: Point,
     },
     SelectAll,
     Copy,
@@ -58,6 +72,12 @@ pub(crate) enum Goal {
     Right,
     PreviousWord,
     NextWord,
+    Up,
+    Down,
+    /// The ends of the row.
+    RowStart,
+    RowEnd,
+    /// The ends of the text.
     Start,
     End,
 }
@@ -110,6 +130,8 @@ pub struct Shown {
     pub hint: Rc<str>,
     /// Whether the text is a secret, such as a password.
     pub secret: bool,
+    /// Whether it can have line breaks, and long lines go on below.
+    pub many_lines: bool,
     /// The text, with dots for a secret one, and with what is still being composed.
     pub text: Rc<str>,
     /// The selected part.
@@ -120,12 +142,23 @@ pub struct Shown {
     pub composing: Range<usize>,
 }
 
+impl Shown {
+    pub(crate) fn manner(&self) -> Manner {
+        Manner {
+            secret: self.secret,
+            many_lines: self.many_lines,
+        }
+    }
+}
+
 /// What came of the edits that were waiting.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Outcome {
     pub changed: bool,
     pub submitted: bool,
     pub copied: Option<String>,
+    /// Whether the caret may stand somewhere else now, so it has to be shown.
+    pub moved: bool,
 }
 
 /// Everything about a text field that lasts from frame to frame, except the text itself.
@@ -134,6 +167,8 @@ pub(crate) struct Editor {
     selection: Selection,
     /// What a held pointer selected first. Pulling never selects less than that.
     grabbed: Option<(Grain, Range<usize>)>,
+    /// How far from the left edge the up and down keys try to stay.
+    column: Option<f32>,
     composing: Option<Composing>,
     history: History<Selection>,
     /// The text as it was last seen, to notice when the app changes it.
@@ -162,29 +197,34 @@ impl Editor {
         self.grabbed = None;
     }
 
-    /// Does what has been waiting. `measure` tells where the letters of a line are.
+    /// Does what has been waiting. `measure` tells where the letters of a text are.
     pub fn work(
         &mut self,
         text: &mut String,
-        secret: bool,
-        measure: &mut dyn FnMut(&str) -> Rc<TextLine>,
+        manner: Manner,
+        measure: &mut dyn FnMut(&str) -> Rc<Page>,
     ) -> Outcome {
         self.notice_changes(text);
         let mut outcome = Outcome::default();
         for edit in std::mem::take(&mut self.waiting) {
+            outcome.moved = true;
             if !matches!(edit, Edit::Compose(..)) {
                 self.composing = None;
             }
             match edit {
-                Edit::Copy | Edit::Cut if secret || self.selection.range().is_empty() => {}
+                Edit::Copy | Edit::Cut if manner.secret || self.selection.range().is_empty() => {}
                 Edit::Copy => outcome.copied = Some(self.selected(text).to_owned()),
                 Edit::Cut => {
                     outcome.copied = Some(self.selected(text).to_owned());
                     self.insert(text, "", Kind::Single);
                 }
+                Edit::Submit if manner.many_lines => {
+                    self.history.pause();
+                    self.insert(text, "\n", Kind::Typing);
+                }
                 Edit::Submit => outcome.submitted = true,
                 edit => {
-                    let reading = Reading::new(text, secret, measure);
+                    let reading = Reading::new(text, manner, measure);
                     self.apply(edit, text, &reading);
                 }
             }
@@ -197,48 +237,45 @@ impl Editor {
     }
 
     /// What to draw.
-    pub fn shown(&self, text: &str, secret: bool) -> Shown {
+    pub fn shown(&self, text: &str, manner: Manner) -> Shown {
         let selected = self.selection.range();
-        let Some(composing) = &self.composing else {
-            return Shown {
-                hint: "".into(),
-                secret,
-                text: if secret {
-                    reading::hide(text).into()
-                } else {
-                    reading::flat(text).into()
-                },
-                selected: reading::to_shown(text, selected.start, secret)
-                    ..reading::to_shown(text, selected.end, secret),
-                caret: reading::shown_caret(text, self.selection.caret, secret),
-                composing: 0..0,
-            };
-        };
-        let mut whole = text.to_owned();
         let start = selected.start;
-        whole.insert_str(start, &composing.text);
-        let at = start + composing.caret.unwrap_or(composing.text.len());
-        let end = start + composing.text.len();
+        let mut whole = text.to_owned();
+        let secret = manner.secret;
+        let (selected, caret, composing) = match &self.composing {
+            None => (selected, self.selection.caret, 0..0),
+            Some(composing) => {
+                whole.insert_str(start, &composing.text);
+                let at = start + composing.caret.unwrap_or(composing.text.len());
+                let caret = Caret {
+                    index: at,
+                    after_letter: at > start,
+                };
+                (at..at, caret, start..start + composing.text.len())
+            }
+        };
         let shown = |index| reading::to_shown(&whole, index, secret);
         Shown {
             hint: "".into(),
             secret,
-            selected: shown(at)..shown(at),
-            caret: Caret {
-                index: shown(at),
-                after_letter: at > start,
-            },
-            composing: shown(start)..shown(end),
+            many_lines: manner.many_lines,
+            selected: shown(selected.start)..shown(selected.end),
+            caret: reading::shown_caret(&whole, caret, secret),
+            composing: shown(composing.start)..shown(composing.end),
             text: if secret {
                 reading::hide(&whole).into()
-            } else {
+            } else if manner.many_lines {
                 whole.as_str().into()
+            } else {
+                reading::flat(&whole).into()
             },
         }
     }
 
     fn apply(&mut self, edit: Edit, text: &mut String, reading: &Reading) {
         let Selection { anchor, caret } = self.selection;
+        let clean = |text: &str| clean(text, reading.has_many_lines());
+        let column = self.column.take();
         match edit {
             Edit::Type(typed) => self.type_in(text, &clean(&typed)),
             Edit::Paste(pasted) => self.insert(text, &clean(&pasted), Kind::Single),
@@ -260,14 +297,21 @@ impl Editor {
             }
             Edit::Go { to, select } => {
                 self.history.pause();
-                let caret = self.go(to, select, reading);
+                let caret = match to {
+                    Goal::Up | Goal::Down => {
+                        let x = column.unwrap_or_else(|| reading.x(caret));
+                        self.column = Some(x);
+                        reading.beside(caret, to == Goal::Down, x)
+                    }
+                    to => self.go(to, select, reading),
+                };
                 self.selection.caret = caret;
                 if !select {
                     self.selection.anchor = caret.index;
                 }
             }
-            Edit::Press { x, grain, select } => self.press(x, grain, select, reading),
-            Edit::Pull { x } => self.pull(x, reading),
+            Edit::Press { at, grain, select } => self.press(at, grain, select, reading),
+            Edit::Pull { at } => self.pull(at, reading),
             Edit::SelectAll => self.selection = Selection::over(0..text.len()),
             Edit::Undo => {
                 let now = Moment {
@@ -296,7 +340,7 @@ impl Editor {
             // Without Shift, an arrow only leaves the selection, on the side it points to.
             Goal::Left | Goal::Right if !select && !range.is_empty() => {
                 let anchor = at(self.selection.anchor);
-                let caret_is_left = reading.x(caret) < reading.x(anchor);
+                let caret_is_left = reading.is_before(caret, anchor);
                 if caret_is_left == (to == Goal::Left) {
                     caret
                 } else {
@@ -307,20 +351,23 @@ impl Editor {
             Goal::Right => reading.right(caret),
             Goal::PreviousWord => at(reading.previous_word(caret.index)),
             Goal::NextWord => at(reading.next_word(caret.index)),
+            Goal::Up | Goal::Down => caret,
+            Goal::RowStart => reading.ends(caret).0,
+            Goal::RowEnd => reading.ends(caret).1,
             Goal::Start => at(0),
             Goal::End => Selection::over(0..reading.len()).caret,
         }
     }
 
-    fn press(&mut self, x: f32, grain: Grain, select: bool, reading: &Reading) {
+    fn press(&mut self, at: Point, grain: Grain, select: bool, reading: &Reading) {
         self.history.pause();
-        let caret = reading.caret_at(x);
+        let caret = reading.caret_at(at);
         if select {
             self.selection.caret = caret;
             self.grabbed = Some((Grain::Letter, self.selection.anchor..self.selection.anchor));
             return;
         }
-        let part = unit(x, grain, reading);
+        let part = unit(at, grain, reading);
         self.selection = match grain {
             Grain::Letter => Selection {
                 anchor: caret.index,
@@ -331,15 +378,15 @@ impl Editor {
         self.grabbed = Some((grain, part));
     }
 
-    fn pull(&mut self, x: f32, reading: &Reading) {
+    fn pull(&mut self, at: Point, reading: &Reading) {
         let Some((grain, first)) = self.grabbed.clone() else {
             return;
         };
-        let part = unit(x, grain, reading);
+        let part = unit(at, grain, reading);
         self.selection = if grain == Grain::Letter {
             Selection {
                 anchor: first.start,
-                caret: reading.caret_at(x),
+                caret: reading.caret_at(at),
             }
         } else if part.start < first.start {
             Selection {
@@ -427,31 +474,28 @@ impl Editor {
     }
 }
 
-/// What a click at a place on the line selects.
-fn unit(x: f32, grain: Grain, reading: &Reading) -> Range<usize> {
+/// What a click at a point selects.
+fn unit(at: Point, grain: Grain, reading: &Reading) -> Range<usize> {
     match grain {
         Grain::Letter => {
-            let index = reading.caret_at(x).index;
+            let index = reading.caret_at(at).index;
             index..index
         }
-        Grain::Word => reading.word_at(x),
-        Grain::All => 0..reading.len(),
+        Grain::Word => reading.word_at(at),
+        Grain::All => reading.whole_at(at),
     }
 }
 
-/// Text for a single line: line breaks and tabs turn into spaces, other signs without a shape go.
-fn clean(text: &str) -> String {
-    text.trim_end_matches(['\r', '\n'])
-        .replace("\r\n", " ")
-        .chars()
-        .map(|letter| {
-            if matches!(letter, '\n' | '\r' | '\t') {
-                ' '
-            } else {
-                letter
-            }
-        })
-        .filter(|letter| !letter.is_control())
+/// Text as a field takes it: signs without a shape go, and in a single line, line breaks too.
+fn clean(text: &str, many_lines: bool) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = if many_lines {
+        text.replace('\t', TAB)
+    } else {
+        text.trim_end_matches('\n').replace(['\n', '\t'], " ")
+    };
+    text.chars()
+        .filter(|&letter| letter == '\n' || !letter.is_control())
         .collect()
 }
 

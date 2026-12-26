@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use crate::color::{CLEAR, Color};
-use crate::edit::Shown;
+use crate::edit::Row;
 use crate::fill::Fill;
 use crate::geometry::{Area, Point, Size};
 use crate::image::Image;
@@ -268,53 +268,89 @@ impl Painter<'_> {
             return;
         };
         let inside = state.content();
-        let room = Area::new(
-            inside.x,
-            state.area.y,
-            inside.width + CARET_WIDTH,
-            state.area.height,
-        );
-        self.clipped(room, 0.0, |paint| paint.field_line(field, state, inside));
+        let room = Area {
+            width: inside.width + CARET_WIDTH,
+            ..if field.shown.many_lines {
+                inside
+            } else {
+                // Letters may be higher than the padding leaves room for.
+                Area {
+                    y: state.area.y,
+                    height: state.area.height,
+                    ..inside
+                }
+            }
+        };
+        self.clipped(room, 0.0, |paint| paint.rows(field, state, inside, room));
     }
 
-    fn field_line(&mut self, field: &Field, state: &State, inside: Area) {
-        let Shown {
-            text,
-            selected,
-            caret,
-            composing,
-            ..
-        } = field.shown;
+    fn rows(&mut self, field: &Field, state: &State, inside: Area, room: Area) {
+        let shown = field.shown;
         let spec = TextSpec {
-            text: text.clone(),
+            text: shown.text.clone(),
             ..self.font.clone()
         };
-        let line = self.cache.line(self.engine, &spec);
-        let left = inside.x - field.moved;
-        let top = self.whole(inside.center().y - line.height / 2.0);
-        let stretch = |(from, to): (f32, f32), y: f32, height: f32| {
-            Area::new(left + from, y, to - from, height)
-        };
-        if field.edited {
-            for part in line.stretches(selected) {
-                let color = state.theme.accent.alpha(SELECTION_OPACITY);
-                self.rect(stretch(part, top, line.height), color);
-            }
-        }
-        if text.is_empty() {
-            let hint = field.shown.hint.clone();
-            self.words(Point::new(left, top), hint, state.theme.text_quiet);
+        let width = shown.many_lines.then_some(inside.width);
+        let page = self.cache.page(self.engine, &spec, width);
+        let left = inside.x - field.moved.x;
+        let top = if shown.many_lines {
+            inside.y - field.moved.y
         } else {
-            self.words(Point::new(left, top), text.clone(), state.style.text);
+            inside.center().y - page.height() / 2.0
+        };
+        if shown.text.is_empty() {
+            let place = Area {
+                x: left,
+                y: self.whole(top),
+                width: if shown.many_lines {
+                    inside.width
+                } else {
+                    f32::MAX
+                },
+                height: 0.0,
+            };
+            let color = state.theme.text_quiet;
+            self.text_at(place, &shown.hint, color, TextPlace::Start);
         }
-        for part in line.stretches(composing) {
-            let bottom = top + line.height;
-            self.rect(stretch(part, bottom, 1.0), state.style.text);
+        let first = page
+            .rows
+            .partition_point(|row| top + row.top + row.height < room.y);
+        for row in &page.rows[first..] {
+            let y = self.whole(top + row.top);
+            if y > room.bottom() {
+                break;
+            }
+            self.row(field, state, row, Point::new(left, y));
         }
         if field.caret_shows {
-            let x = self.whole(left + line.x(*caret));
-            let width = self.whole(CARET_WIDTH).max(self.pixel);
-            self.rect(Area::new(x, top, width, line.height), state.style.text);
+            let caret = page.caret_area(shown.caret);
+            let place = Area {
+                x: self.whole(left + caret.x),
+                y: self.whole(top + caret.y),
+                width: self.whole(CARET_WIDTH).max(self.pixel),
+                height: caret.height,
+            };
+            self.rect(place, state.style.text);
+        }
+    }
+
+    /// Writes one row of a text field, on top of what is selected in it.
+    fn row(&mut self, field: &Field, state: &State, row: &Row, at: Point) {
+        let shown = field.shown;
+        if field.edited {
+            let color = state.theme.accent.alpha(SELECTION_OPACITY);
+            for (from, to) in row.stretches(&shown.selected) {
+                let part = Area::new(at.x + from, at.y, to - from, row.height);
+                self.rect(part, color);
+            }
+        }
+        let words = shown.text.get(row.bytes.clone()).unwrap_or_default();
+        if !words.is_empty() {
+            self.words(at, words.into(), state.style.text);
+        }
+        for (from, to) in row.stretches(&shown.composing) {
+            let line = Area::new(at.x + from, at.y + row.height, to - from, 1.0);
+            self.rect(line, state.style.text);
         }
     }
 

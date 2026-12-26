@@ -49,13 +49,13 @@ impl Theme {
     /// Light text on dark surfaces.
     pub fn dark() -> Self {
         Self {
-            background: rgb(0x141417),
-            surface: rgb(0x1e1e23),
-            control: rgb(0x2b2b32),
-            outline: rgb(0x3d3d47),
-            text: rgb(0xf3f3f6),
-            text_quiet: rgb(0xa5a5b2),
-            accent: rgb(0x7c8cff),
+            background: rgb(0x1f2122),
+            surface: rgb(0x292c2d),
+            control: rgb(0x36393a),
+            outline: rgb(0x4b5051),
+            text: rgb(0xf1f3f2),
+            text_quiet: rgb(0xacb3b1),
+            accent: rgb(0x64cfae),
             ..Self::light()
         }
     }
@@ -63,14 +63,14 @@ impl Theme {
     /// Dark text on light surfaces.
     pub fn light() -> Self {
         Self {
-            background: rgb(0xf6f6f8),
+            background: rgb(0xf2f3f3),
             surface: WHITE,
             control: WHITE,
-            outline: rgb(0xd5d5dc),
-            text: rgb(0x1b1b20),
-            text_quiet: rgb(0x62626f),
-            accent: rgb(0x4150d8),
-            radius: 8.0,
+            outline: rgb(0xcdd1d1),
+            text: rgb(0x17191a),
+            text_quiet: rgb(0x5a6162),
+            accent: rgb(0x0b6b57),
+            radius: 6.0,
             spacing: 8.0,
             font: BUILT_IN_FONT.into(),
             font_size: 14.0,

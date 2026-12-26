@@ -5,11 +5,11 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::Window;
 
-use super::Request;
+use super::{Message, Request};
 
 /// Never arrives.
 #[derive(Debug)]
-pub(crate) enum Message {}
+pub(crate) enum ReaderMessage {}
 
 pub(crate) struct ScreenReader;
 
@@ -22,7 +22,7 @@ impl ScreenReader {
 
     pub fn update(&mut self, _: &Engine, _: &str) {}
 
-    pub fn read(message: &Message) -> Option<Request> {
+    pub fn read(message: &ReaderMessage) -> Option<Request> {
         match *message {}
     }
 }

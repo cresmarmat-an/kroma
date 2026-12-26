@@ -1,6 +1,7 @@
 //! What keys mean: movement, typed letters and shortcuts.
 
 use kroma_core::input::{Event, Held, Key, Shortcut};
+use kroma_core::keys::Keys;
 use winit::event::{ElementState, Ime, KeyEvent};
 use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
@@ -45,6 +46,73 @@ pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState) -> Asked {
     Asked::Events(key.into_iter().chain(typed).collect())
 }
 
+/// The keys as a shortcut of the app would name them.
+pub(crate) fn keys(event: &KeyEvent, modifiers: ModifiersState) -> Option<Keys> {
+    if event.state != ElementState::Pressed || event.repeat {
+        return None;
+    }
+    let command = is_command(modifiers);
+    let key = match &event.logical_key {
+        WindowKey::Character(sign) if &**sign == "+" => "plus".into(),
+        WindowKey::Character(sign) => letter(event).filter(|_| command).map_or_else(
+            || sign.to_lowercase().into(),
+            |letter| letter.to_string().into(),
+        ),
+        WindowKey::Named(name) => shortcut_name(*name)?.into(),
+        _ => return None,
+    };
+    Some(Keys {
+        command,
+        shift: modifiers.shift_key(),
+        // With Ctrl, the right Alt key writes extra letters.
+        alt: modifiers.alt_key() && !modifiers.control_key(),
+        key,
+    })
+}
+
+fn shortcut_name(name: NamedKey) -> Option<&'static str> {
+    Some(match name {
+        NamedKey::Enter => "enter",
+        NamedKey::Space => "space",
+        NamedKey::Tab => "tab",
+        NamedKey::Escape => "escape",
+        NamedKey::Backspace => "backspace",
+        NamedKey::Delete => "delete",
+        NamedKey::Insert => "insert",
+        NamedKey::ArrowLeft => "left",
+        NamedKey::ArrowRight => "right",
+        NamedKey::ArrowUp => "up",
+        NamedKey::ArrowDown => "down",
+        NamedKey::Home => "home",
+        NamedKey::End => "end",
+        NamedKey::PageUp => "pageup",
+        NamedKey::PageDown => "pagedown",
+        NamedKey::F1 => "f1",
+        NamedKey::F2 => "f2",
+        NamedKey::F3 => "f3",
+        NamedKey::F4 => "f4",
+        NamedKey::F5 => "f5",
+        NamedKey::F6 => "f6",
+        NamedKey::F7 => "f7",
+        NamedKey::F8 => "f8",
+        NamedKey::F9 => "f9",
+        NamedKey::F10 => "f10",
+        NamedKey::F11 => "f11",
+        NamedKey::F12 => "f12",
+        _ => return None,
+    })
+}
+
+/// Whether the key was let go that opens the menu of what has the keyboard.
+pub(crate) fn asks_for_menu(event: &KeyEvent, modifiers: ModifiersState) -> bool {
+    let released = event.state == ElementState::Released;
+    match event.logical_key {
+        WindowKey::Named(NamedKey::ContextMenu) => released,
+        WindowKey::Named(NamedKey::F10) => released && modifiers.shift_key(),
+        _ => false,
+    }
+}
+
 /// Letters that take several keys, as in Chinese, or an accent before its letter.
 pub(crate) fn translate_composed(ime: &Ime) -> Option<Event> {
     match ime {
@@ -77,8 +145,28 @@ fn letter(event: &KeyEvent) -> Option<char> {
     }
     match event.physical_key {
         PhysicalKey::Code(KeyCode::KeyA) => Some('a'),
+        PhysicalKey::Code(KeyCode::KeyB) => Some('b'),
         PhysicalKey::Code(KeyCode::KeyC) => Some('c'),
+        PhysicalKey::Code(KeyCode::KeyD) => Some('d'),
+        PhysicalKey::Code(KeyCode::KeyE) => Some('e'),
+        PhysicalKey::Code(KeyCode::KeyF) => Some('f'),
+        PhysicalKey::Code(KeyCode::KeyG) => Some('g'),
+        PhysicalKey::Code(KeyCode::KeyH) => Some('h'),
+        PhysicalKey::Code(KeyCode::KeyI) => Some('i'),
+        PhysicalKey::Code(KeyCode::KeyJ) => Some('j'),
+        PhysicalKey::Code(KeyCode::KeyK) => Some('k'),
+        PhysicalKey::Code(KeyCode::KeyL) => Some('l'),
+        PhysicalKey::Code(KeyCode::KeyM) => Some('m'),
+        PhysicalKey::Code(KeyCode::KeyN) => Some('n'),
+        PhysicalKey::Code(KeyCode::KeyO) => Some('o'),
+        PhysicalKey::Code(KeyCode::KeyP) => Some('p'),
+        PhysicalKey::Code(KeyCode::KeyQ) => Some('q'),
+        PhysicalKey::Code(KeyCode::KeyR) => Some('r'),
+        PhysicalKey::Code(KeyCode::KeyS) => Some('s'),
+        PhysicalKey::Code(KeyCode::KeyT) => Some('t'),
+        PhysicalKey::Code(KeyCode::KeyU) => Some('u'),
         PhysicalKey::Code(KeyCode::KeyV) => Some('v'),
+        PhysicalKey::Code(KeyCode::KeyW) => Some('w'),
         PhysicalKey::Code(KeyCode::KeyX) => Some('x'),
         PhysicalKey::Code(KeyCode::KeyY) => Some('y'),
         PhysicalKey::Code(KeyCode::KeyZ) => Some('z'),
@@ -122,6 +210,7 @@ fn named(event: &KeyEvent, modifiers: ModifiersState) -> Option<Key> {
         NamedKey::End => Key::End,
         NamedKey::PageUp => Key::PageUp,
         NamedKey::PageDown => Key::PageDown,
+        NamedKey::Escape => Key::Escape,
         _ => return None,
     };
     // A held Enter would click a button many times a second. Held arrows should keep going.

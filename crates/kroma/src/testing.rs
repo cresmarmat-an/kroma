@@ -17,14 +17,19 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kroma_core::engine::{Engine, View, Viewport};
+pub use kroma_core::engine::Asks;
+use kroma_core::engine::{Engine, TIP_DELAY, View, Viewport};
 use kroma_core::geometry::{Area, Insets, Point, Size};
+use kroma_core::id::Id;
 /// What the mouse, the keyboard and a finger do.
 pub use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
 use kroma_core::semantics::SemanticNode;
 use kroma_core::theme::Theme;
+use kroma_core::wake::Waker;
 use kroma_render::{Offscreen, RenderError, Scene};
 use kroma_text::Text;
 
@@ -84,6 +89,10 @@ pub struct Tester {
     view: Box<View<'static>>,
     viewport: Viewport,
     offscreen: Option<Offscreen>,
+    /// What waits to show its words, and for how long already.
+    tip: Option<(Id, Duration)>,
+    /// Whether another thread has news.
+    woken: Arc<AtomicBool>,
 }
 
 const FIRST_VIEWPORT: Viewport = Viewport {
@@ -105,7 +114,12 @@ impl Tester {
             view: Box::new(move |builder| view(&mut Ui { builder })),
             viewport: FIRST_VIEWPORT,
             offscreen: None,
+            tip: None,
+            woken: Arc::default(),
         };
+        let woken = tester.woken.clone();
+        let wake = move || woken.store(true, Ordering::Relaxed);
+        tester.engine.set_waker(Waker::new(wake));
         tester.settle();
         tester
     }
@@ -178,6 +192,13 @@ impl Tester {
         Ok(())
     }
 
+    /// Presses the right mouse button on something, which opens its menu.
+    pub fn right_click(&mut self, label: &str) -> Result<(), TestError> {
+        self.hover(label)?;
+        self.send(&[Event::MenuAsked { by_mouse: true }]);
+        Ok(())
+    }
+
     /// Holds the mouse down on the first thing with this label, until [`Tester::release`].
     pub fn press(&mut self, label: &str) -> Result<(), TestError> {
         self.hover(label)?;
@@ -219,6 +240,18 @@ impl Tester {
             down,
             held: Held::default(),
         }));
+    }
+
+    /// Presses a key combination, such as `"Ctrl+S"`. Words that name none do nothing.
+    pub fn shortcut(&mut self, keys: &str) {
+        if let Ok(keys) = keys.parse() {
+            self.send(&[Event::Keys(keys)]);
+        }
+    }
+
+    /// What the app has asked the window to do since the last call.
+    pub fn asks(&mut self) -> Asks {
+        self.engine.take_asks()
     }
 
     /// Types text into the text field that has the keyboard.
@@ -296,9 +329,23 @@ impl Tester {
 
     /// Makes one frame, and says whether something is still on its way.
     fn frame(&mut self) -> bool {
-        self.engine
-            .frame(&mut *self.view, &mut self.text, self.viewport, STEP)
-            .moving
+        if self.woken.swap(false, Ordering::Relaxed) {
+            self.engine.refresh();
+        }
+        let frame = self
+            .engine
+            .frame(&mut *self.view, &mut self.text, self.viewport, STEP);
+        let (moving, waits) = (frame.moving, frame.tip);
+        self.tip = waits.map(|id| match self.tip {
+            Some((before, waited)) if before == id => (id, waited + STEP),
+            _ => (id, Duration::ZERO),
+        });
+        if let Some((id, waited)) = self.tip
+            && waited >= TIP_DELAY
+        {
+            self.engine.show_tip(id);
+        }
+        moving
     }
 
     fn find(&self, label: &str) -> Result<SemanticNode, TestError> {

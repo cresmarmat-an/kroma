@@ -162,7 +162,7 @@ fn a_frame_shows_what_was_asked_for() -> Result<(), TestError> {
     assert_eq!(at(area.x + 6.0, area.center().y), Some([255, 107, 53, 255]));
     assert_eq!(
         at(area.right() + 20.0, area.center().y),
-        Some([0x14, 0x14, 0x17, 255])
+        Some([0x1f, 0x21, 0x22, 255])
     );
     assert_eq!(picture.pixel(picture.width, 0), None);
     Ok(())
@@ -183,14 +183,15 @@ fn text_is_as_sharp_as_the_pixels_allow() -> Result<(), TestError> {
             .sum()
     };
     let rows: Vec<u32> = (area.y as u32..area.bottom() as u32).map(row).collect();
-    let empty = 0x14 * (area.width as u32);
+    // There is room above the letters.
+    let empty = rows[0];
     // The bottom of a letter lands on a pixel edge, so there is no gray row under it.
     let last = rows
         .iter()
         .rposition(|&sum| sum > empty)
         .expect("the letters are drawn");
     assert!(
-        rows[last] > empty * 2,
+        rows[last] - empty > (rows[last - 1] - empty) / 2,
         "the last row is only a smear: {rows:?}"
     );
     Ok(())

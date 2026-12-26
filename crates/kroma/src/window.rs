@@ -1,0 +1,114 @@
+//! What an app and its window tell each other besides clicks.
+
+use std::path::PathBuf;
+
+use kroma_core::keys::Keys;
+use kroma_core::wake::Waker;
+
+use crate::Ui;
+
+impl Ui<'_, '_> {
+    /**
+        Whether the user has just pressed a key combination, such as `"Ctrl+S"`, `"F5"` or
+        `"Delete"`. On a Mac, Ctrl means Command. Ask every time your code runs, since only keys
+        that were asked for are looked at. A dialog stops the shortcuts of everything behind it,
+        and a text field keeps the keys it needs itself.
+
+        # Panics
+
+        If the words name no key combination, because that is a mistake in the app.
+    */
+    #[track_caller]
+    pub fn shortcut(&mut self, keys: &str) -> bool {
+        match keys.parse::<Keys>() {
+            Ok(keys) => self.builder.pressed_keys(keys),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /**
+        Something that wakes the window from another thread. Give it to a thread that loads or
+        works out something, and call [`Waker::wake`] when the window should look again:
+
+        ```no_run
+        use std::sync::mpsc;
+
+        let (send, receive) = mpsc::channel();
+        let mut words = String::from("Not loaded yet");
+        kroma::run("Loading", move |ui| {
+            if let Ok(loaded) = receive.try_recv() {
+                words = loaded;
+            }
+            ui.text(&words);
+            if ui.button("Load").clicked() {
+                let (send, waker) = (send.clone(), ui.waker());
+                std::thread::spawn(move || {
+                    let loaded = std::fs::read_to_string("notes.txt").unwrap_or_default();
+                    if send.send(loaded).is_ok() {
+                        waker.wake();
+                    }
+                });
+            }
+        });
+        ```
+    */
+    pub fn waker(&self) -> Waker {
+        self.builder.waker()
+    }
+
+    /**
+        Whether the user has just tried to close the window. An app that asks this decides itself
+        when to close, for example after a question about unsaved work:
+
+        ```no_run
+        # let (mut unsaved, mut asking) = (true, false);
+        # kroma::run("Closing", move |ui| {
+        if ui.close_asked() {
+            if unsaved {
+                asking = true;
+            } else {
+                ui.close_window();
+            }
+        }
+        # });
+        ```
+    */
+    pub fn close_asked(&mut self) -> bool {
+        self.builder.close_asked()
+    }
+
+    /// Closes the window after this frame, which ends [`run`](crate::App::run).
+    pub fn close_window(&mut self) {
+        self.builder.asks().close = true;
+    }
+
+    /// Changes the words in the title bar.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.builder.asks().title = Some(title.into());
+    }
+
+    /// Fills the whole screen with the window, or puts it back.
+    pub fn set_full_screen(&mut self, full: bool) {
+        self.builder.asks().full_screen = Some(full);
+    }
+
+    /// Whether the window fills the whole screen.
+    pub fn is_full_screen(&self) -> bool {
+        self.builder.is_full_screen()
+    }
+
+    /// Files that the user has just dropped on the window.
+    pub fn dropped_files(&self) -> Vec<PathBuf> {
+        self.builder.dropped().to_vec()
+    }
+
+    /// Opens an https, http or mailto address in the browser or the mail program.
+    pub fn open_address(&mut self, address: impl Into<String>) {
+        self.builder.asks().address = Some(address.into());
+    }
+
+    /// Puts text on the clipboard.
+    pub fn copy(&mut self, text: impl Into<String>) {
+        self.builder.copy(text.into());
+    }
+}

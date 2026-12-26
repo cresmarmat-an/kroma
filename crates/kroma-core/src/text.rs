@@ -4,7 +4,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use crate::edit::TextLine;
+use crate::edit::{Page, TextLine};
 use crate::geometry::Size;
 use crate::hash::FastMap;
 
@@ -100,8 +100,11 @@ pub trait TextEngine {
     /// Breaks text into lines no wider than `max_width` logical pixels.
     fn shape(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> ShapedText;
 
-    /// Finds the letters of a text on one line, in logical pixels, so a caret can stand there.
-    fn line(&mut self, spec: &TextSpec, scale: f32) -> TextLine;
+    /**
+        Finds the letters of a text without line breaks, in logical pixels, so a caret can stand
+        there. Lines get no wider than `max_width`, and without one there is a single line.
+    */
+    fn lines(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Vec<TextLine>;
 
     /**
         Draws one letter. `shift` moves it right by a part of a pixel, from 0 up to 1. Letters
@@ -146,8 +149,9 @@ type Entries<T> = FastMap<Key, Entry<T>>;
 #[derive(Default)]
 pub(crate) struct TextCache {
     texts: Entries<ShapedText>,
-    /// Only fields that are being edited need these.
-    lines: Entries<TextLine>,
+    /// Only text fields need these. The first are for single paragraphs, the others for all of it.
+    lines: Entries<Vec<TextLine>>,
+    pages: Entries<Page>,
     frame: u64,
     scale: f32,
 }
@@ -157,6 +161,7 @@ impl TextCache {
     pub fn clear(&mut self) {
         self.texts.clear();
         self.lines.clear();
+        self.pages.clear();
     }
 
     /// Forgets text that the last frame didn't use, and all of it when the scale changes.
@@ -167,7 +172,11 @@ impl TextCache {
         }
         let last_frame = self.frame;
         self.texts.retain(|_, entry| entry.last_used >= last_frame);
-        self.lines.retain(|_, entry| entry.last_used >= last_frame);
+        self.pages.retain(|_, entry| entry.last_used >= last_frame);
+        // A paragraph lasts as long as a page with it, so typing measures only what it changes.
+        self.lines.retain(|_, entry| {
+            entry.last_used >= last_frame || Rc::strong_count(&entry.content) > 1
+        });
         self.frame += 1;
     }
 
@@ -183,10 +192,28 @@ impl TextCache {
         })
     }
 
-    pub fn line(&mut self, engine: &mut dyn TextEngine, spec: &TextSpec) -> Rc<TextLine> {
-        let scale = self.scale;
-        remember(&mut self.lines, self.frame, spec, None, || {
-            engine.line(spec, scale)
+    /**
+        Puts the text of a field in rows. With a `max_width`, line breaks count, and long lines
+        go on below. Without one, all of it is on a single line.
+    */
+    pub fn page(
+        &mut self,
+        engine: &mut dyn TextEngine,
+        spec: &TextSpec,
+        max_width: Option<f32>,
+    ) -> Rc<Page> {
+        let (scale, frame) = (self.scale, self.frame);
+        let lines = &mut self.lines;
+        remember(&mut self.pages, frame, spec, max_width, || {
+            Page::new(&spec.text, max_width.is_some(), &mut |paragraph| {
+                let spec = TextSpec {
+                    text: paragraph.into(),
+                    ..spec.clone()
+                };
+                remember(lines, frame, &spec, max_width, || {
+                    engine.lines(&spec, max_width, scale)
+                })
+            })
         })
     }
 }
@@ -224,8 +251,8 @@ mod tests {
             ShapedText::default()
         }
 
-        fn line(&mut self, _: &TextSpec, _: f32) -> TextLine {
-            TextLine::default()
+        fn lines(&mut self, _: &TextSpec, _: Option<f32>, _: f32) -> Vec<TextLine> {
+            Vec::new()
         }
 
         fn draw(&mut self, _: u32, _: f32, _: u32, _: f32) -> GlyphImage {

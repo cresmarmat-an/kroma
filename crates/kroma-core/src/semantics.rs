@@ -25,6 +25,46 @@ pub enum Role {
     Slider,
     /// Takes one line of text.
     TextField,
+    /// Text with many lines that the user can change.
+    TextArea,
+    /// A box that is ticked or not.
+    CheckBox,
+    /// One of several, of which only one can be on.
+    RadioButton,
+    /// Picks one of several things from a list that opens.
+    ComboBox,
+    /// A list of things to do that opens over the window.
+    Menu,
+    /// One of the things in a menu.
+    MenuItem,
+    /// A row of menus.
+    MenuBar,
+    /// One of the things in a list to pick from.
+    Option,
+    /// Asks for something before anything else goes on.
+    Dialog,
+    /// A row of tabs.
+    TabList,
+    /// Shows one of several pages.
+    Tab,
+    /// How far something has come.
+    Progress,
+    /// A line between things.
+    Separator,
+    /// Rows of cells below a heading.
+    Table,
+    /// One line of a table.
+    Row,
+    /// One place in a line of a table.
+    Cell,
+    /// The name of a column, which may sort the table.
+    ColumnHeader,
+    /// Things that hold other things, which can be folded away.
+    Tree,
+    /// One of the things in a tree.
+    TreeItem,
+    /// Something that opens in the browser or the mail program.
+    Link,
 }
 
 impl Role {
@@ -32,7 +72,23 @@ impl Role {
     pub(crate) fn needs_label(self) -> bool {
         matches!(
             self,
-            Self::Image | Self::Button | Self::Switch | Self::Slider | Self::TextField
+            Self::Image
+                | Self::Button
+                | Self::Switch
+                | Self::Slider
+                | Self::TextField
+                | Self::TextArea
+                | Self::CheckBox
+                | Self::RadioButton
+                | Self::ComboBox
+                | Self::MenuItem
+                | Self::Option
+                | Self::Dialog
+                | Self::Tab
+                | Self::Progress
+                | Self::ColumnHeader
+                | Self::TreeItem
+                | Self::Link
         )
     }
 }
@@ -77,10 +133,14 @@ pub struct SemanticNode {
     pub value: Option<Value>,
     /// Its text, if it is a text field. A secret one only says how long it is.
     pub text: Option<Rc<str>>,
+    /// Whether what it opens or folds away shows, if it does that.
+    pub expanded: Option<bool>,
     /// Whether its text is a secret.
     pub secret: bool,
     /// Whether it is on, for something that can be on or off.
     pub on: Option<bool>,
+    /// More about it, which others see when the mouse rests on it.
+    pub tip: Option<Rc<str>>,
     /// Whether it can't be used right now.
     pub disabled: bool,
     /// Whether the keyboard and a click can reach it.

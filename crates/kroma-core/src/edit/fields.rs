@@ -1,6 +1,9 @@
 //! The text fields of a window, and how the last frame drew them.
 
-use super::{Edit, Editor, Outcome, Shown, TextLine};
+use std::rc::Rc;
+
+use super::{Edit, Editor, Manner, Outcome, Page, Shown};
+use crate::geometry::Point;
 use crate::hash::FastMap;
 use crate::id::Id;
 use crate::text::TextSpec;
@@ -10,10 +13,14 @@ struct Field {
     editor: Editor,
     /// The font the line was drawn in. Clicks are measured in the same one.
     font: Option<TextSpec>,
-    /// Where the line starts, measured from the left edge of the field.
-    start: f32,
+    /// The width that long lines were broken at, if they were.
+    width: Option<f32>,
+    /// Where the text starts, measured from the top left corner of the field.
+    start: Point,
     /// How far a line that is too long has moved to the left.
     moved: f32,
+    /// Whether the caret has to be scrolled into view.
+    follows: bool,
     /// Whether this frame describes the field.
     described: bool,
 }
@@ -52,8 +59,16 @@ impl Editors {
         }
     }
 
-    pub fn start(&self, id: Id) -> f32 {
-        self.fields.get(&id).map_or(0.0, |field| field.start)
+    pub fn start(&self, id: Id) -> Point {
+        self.fields
+            .get(&id)
+            .map_or_else(Point::default, |field| field.start)
+    }
+
+    /// Whether the caret of a field has moved since the last call, so it has to be shown.
+    pub fn take_follows(&mut self, id: Id) -> bool {
+        let field = self.fields.get_mut(&id);
+        field.is_some_and(|field| std::mem::take(&mut field.follows))
     }
 
     /// Does what has been waiting for a field, and says what it shows then.
@@ -61,24 +76,27 @@ impl Editors {
         &mut self,
         id: Id,
         text: &mut String,
-        secret: bool,
+        manner: Manner,
         font: TextSpec,
-        measure: &mut dyn FnMut(&TextSpec) -> std::rc::Rc<TextLine>,
+        measure: &mut dyn FnMut(&TextSpec, Option<f32>) -> Rc<Page>,
     ) -> (Outcome, Shown) {
         let field = self.fields.entry(id).or_default();
         field.described = true;
         let font = field.font.clone().unwrap_or(font);
-        let mut outcome = field.editor.work(text, secret, &mut |text| {
-            measure(&TextSpec {
+        let width = field.width;
+        let mut outcome = field.editor.work(text, manner, &mut |text| {
+            let spec = TextSpec {
                 text: text.into(),
                 ..font.clone()
-            })
+            };
+            measure(&spec, width)
         });
+        field.follows |= outcome.moved;
         self.acted |= outcome.changed || outcome.submitted;
         if let Some(copied) = outcome.copied.take() {
             self.copied = Some(copied);
         }
-        (outcome, field.editor.shown(text, secret))
+        (outcome, field.editor.shown(text, manner))
     }
 
     /// Whether a text changed or was sent since the last call.
@@ -93,14 +111,15 @@ impl Editors {
     }
 
     /**
-        Moves a line that is too long so that its caret shows, and returns how far. `indent` is
-        the space on the left of the text, and `caret` is nothing in a field without one.
+        Notes where a single line is drawn, and moves it so that its caret shows if it is too long.
+        Returns how far. `start` is the space left of the text and above it, and `caret` is
+        nothing in a field without one.
     */
     pub fn place(
         &mut self,
         id: Id,
         font: &TextSpec,
-        indent: f32,
+        start: Point,
         width: f32,
         caret: Option<(f32, f32)>,
     ) -> f32 {
@@ -112,11 +131,22 @@ impl Editors {
                 .clamp((caret - width).max(0.0), caret.max(0.0)),
             None => 0.0,
         };
-        field.start = indent - field.moved;
+        field.start = Point::new(start.x - field.moved, start.y);
+        field.width = None;
         if field.font.as_ref() != Some(font) {
             field.font = Some(font.clone());
         }
         field.moved
+    }
+
+    /// Notes where a text with many lines is drawn, and how wide its lines may get.
+    pub fn place_page(&mut self, id: Id, font: &TextSpec, start: Point, width: f32) {
+        let field = self.fields.entry(id).or_default();
+        field.start = start;
+        field.width = Some(width);
+        if field.font.as_ref() != Some(font) {
+            field.font = Some(font.clone());
+        }
     }
 }
 
@@ -134,7 +164,8 @@ mod tests {
             weight: 400.0,
             italic: false,
         };
-        let mut place = |caret| editors.place(Id::ROOT, &font, 8.0, 100.0, caret);
+        let start = Point::new(8.0, 4.0);
+        let mut place = |caret| editors.place(Id::ROOT, &font, start, 100.0, caret);
         assert_eq!(place(Some((250.0, 250.0))), 150.0);
         assert_eq!(place(Some((180.0, 250.0))), 150.0);
         assert_eq!(place(Some((120.0, 250.0))), 120.0);
@@ -142,6 +173,6 @@ mod tests {
         assert_eq!(place(Some((130.0, 130.0))), 30.0);
         assert_eq!(place(Some((0.0, 0.0))), 0.0);
         assert_eq!(place(None), 0.0);
-        assert_eq!(editors.start(Id::ROOT), 8.0);
+        assert_eq!(editors.start(Id::ROOT), start);
     }
 }

@@ -4,6 +4,7 @@ use std::fmt;
 
 use kroma_core::builder::Builder;
 use kroma_core::geometry::Size;
+use kroma_core::image::Image;
 use kroma_core::text::{FontError, TextEngine};
 use kroma_core::theme::Theme;
 use kroma_shell::{Options, ShellError};
@@ -48,6 +49,8 @@ pub fn app(title: impl Into<String>) -> App {
             title: title.into(),
             size: FIRST_SIZE,
             theme: None,
+            smallest: None,
+            icon: None,
         },
         text: Text::new(),
         broken_font: None,
@@ -72,6 +75,18 @@ impl App {
     /// Sets the size of the window's inside in logical pixels.
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.options.size = Size::new(width, height);
+        self
+    }
+
+    /// Keeps the user from making the window smaller than this, in logical pixels.
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.options.smallest = Some(Size::new(width, height));
+        self
+    }
+
+    /// Sets the picture in the title bar and the task bar, as far as the system shows one.
+    pub fn icon(mut self, icon: Image) -> Self {
+        self.options.icon = Some(icon);
         self
     }
 

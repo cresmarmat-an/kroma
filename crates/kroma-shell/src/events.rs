@@ -22,6 +22,13 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
             ElementState::Pressed => Event::Down(Pointer::Mouse),
             ElementState::Released => Event::Up(Pointer::Mouse),
         }],
+        WindowEvent::MouseInput {
+            state: ElementState::Released,
+            button: MouseButton::Right,
+            ..
+        } => vec![Event::MenuAsked { by_mouse: true }],
+        WindowEvent::DroppedFile(file) => vec![Event::Dropped(file.clone())],
+        WindowEvent::CloseRequested => vec![Event::CloseAsked],
         WindowEvent::MouseWheel { delta, .. } => vec![translate_wheel(*delta, scale, shift)],
         WindowEvent::Touch(touch) => translate_touch(touch, scale),
         WindowEvent::Ime(ime) => keyboard::translate_composed(ime).into_iter().collect(),

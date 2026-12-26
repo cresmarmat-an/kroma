@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use kroma_core::geometry::{Insets, Point};
 use kroma_core::layout::{Align, BoxLayout, Direction, Length};
-use kroma_core::look::{Look, scroll_bar_look};
+use kroma_core::look::Look;
 use kroma_core::scroll::{Axis, Scrolling};
 use kroma_core::style::Style;
 
@@ -81,11 +81,7 @@ impl<'b> Ui<'_, 'b> {
             ..BoxLayout::default()
         };
         let container = self.container("scroll", layout, Style::new(), content);
-        let scrolling = Scrolling {
-            axis,
-            follows_end: false,
-            bar: Rc::new(scroll_bar_look),
-        };
+        let scrolling = Scrolling::new(axis);
         container
             .builder
             .set_scrolling(container.element, scrolling);

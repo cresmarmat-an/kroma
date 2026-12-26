@@ -55,7 +55,7 @@ fn shared_style(theme: &Theme) -> Style {
         .disabled(|style| style.opacity(DISABLED_OPACITY))
 }
 
-fn plain_style(theme: &Theme) -> Style {
+pub(super) fn plain_style(theme: &Theme) -> Style {
     let tint = if theme.is_dark() { WHITE } else { BLACK };
     shared_style(theme)
         .fill(theme.control)

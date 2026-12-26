@@ -124,6 +124,9 @@ fn slider_look(paint: &mut Painter, state: &State) {
         },
     );
     paint.circle(center, radius, WHITE);
+    // On a light background the shadow alone would hardly show where the handle ends.
+    let edge = theme.outline.mix(theme.text, 0.25);
+    paint.outline(handle, radius, 1.0, edge);
 }
 
 #[cfg(test)]

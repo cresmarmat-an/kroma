@@ -25,8 +25,8 @@ impl TextEngine for Blocks {
         }
     }
 
-    fn line(&mut self, _: &TextSpec, _: f32) -> TextLine {
-        TextLine::default()
+    fn lines(&mut self, _: &TextSpec, _: Option<f32>, _: f32) -> Vec<TextLine> {
+        Vec::new()
     }
 
     fn draw(&mut self, _: u32, _: f32, _: u32, _: f32) -> GlyphImage {

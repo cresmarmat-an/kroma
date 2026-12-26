@@ -6,7 +6,7 @@ use crate::geometry::{Area, Point, Size};
 use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::Pointer;
-use crate::look::Look;
+use crate::look::{Look, scroll_bar_look};
 use crate::motion::Spring;
 
 /// The way something scrolls.
@@ -50,8 +50,25 @@ pub struct Scrolling {
     pub axis: Axis,
     /// Whether it stays at the end when something is added there, as a log does.
     pub follows_end: bool,
+    /// A stretch of its content that has to show now, from its start to its end.
+    pub shows: Option<(f32, f32)>,
+    /// How long its own text is. The layout finds that out, for text that scrolls.
+    pub text_length: f32,
     /// Draws the handle. The area is where the handle is, and the value is how far it moved.
     pub bar: Rc<dyn Look>,
+}
+
+impl Scrolling {
+    /// Scrolls this way, with the usual handle.
+    pub fn new(axis: Axis) -> Self {
+        Self {
+            axis,
+            follows_end: false,
+            shows: None,
+            text_length: 0.0,
+            bar: Rc::new(scroll_bar_look),
+        }
+    }
 }
 
 /// An element that scrolls, as the last layout left it.
@@ -330,6 +347,19 @@ impl Scrolls {
             scroll.glide(goal);
         }
         moves
+    }
+
+    /// Scrolls so that a stretch of the content shows, measured from where the content starts.
+    pub fn show(&mut self, id: Id, from: f32, to: f32) {
+        let Some(scroll) = self.entries.get_mut(&id) else {
+            return;
+        };
+        let (start, end) = scroll.room.axis.span(scroll.room.view);
+        let goal = scroll.goal.max(to - (end - start)).min(from);
+        let goal = goal.clamp(0.0, scroll.room.most);
+        if goal != scroll.goal {
+            scroll.glide(goal);
+        }
     }
 
     /// Scrolls to one of the ends. Returns whether anything moved.

@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use super::Engine;
 use crate::edit::{Edit, Goal, Grain};
+use crate::geometry::Point;
 use crate::id::Id;
-use crate::input::{Event, Held, Key, Pointer, Sense, Shortcut, Target};
+use crate::input::{Event, Held, Key, Pointer, Shortcut, Target};
 
 /// Time between a blinking caret's two states.
 const BLINK: Duration = Duration::from_millis(530);
@@ -57,7 +58,7 @@ impl Engine {
     fn field(&self, id: Id) -> Option<&Target> {
         self.targets
             .iter()
-            .find(|target| target.id == id && target.sense == Sense::Edit)
+            .find(|target| target.id == id && target.sense.edits())
     }
 
     /// Notes what an event does to the focused text field. The rest is for all other elements.
@@ -113,9 +114,9 @@ impl Engine {
             Event::Moved(Pointer::Mouse, _) => {
                 let field = self.input.held(Pointer::Mouse);
                 if let Some(id) = field.filter(|id| self.editors.is_held(*id))
-                    && let Some(x) = self.x_on_line(id, Pointer::Mouse)
+                    && let Some(at) = self.point_on_text(id, Pointer::Mouse)
                 {
-                    self.wait(id, Edit::Pull { x });
+                    self.wait(id, Edit::Pull { at });
                 }
                 return;
             }
@@ -128,7 +129,7 @@ impl Engine {
         let Some(id) = id.filter(|id| self.field(*id).is_some()) else {
             return;
         };
-        if let Some(x) = self.x_on_line(id, pointer) {
+        if let Some(at) = self.point_on_text(id, pointer) {
             let grain = match clicks {
                 0 | 1 => Grain::Letter,
                 2 => Grain::Word,
@@ -137,7 +138,7 @@ impl Engine {
             self.wait(
                 id,
                 Edit::Press {
-                    x,
+                    at,
                     grain,
                     select: self.held.shift,
                 },
@@ -168,12 +169,16 @@ impl Engine {
         self.stale = true;
     }
 
-    /// How far along its line of text a pointer is over a field.
-    fn x_on_line(&self, id: Id, pointer: Pointer) -> Option<f32> {
+    /// Where on its text a pointer is over a field.
+    fn point_on_text(&self, id: Id, pointer: Pointer) -> Option<Point> {
         let position = self.input.position(pointer).or(self.last_touch)?;
         let field = self.field(id)?;
-        let inside = field.transform.undo(position).x - field.area.x;
-        Some(inside - self.editors.start(id))
+        let point = field.transform.undo(position);
+        let start = self.editors.start(id);
+        Some(Point::new(
+            point.x - field.area.x - start.x,
+            point.y - field.area.y - start.y,
+        ))
     }
 }
 
@@ -183,8 +188,12 @@ fn edit_of(key: Key, held: Held) -> Option<Edit> {
         Key::Right if held.word => Goal::NextWord,
         Key::Left => Goal::Left,
         Key::Right => Goal::Right,
-        Key::Home => Goal::Start,
-        Key::End => Goal::End,
+        Key::Up => Goal::Up,
+        Key::Down => Goal::Down,
+        Key::Home if held.word => Goal::Start,
+        Key::End if held.word => Goal::End,
+        Key::Home => Goal::RowStart,
+        Key::End => Goal::RowEnd,
         Key::Backspace | Key::Delete => {
             return Some(Edit::Erase {
                 forward: key == Key::Delete,

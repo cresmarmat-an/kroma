@@ -105,7 +105,7 @@ impl Engine {
             .and_then(|focus| nodes.iter().position(|node| node.id == focus));
         let ids: Vec<Id> = match focused {
             Some(index) => self.scrolling_around(index),
-            None => nodes
+            None => nodes[self.first_reachable()..]
                 .iter()
                 .filter(|node| node.element.scrolling.is_some())
                 .map(|node| node.id)
@@ -129,7 +129,9 @@ impl Engine {
             Key::PageDown => axis.point(page),
             Key::Home => return self.scrolls.go_to(nearest, false),
             Key::End => return self.scrolls.go_to(nearest, true),
-            Key::Tab | Key::Enter | Key::Space | Key::Backspace | Key::Delete => return false,
+            Key::Tab | Key::Enter | Key::Space | Key::Backspace | Key::Delete | Key::Escape => {
+                return false;
+            }
         };
         self.scrolls.scroll(&ids, distance, false)
     }
@@ -220,7 +222,11 @@ pub(super) fn room(tree: &Tree, areas: &[Area], index: usize, scrolling: &Scroll
         .style
         .padding
         .unwrap_or(node.element.layout.padding);
-    let (mut child, mut end) = (index + 1, 0.0_f32);
+    let own = match scrolling.axis {
+        Axis::Across => padding.horizontal() - view.width,
+        Axis::Down => padding.vertical() - view.height,
+    };
+    let (mut child, mut end) = (index + 1, (scrolling.text_length + own).max(0.0));
     while child < node.end {
         end = end.max(match scrolling.axis {
             Axis::Across => areas[child].right() + padding.right - view.right(),
@@ -286,7 +292,7 @@ pub(super) fn draw_handle(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
 
 impl Place {
     /// Whether nothing around the element cuts it off at this place in the window.
-    fn is_visible_at(&self, position: Point) -> bool {
+    pub(super) fn is_visible_at(&self, position: Point) -> bool {
         self.clip
             .is_none_or(|clip| clip.area.contains(clip.transform.undo(position)))
     }

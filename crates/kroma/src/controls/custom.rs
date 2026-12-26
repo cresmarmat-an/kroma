@@ -28,11 +28,19 @@ impl<'b> Ui<'_, 'b> {
     */
     pub fn custom(&mut self, role: Role, label: impl AsRef<str>) -> Custom<'_, 'b> {
         let sense = match role {
-            Role::Button | Role::Switch => Sense::Click,
+            Role::Button
+            | Role::Switch
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::ComboBox
+            | Role::MenuItem
+            | Role::Option
+            | Role::Tab
+            | Role::ColumnHeader
+            | Role::TreeItem
+            | Role::Link => Sense::Click,
             Role::Slider => Sense::Drag,
-            Role::Group | Role::Text | Role::Heading | Role::Image | Role::TextField => {
-                Sense::Nothing
-            }
+            _ => Sense::Nothing,
         };
         let element = self.builder.add(Element {
             sense,

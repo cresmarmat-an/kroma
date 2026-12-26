@@ -2,16 +2,25 @@
 //! that an app's own control can't.
 
 mod button;
+mod choice;
 mod container;
 mod custom;
+mod dialog;
 mod field;
+mod menu;
 mod picture;
+mod progress;
 mod response;
 mod scroll;
+mod select;
 mod slider;
+mod split;
+mod tabs;
 mod text;
 mod toggle;
+mod tree;
 
 pub use container::Container;
 pub use custom::Custom;
 pub use response::Response;
+pub use split::Side;

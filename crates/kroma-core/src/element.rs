@@ -2,13 +2,16 @@
 
 use std::rc::Rc;
 
+use crate::cursor::Cursor;
 use crate::edit::Shown;
+use crate::geometry::Insets;
 use crate::hash::FastMap;
 use crate::id::Id;
-use crate::input::Sense;
+use crate::input::{Roving, Sense};
 use crate::layout::{BoxLayout, LayoutBox};
 use crate::look::{Look, panel_look};
 use crate::path::Path;
+use crate::popup::Popup;
 use crate::scroll::Scrolling;
 use crate::semantics::{Role, Value};
 use crate::style::Style;
@@ -48,12 +51,26 @@ pub struct Element {
     pub on: Option<bool>,
     /// What it shows if text can be typed into it. It is then as high as one line.
     pub field: Option<Shown>,
+    /// What it says besides its name, such as what was picked in a drop-down list.
+    pub text: Option<Rc<str>>,
+    /// Whether what it opens or folds away shows, if it does that.
+    pub expanded: Option<bool>,
     /// Whether the user has just changed its number, its text or whether it is on.
     pub changed: bool,
     /// Whether the user has just pressed Enter in it.
     pub submitted: bool,
     /// Whether it can't be used right now.
     pub disabled: bool,
+    /// Makes it lie over the rest of the window. Its place in the layout is then ignored.
+    pub popup: Option<Popup>,
+    /// Whether the right mouse button and the menu key mean something on it.
+    pub has_menu: bool,
+    /// Makes the arrow keys go through what is inside it, and Tab go past all of it at once.
+    pub roves: Option<Roving>,
+    /// A few words that show after the mouse has rested on it.
+    pub tip: Option<Rc<str>>,
+    /// What the mouse looks like over it. Without one, what it reacts to decides.
+    pub cursor: Option<Cursor>,
 }
 
 impl Element {
@@ -75,9 +92,16 @@ impl Element {
             value: None,
             on: None,
             field: None,
+            text: None,
+            expanded: None,
             changed: false,
             submitted: false,
             disabled: false,
+            popup: None,
+            has_menu: false,
+            roves: None,
+            tip: None,
+            cursor: None,
         }
     }
 }
@@ -110,6 +134,22 @@ impl Node {
             layout,
             end: self.end,
             measured: *fits_label || field.is_some(),
+        }
+    }
+
+    /// The space inside its edges.
+    pub fn padding(&self) -> Insets {
+        self.element
+            .style
+            .padding
+            .unwrap_or(self.element.layout.padding)
+    }
+
+    /// What a text field shows, in its own font.
+    pub fn field_spec(&self, field: &Shown) -> TextSpec {
+        TextSpec {
+            text: field.text.clone(),
+            ..self.text_spec()
         }
     }
 
@@ -180,6 +220,74 @@ impl Tree {
         index
     }
 
+    /// How many elements with this name are around what is described now.
+    pub fn depth(&self, name: &str) -> usize {
+        let open = self.open.iter().map(|open| &self.nodes[open.node]);
+        open.filter(|node| node.element.name == name).count()
+    }
+
+    /// The closest element around this node through which the arrow keys go.
+    pub fn roving_around(&self, index: usize) -> Option<(Id, Roving)> {
+        let parents = std::iter::successors(self.nodes[index].parent, |&parent| {
+            self.nodes[parent].parent
+        });
+        parents
+            .map(|parent| &self.nodes[parent])
+            .find_map(|node| Some((node.id, node.element.roves?)))
+    }
+
+    /// The closest element with this name around what is described now.
+    pub fn around(&self, name: &str) -> Option<Id> {
+        let mut open = self.open.iter().rev().map(|open| &self.nodes[open.node]);
+        open.find(|node| node.element.name == name)
+            .map(|node| node.id)
+    }
+
+    /**
+        Moves popups and what is inside them behind everything else, so they are drawn last and
+        hit first. They then sit in the window itself. One that opened from another comes later.
+    */
+    pub fn raise_popups(&mut self) {
+        if self.nodes.iter().all(|node| node.element.popup.is_none()) {
+            return;
+        }
+        let mut layers = vec![Vec::new()];
+        let mut layer_of = Vec::with_capacity(self.nodes.len());
+        for (index, node) in self.nodes.iter().enumerate() {
+            let layer = match node.parent {
+                Some(_) if node.element.popup.is_some() => {
+                    layers.push(Vec::new());
+                    layers.len() - 1
+                }
+                Some(parent) => layer_of[parent],
+                None => 0,
+            };
+            layer_of.push(layer);
+            layers[layer].push(index);
+        }
+        let mut moved_to = vec![0; self.nodes.len()];
+        for (new, old) in layers.iter().flatten().enumerate() {
+            moved_to[*old] = new;
+        }
+        let mut old: Vec<Option<Node>> = self.nodes.drain(..).map(Some).collect();
+        for (new, index) in layers.iter().flatten().enumerate() {
+            let Some(mut node) = old[*index].take() else {
+                continue;
+            };
+            node.end = new + 1;
+            node.parent = match node.element.popup {
+                Some(_) => node.parent.map(|_| 0),
+                None => node.parent.map(|parent| moved_to[parent]),
+            };
+            self.nodes.push(node);
+        }
+        for index in (1..self.nodes.len()).rev() {
+            if let Some(parent) = self.nodes[index].parent {
+                self.nodes[parent].end = self.nodes[parent].end.max(self.nodes[index].end);
+            }
+        }
+    }
+
     /// The identity of the element that is open.
     pub fn open_id(&self) -> Id {
         self.open
@@ -212,6 +320,7 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::popup::{Anchor, PopupKind};
 
     fn element(name: &'static str) -> Element {
         Element::new(name, Role::Group, "")
@@ -247,6 +356,53 @@ mod tests {
         tree.open(element("window"), None, Rc::new(Theme::dark()));
         assert_eq!(add(&mut tree, "row", Some(2)), second);
         assert_eq!(add(&mut tree, "row", Some(1)), first);
+    }
+
+    #[test]
+    fn popups_move_behind_everything_else() {
+        let popup = |tree: &mut Tree, name: &'static str| {
+            let popup = Popup {
+                owner: Id::ROOT,
+                kind: PopupKind::Menu,
+                anchor: Anchor::Window,
+                bar: None,
+            };
+            let element = Element {
+                popup: Some(popup),
+                ..element(name)
+            };
+            tree.open(element, None, Rc::new(Theme::dark()));
+        };
+        let mut tree = Tree::default();
+        tree.open(element("window"), None, Rc::new(Theme::dark()));
+        tree.open(element("row"), None, Rc::new(Theme::dark()));
+        popup(&mut tree, "menu");
+        add(&mut tree, "item", None);
+        popup(&mut tree, "submenu");
+        add(&mut tree, "deep item", None);
+        tree.close();
+        add(&mut tree, "last item", None);
+        tree.close();
+        add(&mut tree, "button", None);
+        tree.close();
+        tree.close();
+        tree.raise_popups();
+        let shape: Vec<_> = tree
+            .nodes
+            .iter()
+            .map(|node| (node.element.name, node.parent, node.end))
+            .collect();
+        let expected = [
+            ("window", None, 8),
+            ("row", Some(0), 3),
+            ("button", Some(1), 3),
+            ("menu", Some(0), 6),
+            ("item", Some(3), 5),
+            ("last item", Some(3), 6),
+            ("submenu", Some(0), 8),
+            ("deep item", Some(6), 8),
+        ];
+        assert_eq!(shape, expected);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! How a control is drawn, kept apart from what it does.
 
 use crate::edit::Shown;
-use crate::geometry::{Area, Insets};
+use crate::geometry::{Area, Insets, Point};
 use crate::paint::{Painter, TextPlace};
 use crate::semantics::Value;
 use crate::style::Visual;
@@ -46,8 +46,8 @@ pub struct State<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Field<'a> {
     pub(crate) shown: &'a Shown,
-    /// How far a line that is too long has moved to the left.
-    pub(crate) moved: f32,
+    /// How far text that is too long has moved to the left and up.
+    pub(crate) moved: Point,
     /// Whether the user is in the field, so its selection shows.
     pub(crate) edited: bool,
     /// Whether the caret isn't blinked away right now.

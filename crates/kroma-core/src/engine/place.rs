@@ -37,6 +37,11 @@ impl Place {
         inner_clip: None,
     };
 
+    /// The place of something that belongs to the window and to nothing in it.
+    pub fn window() -> Self {
+        Self::OUTSIDE
+    }
+
     /**
         The place of an element with this look, among the ones around it. `scrolled` is how far
         what is inside it has moved.

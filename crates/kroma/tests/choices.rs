@@ -1,0 +1,184 @@
+//! Tick boxes, tabs, trees, split panels, and the text box for many lines.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use kroma::testing::{Event, Key, TestError, Tester};
+use kroma::{Length, Role, Side, Ui};
+
+/// An app over something that the test can look into.
+fn app_with<T: Clone + 'static>(
+    start: T,
+    mut view: impl FnMut(&mut Ui, &mut T) + 'static,
+) -> (Tester, impl Fn() -> T) {
+    let shared = Rc::new(RefCell::new(start));
+    let seen = shared.clone();
+    let app = Tester::new(move |ui| view(ui, &mut shared.borrow_mut()));
+    (app, move || seen.borrow().clone())
+}
+
+#[test]
+fn boxes_are_ticked_one_by_one_and_circles_one_at_a_time() -> Result<(), TestError> {
+    let (mut app, state) = app_with((false, 1), |ui, (wrap, size)| {
+        ui.checkbox("Wrap", wrap);
+        ui.radio_group(|ui| {
+            for (index, name) in ["Small", "Medium", "Large"].into_iter().enumerate() {
+                ui.radio(name, size, index);
+            }
+        });
+        ui.button("After");
+    });
+    app.click("Wrap")?;
+    app.click("Large")?;
+    assert_eq!(state(), (true, 2));
+
+    // The group is one stop for the Tab key, and arrows pick inside it.
+    app.click("Wrap")?;
+    app.key(Key::Tab);
+    app.key(Key::Up);
+    assert_eq!(state(), (false, 1));
+    app.key(Key::Tab);
+    app.key(Key::Down);
+    assert_eq!(state(), (false, 1));
+    Ok(())
+}
+
+#[test]
+fn tabs_change_the_page() -> Result<(), TestError> {
+    let (mut app, page) = app_with(0, |ui, page| {
+        ui.tabs(page, &["First", "Second", "Third"]);
+        ui.text(format!("Page {page}"));
+    });
+    app.click("Second")?;
+    assert!(app.has("Page 1"));
+    app.key(Key::Right);
+    assert_eq!(page(), 2);
+    app.key(Key::Home);
+    assert_eq!(page(), 0);
+    Ok(())
+}
+
+#[test]
+fn branches_fold_with_the_arrow_the_keys_and_two_clicks() -> Result<(), TestError> {
+    let (mut app, picked) = app_with(String::new(), |ui, picked| {
+        ui.tree(|ui| {
+            ui.branch("Level", |ui| {
+                for name in ["Camera", "Sun"] {
+                    if ui.leaf(name).selected(picked == name).clicked() {
+                        *picked = name.to_owned();
+                    }
+                }
+            });
+        });
+    });
+    app.click("Sun")?;
+    assert_eq!(picked(), "Sun");
+    app.click("Level")?;
+    assert!(app.has("Sun"), "one click on the name only picks it");
+    app.key(Key::Left);
+    assert!(!app.has("Sun"));
+    app.key(Key::Right);
+    assert!(app.has("Sun"));
+    app.key(Key::Down);
+    app.key(Key::Enter);
+    assert_eq!(picked(), "Camera");
+    let level = app
+        .elements()
+        .into_iter()
+        .find(|node| &*node.label == "Level");
+    assert_eq!(level.and_then(|node| node.expanded), Some(true));
+    Ok(())
+}
+
+#[test]
+fn an_edge_moves_with_the_mouse_and_the_arrow_keys() -> Result<(), TestError> {
+    let (mut app, sizes) = app_with((200.0, 100.0), |ui, (left, bottom)| {
+        ui.split(
+            Side::Left,
+            left,
+            |ui| {
+                ui.button("Panel").width(Length::Fill(1.0));
+            },
+            |ui| {
+                ui.split(
+                    Side::Bottom,
+                    bottom,
+                    |ui| {
+                        ui.text("Log");
+                    },
+                    |ui| {
+                        ui.text("Picture");
+                    },
+                );
+            },
+        );
+    });
+    assert_eq!(app.area("Panel")?.width, 200.0);
+    let edges: Vec<_> = app
+        .elements()
+        .into_iter()
+        .filter(|node| node.role == Role::Separator)
+        .map(|node| node.area)
+        .collect();
+    let [left, bottom] = edges[..] else {
+        panic!("there are two edges: {edges:?}");
+    };
+    for (edge, x, y) in [(left, 40.0, 0.0), (bottom, 0.0, 30.0)] {
+        let start = edge.center();
+        let mouse = kroma::testing::Pointer::Mouse;
+        app.send(&[
+            Event::Moved(mouse, start),
+            Event::Down(mouse),
+            Event::Moved(mouse, kroma::Point::new(start.x + x, start.y + y)),
+            Event::Up(mouse),
+        ]);
+    }
+    assert_eq!(sizes(), (240.0, 70.0));
+    app.key(Key::Tab);
+    app.key(Key::Tab);
+    app.key(Key::Right);
+    assert_eq!(sizes(), (256.0, 70.0));
+    Ok(())
+}
+
+#[test]
+fn long_texts_wrap_scroll_and_follow_the_caret() -> Result<(), TestError> {
+    let (mut app, text) = app_with(String::new(), |ui, text| {
+        ui.text_area("Letter", text).width(200.0).height(80.0);
+        ui.button("Send");
+    });
+    app.click("Letter")?;
+    app.type_text("Dear Ana,");
+    app.key(Key::Enter);
+    app.type_text("a line that is much too long for so small a box");
+    assert_eq!(
+        text(),
+        "Dear Ana,\na line that is much too long for so small a box"
+    );
+    // Up and down go by what the user sees, not by paragraphs.
+    app.key(Key::Up);
+    app.type_text("|");
+    let wrapped = text();
+    let place = wrapped.find('|').unwrap_or_default();
+    assert!(place > 10 && place < wrapped.len() - 1, "{wrapped}");
+
+    let before = app.screenshot()?;
+    for _ in 0..12 {
+        app.key(Key::Enter);
+    }
+    app.wait(Duration::from_secs(1));
+    let after = app.screenshot()?;
+    let row = |picture: &kroma::testing::Screenshot| -> Vec<Option<[u8; 4]>> {
+        (0..200).map(|x| picture.pixel(24 + x, 24 + 14)).collect()
+    };
+    assert_ne!(
+        row(&before),
+        row(&after),
+        "the first line has scrolled away"
+    );
+    app.key(Key::Tab);
+    app.key(Key::Enter);
+    assert!(!text().ends_with('\n'), "Tab leaves the box");
+    Ok(())
+}

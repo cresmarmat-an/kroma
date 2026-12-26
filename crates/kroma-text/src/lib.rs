@@ -134,28 +134,28 @@ impl TextEngine for Text {
         }
     }
 
-    fn line(&mut self, spec: &TextSpec, scale: f32) -> TextLine {
-        let layout = self.layout_with_all_fonts(spec, None, scale);
-        let Some(line) = layout.lines().next() else {
-            return TextLine::default();
-        };
-        let mut x = 0.0;
-        let clusters = line.runs().flat_map(|run| run.visual_clusters());
-        let clusters = clusters.map(|cluster| {
-            let (left, width) = (x, cluster.advance() / scale);
-            x += width;
-            Cluster {
-                bytes: cluster.text_range(),
-                x: left,
-                width,
-                backwards: cluster.is_rtl(),
-                starts_word: cluster.is_word_boundary(),
+    fn lines(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Vec<TextLine> {
+        let layout = self.layout_with_all_fonts(spec, max_width, scale);
+        let line_of = |line: parley::layout::Line<()>| {
+            let mut x = 0.0;
+            let clusters = line.runs().flat_map(|run| run.visual_clusters());
+            let clusters = clusters.map(|cluster| {
+                let (left, width) = (x, cluster.advance() / scale);
+                x += width;
+                Cluster {
+                    bytes: cluster.text_range(),
+                    x: left,
+                    width,
+                    backwards: cluster.is_rtl(),
+                    starts_word: cluster.is_word_boundary(),
+                }
+            });
+            TextLine {
+                clusters: clusters.collect(),
+                height: line.metrics().line_height / scale,
             }
-        });
-        TextLine {
-            clusters: clusters.collect(),
-            height: line.metrics().line_height / scale,
-        }
+        };
+        layout.lines().map(line_of).collect()
     }
 
     fn draw(&mut self, font: u32, size: f32, glyph: u32, shift: f32) -> GlyphImage {
@@ -288,7 +288,7 @@ mod tests {
     fn a_line_knows_where_its_letters_are() {
         let mut text = Text::new();
         for scale in [1.0, 1.5] {
-            let line = text.line(&spec("Hi, e\u{301}👩‍🚀!"), scale);
+            let line = &text.lines(&spec("Hi, e\u{301}👩‍🚀!"), None, scale)[0];
             let bytes: Vec<_> = line
                 .clusters
                 .iter()
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn text_read_from_the_right_is_listed_as_it_shows() {
-        let line = Text::new().line(&spec("aאב"), 1.0);
+        let line = &Text::new().lines(&spec("aאב"), None, 1.0)[0];
         let starts: Vec<_> = line
             .clusters
             .iter()

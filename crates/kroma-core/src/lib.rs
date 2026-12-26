@@ -5,6 +5,7 @@
 
 pub mod builder;
 pub mod color;
+pub mod cursor;
 pub mod edit;
 pub mod element;
 pub mod engine;
@@ -14,11 +15,13 @@ mod hash;
 pub mod id;
 pub mod image;
 pub mod input;
+pub mod keys;
 pub mod layout;
 pub mod look;
 pub mod motion;
 pub mod paint;
 pub mod path;
+pub mod popup;
 pub mod scroll;
 pub mod semantics;
 pub mod shader;
@@ -26,3 +29,4 @@ pub mod style;
 pub mod text;
 pub mod theme;
 pub mod transform;
+pub mod wake;

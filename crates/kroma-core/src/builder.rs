@@ -1,29 +1,45 @@
 //! What controls are built with. Kroma's own controls use nothing else.
 
 use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::cursor::Cursor;
 use crate::edit::{Editors, Shown};
 use crate::element::{Element, Tree};
+use crate::engine::{Asks, News};
 use crate::geometry::{Area, Point, Size};
-use crate::hash::FastHasher;
+use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
-use crate::input::{Input, Interaction, Pointer, Sense, Target};
+use crate::input::{Input, Interaction, Pointer, Roving, Sense, Target};
+use crate::keys::Keys;
 use crate::layout::BoxLayout;
 use crate::look::Look;
 use crate::path::Path;
+use crate::popup::Popups;
 use crate::scroll::{Scrolling, Scrolls};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::{FontError, TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
+use crate::wake::Waker;
 
 /// Describes the elements of one frame, from top to bottom.
 pub struct Builder<'a> {
     pub(crate) tree: &'a mut Tree,
     pub(crate) input: &'a Input,
     pub(crate) targets: &'a [Target],
+    /// What popups cover, which can't be hit.
+    pub(crate) behind: &'a [Target],
+    pub(crate) popups: &'a mut Popups,
+    /// The owners of the popups that are being described, from the outside in.
+    pub(crate) within: Vec<Id>,
+    pub(crate) memory: &'a mut FastMap<Id, bool>,
+    pub(crate) news: &'a News,
+    pub(crate) asks: &'a mut Asks,
+    pub(crate) waker: &'a Waker,
+    pub(crate) full_screen: bool,
     pub(crate) wake_after: &'a mut Option<Duration>,
     pub(crate) reads_hover: &'a mut bool,
     pub(crate) watched: &'a mut Watched,
@@ -58,12 +74,18 @@ pub(crate) struct Watched {
     pub pointer: Vec<Id>,
     /// They use the wheel themselves.
     pub wheel: Vec<Id>,
+    /// Shortcuts of the app, and whether they were asked for inside a popup.
+    pub keys: Vec<(Keys, bool)>,
+    /// Whether the app wants to know before the window closes.
+    pub closing: bool,
 }
 
 impl Watched {
     pub fn clear(&mut self) {
         self.pointer.clear();
         self.wheel.clear();
+        self.keys.clear();
+        self.closing = false;
     }
 }
 
@@ -134,6 +156,49 @@ impl Builder<'_> {
         self.clock.untold
     }
 
+    /// Whether the user has just pressed some keys. They are only looked for while this is asked.
+    pub fn pressed_keys(&mut self, keys: Keys) -> bool {
+        let pressed = self.news.keys.iter().any(|now| keys.match_with(now));
+        self.watched.keys.push((keys, !self.within.is_empty()));
+        pressed
+    }
+
+    /// Files that the user has just dropped on the window.
+    pub fn dropped(&self) -> &[PathBuf] {
+        &self.news.dropped
+    }
+
+    /// Whether the user has just tried to close the window, which then waits for [`Asks::close`].
+    pub fn close_asked(&mut self) -> bool {
+        self.watched.closing = true;
+        self.news.close_asked
+    }
+
+    /// What the window should do after this frame.
+    pub fn asks(&mut self) -> &mut Asks {
+        self.asks
+    }
+
+    /// Whether the window fills the whole screen.
+    pub fn is_full_screen(&self) -> bool {
+        self.full_screen
+    }
+
+    /// Something that wakes the window from another thread.
+    pub fn waker(&self) -> Waker {
+        self.waker.clone()
+    }
+
+    /// Puts text on the clipboard.
+    pub fn copy(&mut self, text: String) {
+        self.editors.copied = Some(text);
+    }
+
+    /// Seconds since the app started, without the time in which nothing moved.
+    pub fn now(&self) -> f64 {
+        self.clock.now
+    }
+
     /// Whether the user turned movement off in their system.
     pub fn is_calm(&self) -> bool {
         self.clock.is_calm
@@ -147,12 +212,106 @@ impl Builder<'_> {
     /// Adds an element with others inside.
     pub fn nest(&mut self, mut element: Element, content: impl FnOnce(&mut Self)) -> ElementRef {
         element.style = self.theme.style_of(element.name).over(element.style);
+        let popup = element.popup;
         let index = self
             .tree
             .open(element, self.next_key.take(), self.theme.clone());
+        self.within.extend(popup.map(|popup| popup.owner));
         content(self);
+        if popup.is_some() {
+            self.within.pop();
+        }
         self.tree.close();
         ElementRef(index)
+    }
+
+    /// Whether the user has opened the menu that belongs to an element.
+    pub fn is_open(&self, owner: Id) -> bool {
+        self.popups.is_open(owner)
+    }
+
+    /// Opens the menu that belongs to an element, at a point of the window or beside the element.
+    pub fn open(&mut self, owner: Id, at: Option<Point>) {
+        self.popups.open(owner, at, &self.within);
+    }
+
+    /// Closes the menu that belongs to an element.
+    pub fn close(&mut self, owner: Id) {
+        self.popups.close(owner);
+    }
+
+    /// Closes every menu, as after something in one was picked.
+    pub fn close_menus(&mut self) {
+        self.popups.close_all();
+    }
+
+    /// Where in the window the user asked for the menu of an element.
+    pub fn asked_at(&self, owner: Id) -> Option<Point> {
+        self.popups.asked_at(owner)
+    }
+
+    /// Whether the user has just closed what belongs to an element, with Escape for example.
+    pub fn was_dismissed(&self, owner: Id) -> bool {
+        self.popups.was_dismissed(owner)
+    }
+
+    /// What a control has noted about an element, for things no app wants to keep track of.
+    pub fn recall(&self, id: Id) -> Option<bool> {
+        self.memory.get(&id).copied()
+    }
+
+    /// Notes something about an element, for as long as the window is open.
+    pub fn remember(&mut self, id: Id, noted: bool) {
+        self.memory.insert(id, noted);
+    }
+
+    /// Makes the arrow keys go through what is inside an element.
+    pub fn set_roves(&mut self, element: ElementRef, roving: Roving) {
+        self.tree.nodes[element.0].element.roves = Some(roving);
+    }
+
+    /// The closest element with this name around what is described now.
+    pub fn around(&self, name: &str) -> Option<Id> {
+        self.tree.around(name)
+    }
+
+    /// How many elements with this name are around what is described now.
+    pub fn depth(&self, name: &str) -> usize {
+        self.tree.depth(name)
+    }
+
+    /// Notes whether what an element opens or folds away shows.
+    pub fn set_expanded(&mut self, element: ElementRef, expanded: bool) {
+        self.tree.nodes[element.0].element.expanded = Some(expanded);
+    }
+
+    /// The identity of the element that is being described.
+    pub fn open_id(&self) -> Id {
+        self.tree.open_id()
+    }
+
+    /// Lets the right mouse button and the menu key ask for an element's own menu.
+    pub fn set_has_menu(&mut self, element: ElementRef) {
+        self.tree.nodes[element.0].element.has_menu = true;
+    }
+
+    /// Sets the words that show after the mouse has rested on an element.
+    pub fn set_tip(&mut self, element: ElementRef, words: &str) {
+        self.tree.nodes[element.0].element.tip = Some(words.into());
+    }
+
+    /// Sets what the mouse looks like over an element.
+    pub fn set_cursor(&mut self, element: ElementRef, cursor: Cursor) {
+        self.tree.nodes[element.0].element.cursor = Some(cursor);
+    }
+
+    /// How large some words are on one line, in the font of an element.
+    pub fn measure(&mut self, element: ElementRef, words: &str) -> Size {
+        let spec = TextSpec {
+            text: words.into(),
+            ..self.tree.nodes[element.0].text_spec()
+        };
+        self.text.shape(self.engine, &spec, None).size
     }
 
     /// Puts a style on top of the one an element has.
@@ -256,10 +415,10 @@ impl Builder<'_> {
             return;
         };
         let (cache, engine) = (&mut *self.text, &mut *self.engine);
-        let mut measure = |spec: &TextSpec| cache.line(engine, spec);
+        let mut measure = |spec: &TextSpec, width: Option<f32>| cache.page(engine, spec, width);
         let (outcome, shown) = self
             .editors
-            .work(node.id, text, field.secret, font, &mut measure);
+            .work(node.id, text, field.manner(), font, &mut measure);
         let hint = std::mem::take(&mut field.hint);
         *field = Shown { hint, ..shown };
         node.element.changed = outcome.changed;
@@ -321,7 +480,7 @@ impl Builder<'_> {
 
     /// Turns a place in the window into one on an element.
     fn on_element(&self, id: Id, position: Point) -> Option<Point> {
-        let target = self.targets.iter().find(|target| target.id == id)?;
+        let target = self.target(id)?;
         let point = target.transform.undo(position);
         Some(Point::new(point.x - target.area.x, point.y - target.area.y))
     }
@@ -348,11 +507,12 @@ impl Builder<'_> {
 
     /// Where the last frame drew an element that reacts to the user.
     pub fn last_area(&self, element: ElementRef) -> Option<Area> {
-        let id = self.id(element);
-        self.targets
-            .iter()
-            .find(|target| target.id == id)
-            .map(|target| target.area)
+        self.target(self.id(element)).map(|target| target.area)
+    }
+
+    fn target(&self, id: Id) -> Option<&Target> {
+        let mut all = self.targets.iter().chain(self.behind);
+        all.find(|target| target.id == id)
     }
 
     /// Whether an element is missing a name that a screen reader user needs.

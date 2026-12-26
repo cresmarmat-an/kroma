@@ -1,8 +1,11 @@
 //! Runs the app's code, works out the frame and remembers what has to last until the next one.
 
+mod asks;
 mod editing;
 mod place;
+mod popups;
 mod scrolling;
+mod tips;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -10,6 +13,7 @@ use std::time::Duration;
 
 use crate::builder::{Builder, Clock, Stretch, Watched};
 use crate::color::Color;
+use crate::cursor::Cursor;
 use crate::edit::Editors;
 use crate::element::{Element, Node, Tree};
 use crate::geometry::{Area, Insets, Point, Size};
@@ -20,14 +24,20 @@ use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
 use crate::look::{Field, State};
 use crate::motion::Spring;
 use crate::paint::{CARET_WIDTH, Clip, Painter, Primitive};
+use crate::popup::Popups;
 use crate::scroll::Scrolls;
 use crate::semantics::{Role, SemanticNode};
 use crate::style::Visual;
-use crate::text::{TextCache, TextEngine, TextSpec};
+use crate::text::{TextCache, TextEngine};
 use crate::theme::Theme;
 use crate::transform::STILL;
+use crate::wake::Waker;
+pub use asks::Asks;
+pub(crate) use asks::News;
 use editing::Blink;
 use place::Place;
+use popups::Layer;
+use tips::Tips;
 
 /// The window as the app sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,17 +64,15 @@ pub struct Frame<'a> {
     pub wake_after: Option<Duration>,
     /// When to call [`Engine::blink`] and make another frame, if nothing happens before.
     pub blink_after: Option<Duration>,
+    /**
+        An element that has a few words to show. Call [`Engine::show_tip`] with it if this frame
+        and the ones after it have named the same one for [`TIP_DELAY`], and make another frame.
+    */
+    pub tip: Option<Id>,
 }
 
-/// What the mouse should look like where it is.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Cursor {
-    /// The usual arrow.
-    #[default]
-    Arrow,
-    /// The upright bar that goes between letters.
-    Text,
-}
+/// How long the mouse has to rest on something before its words show.
+pub const TIP_DELAY: Duration = Duration::from_millis(600);
 
 /// Smooth values of one element.
 #[derive(Clone, Copy)]
@@ -72,6 +80,8 @@ struct Motion {
     hover: Spring,
     press: Spring,
     on: Spring,
+    /// How far a popup has opened.
+    opened: Spring,
 }
 
 /// Code that describes the window.
@@ -83,6 +93,11 @@ pub struct Engine {
     tree: Tree,
     input: Input,
     targets: Vec<Target>,
+    /// What could be hit if no popup covered it.
+    behind: Vec<Target>,
+    popups: Popups,
+    layers: Vec<Layer>,
+    tips: Tips,
     solver: Solver,
     boxes: Vec<LayoutBox>,
     areas: Vec<Area>,
@@ -111,6 +126,13 @@ pub struct Engine {
     clock: Clock,
     stale: bool,
     warned: HashSet<String>,
+    /// What controls remember by themselves, such as whether part of a tree is open.
+    memory: FastMap<Id, bool>,
+    news: News,
+    asks: Asks,
+    waker: Waker,
+    /// Whether the window fills the whole screen, as far as the window system says.
+    full_screen: bool,
 }
 
 /// More waiting clicks than this in one frame are dropped, so broken hardware can't hang the app.
@@ -130,6 +152,10 @@ impl Engine {
             tree: Tree::default(),
             input: Input::default(),
             targets: Vec::new(),
+            behind: Vec::new(),
+            popups: Popups::default(),
+            layers: Vec::new(),
+            tips: Tips::NONE,
             solver: Solver::default(),
             boxes: Vec::new(),
             areas: Vec::new(),
@@ -153,6 +179,11 @@ impl Engine {
             clock: Clock::default(),
             stale: true,
             warned: HashSet::new(),
+            memory: FastMap::default(),
+            news: News::default(),
+            asks: Asks::default(),
+            waker: Waker::default(),
+            full_screen: false,
         }
     }
 
@@ -172,6 +203,19 @@ impl Engine {
         }
     }
 
+    /// Sets what wakes the window when something changes on another thread.
+    pub fn set_waker(&mut self, waker: Waker) {
+        self.waker = waker;
+    }
+
+    /// Says whether the window fills the whole screen.
+    pub fn set_full_screen(&mut self, full: bool) {
+        if self.full_screen != full {
+            self.full_screen = full;
+            self.stale = true;
+        }
+    }
+
     /// Makes the next frame run the app's code, even if nothing else calls for it.
     pub fn refresh(&mut self) {
         self.stale = true;
@@ -179,6 +223,44 @@ impl Engine {
 
     /// Takes in something the user did. Returns whether a new frame is needed to show it.
     pub fn handle(&mut self, event: Event) -> bool {
+        let before = self.input.position(Pointer::Mouse);
+        let waited = self.waiting_tip();
+        let had_tip = self.tip_with(&event);
+        let moved = matches!(event, Event::Moved(Pointer::Mouse, _));
+        let changed = self.react(event);
+        if moved {
+            self.follow_mouse(before);
+        }
+        // The mouse may have come to something that has words, or left it.
+        self.tip_with(&Event::Returned) || changed || had_tip || self.waiting_tip() != waited
+    }
+
+    fn react(&mut self, event: Event) -> bool {
+        if let Event::MenuAsked { by_mouse } = event {
+            return self.ask_for_menu(by_mouse);
+        }
+        if let Event::Activate(id) = event
+            && self.activate_row(id)
+        {
+            return true;
+        }
+        let (told, rest) = self.tell_with(event);
+        let Some(event) = rest else {
+            return told;
+        };
+        let (closed, rest) = self.popup_with(event);
+        let Some(event) = rest else {
+            return closed;
+        };
+        if let Event::Key {
+            key, down: true, ..
+        } = event
+            && self.input.rove(key, &self.targets)
+        {
+            self.stale = true;
+            self.follow_focus();
+            return true;
+        }
         let (edited, rest) = self.edit_with(event);
         let Some(event) = rest else {
             return edited;
@@ -222,7 +304,31 @@ impl Engine {
         let refocused = self.change_field(field, by_keyboard);
         self.point_with(&event, tapped);
         let followed = by_keyboard && self.follow_focus();
-        scrolled || followed || followed_mouse || interaction || appearance || refocused || activity
+        closed
+            || scrolled
+            || followed
+            || followed_mouse
+            || interaction
+            || appearance
+            || refocused
+            || activity
+    }
+
+    /// Clicks one row of something that is clicked as a whole. Returns whether it was one.
+    fn activate_row(&mut self, id: Id) -> bool {
+        let nodes = &self.tree.nodes;
+        let Some(index) = nodes.iter().position(|node| node.id == id) else {
+            return false;
+        };
+        let rows = std::iter::successors(nodes[index].parent, |&index| nodes[index].parent)
+            .find(|&index| nodes[index].element.sense == Sense::Rows);
+        let Some(rows) = rows else { return false };
+        let middle = self.areas[index].center();
+        let corner = self.areas[rows];
+        let at = Point::new(middle.x - corner.x, middle.y - corner.y);
+        self.input.click_at(nodes[rows].id, at);
+        self.stale = true;
+        true
     }
 
     /// The element under the mouse, if it is among those that watch for something.
@@ -236,10 +342,7 @@ impl Engine {
     pub fn cursor(&self) -> Cursor {
         let under = self.input.hovered(&self.targets);
         let target = self.targets.iter().find(|target| Some(target.id) == under);
-        match target {
-            Some(target) if target.sense == Sense::Edit => Cursor::Text,
-            _ => Cursor::Arrow,
-        }
+        target.map_or(Cursor::Arrow, |target| self.cursor_of(target))
     }
 
     /// Where the caret is in the window, in logical pixels, if the user is in a text field.
@@ -281,15 +384,21 @@ impl Engine {
             self.scrolls.forget_missing();
             self.editors.forget_missing();
             self.find_targets(viewport);
-            // What was under the mouse may have moved away from it.
-            self.input.forget_missing(&self.targets);
+            self.settle_popups();
         } else if self.scrolls.take_moved() {
             self.find_targets(viewport);
+            self.settle_popups();
         }
-        let moving = self.advance(seconds) | scrolling;
+        let duration = if self.clock.is_calm {
+            0.0
+        } else {
+            self.theme.motion
+        };
+        let moving = self.advance(seconds) | scrolling | self.tips.advance(seconds, duration);
         self.paint(text, viewport);
         let is_moving = |primitive: &Primitive| primitive.drawing.is_moving();
         let shades = !self.clock.is_calm && self.primitives.iter().any(is_moving);
+        let tip = self.waiting_tip();
         Frame {
             primitives: &self.primitives,
             background: self.theme.background,
@@ -297,6 +406,7 @@ impl Engine {
             running: shades || self.clock.runs_on,
             wake_after: self.wake_after,
             blink_after: self.caret.and_then(|_| self.blink.next()),
+            tip,
         }
     }
 
@@ -318,13 +428,18 @@ impl Engine {
             label: node.element.label.clone(),
             area: scaled(place.transform.bounds(*area)),
             value: node.element.value,
-            text: node.element.field.as_ref().map(|field| field.text.clone()),
+            text: match &node.element.field {
+                Some(field) => Some(field.text.clone()),
+                None => node.element.text.clone(),
+            },
+            expanded: node.element.expanded,
             secret: node
                 .element
                 .field
                 .as_ref()
                 .is_some_and(|field| field.secret),
             on: node.element.on,
+            tip: node.element.tip.clone(),
             disabled: node.element.disabled,
             interactive: node.element.sense != Sense::Nothing && !node.element.disabled,
         };
@@ -347,12 +462,15 @@ impl Engine {
         for _ in 0..MOST_PASSES {
             self.run_view(view, text, viewport);
             // What came before a text field doesn't know yet what the user did in it.
-            if !self.input.finish_interactions() & !self.editors.take_acted() {
+            let others = self.popups.finish() | self.news.finish();
+            if !self.input.finish_interactions() & !self.editors.take_acted() & !others {
                 return;
             }
         }
         while self.input.finish_interactions() {}
         self.run_view(view, text, viewport);
+        self.popups.finish();
+        self.news.finish();
     }
 
     fn run_view(&mut self, view: &mut View, engine: &mut dyn TextEngine, viewport: Viewport) {
@@ -366,6 +484,14 @@ impl Engine {
             tree: &mut self.tree,
             input: &self.input,
             targets: &self.targets,
+            behind: &self.behind,
+            popups: &mut self.popups,
+            within: Vec::new(),
+            memory: &mut self.memory,
+            news: &self.news,
+            asks: &mut self.asks,
+            waker: &self.waker,
+            full_screen: self.full_screen,
             wake_after: &mut self.wake_after,
             reads_hover: &mut self.reads_hover,
             watched: &mut self.watched,
@@ -390,6 +516,10 @@ impl Engine {
                 warn_once(&mut self.warned, warning);
             }
         }
+        let nodes = &self.tree.nodes;
+        self.popups
+            .forget_missing(|owner| nodes.iter().any(|node| node.id == owner));
+        self.tree.raise_popups();
     }
 
     fn arrange(&mut self, engine: &mut dyn TextEngine, viewport: Viewport) {
@@ -400,82 +530,147 @@ impl Engine {
             boxes,
             areas,
             scrolls,
+            editors,
             ..
         } = self;
         boxes.clear();
         boxes.extend(tree.nodes.iter().map(Node::layout_box));
         let mut measure = |index: usize, width: Option<f32>| {
-            let shaped = text.shape(engine, &tree.nodes[index].text_spec(), width);
-            shaped.size
+            let node = &tree.nodes[index];
+            if let Some(field) = node.element.field.as_ref().filter(|field| field.many_lines) {
+                let spec = node.field_spec(field);
+                let page = text.page(engine, &spec, Some(width.unwrap_or(f32::MAX)));
+                return Size::new(page.width(), page.height());
+            }
+            text.shape(engine, &node.text_spec(), width).size
         };
         let solved = solver.solve(boxes, viewport.size, &mut measure);
         areas.clear();
         areas.extend(solved.iter().map(|area| snap(*area, viewport.scale)));
 
-        for (index, node) in tree.nodes.iter().enumerate() {
+        for index in 0..tree.nodes.len() {
+            let padding = tree.nodes[index].padding();
+            let page = tree.nodes[index].element.field.as_ref().and_then(|field| {
+                if !field.many_lines {
+                    return None;
+                }
+                let width = areas[index].inset(padding).width;
+                let spec = tree.nodes[index].field_spec(field);
+                Some((text.page(engine, &spec, Some(width)), field.caret))
+            });
+            if let Some((page, _)) = &page
+                && let Some(scrolling) = &mut tree.nodes[index].element.scrolling
+            {
+                scrolling.text_length = page.height();
+            }
+            let node = &tree.nodes[index];
             if let Some(scrolling) = &node.element.scrolling {
-                scrolls.update(node.id, scrolling::room(tree, areas, index, scrolling));
+                let room = scrolling::room(tree, areas, index, scrolling);
+                scrolls.update(node.id, room);
+                if let Some((from, to)) = scrolling.shows {
+                    scrolls.show(node.id, from, to);
+                }
+                if let Some((page, caret)) = page
+                    && editors.take_follows(node.id)
+                {
+                    let caret = page.caret_area(caret);
+                    scrolls.show(node.id, caret.y, caret.bottom() + padding.vertical());
+                }
             }
         }
     }
 
-    /// Works out what can be hit, and where.
+    /// Works out what can be hit, and where. Popups go to their places on the way.
     fn find_targets(&mut self, viewport: Viewport) {
-        let Self {
-            tree,
-            areas,
-            resting,
-            targets,
-            scrolls,
-            ..
-        } = self;
         /*
             Elements are hit where they rest. If one that shrinks when pressed were hit where it
             is drawn, a press near its edge would push it out from under the mouse.
         */
-        resting.clear();
-        targets.clear();
-        for (node, area) in tree.nodes.iter().zip(areas.iter()) {
+        self.resting.clear();
+        self.targets.clear();
+        let mut layer = None;
+        for index in 0..self.tree.nodes.len() {
+            if let Some(popup) = self.tree.nodes[index].element.popup {
+                layer = Some(popup.owner);
+                let corner = self.popup_place(index, popup);
+                self.move_popup(index, corner, viewport.scale);
+            }
+            let node = &self.tree.nodes[index];
+            let area = self.areas[index];
             let visual = node.element.style.resolve(0.0, 0.0, node.element.disabled);
-            let scrolled = scrolling::offset(scrolls, node, viewport.scale);
-            let place = Place::of(node, *area, &visual, scrolled, resting);
-            resting.push(place);
+            let scrolled = scrolling::offset(&self.scrolls, node, viewport.scale);
+            let place = Place::of(node, area, &visual, scrolled, &self.resting);
+            self.resting.push(place);
             if node.element.sense != Sense::Nothing && !node.element.disabled {
-                targets.push(Target {
+                self.targets.push(Target {
                     id: node.id,
-                    area: *area,
+                    area,
                     sense: node.element.sense,
                     transform: place.transform,
                     form: node.element.form.clone(),
                     clip: place.clip,
+                    node: index,
+                    layer,
+                    group: self.tree.roving_around(index),
+                    on: node.element.on == Some(true),
                 });
+            }
+        }
+    }
+
+    /// Moves a popup with everything in it, so that its top left corner is at a place.
+    fn move_popup(&mut self, index: usize, corner: Point, scale: f32) {
+        let round = |value: f32| (value * scale).round() / scale;
+        let now = self.areas[index];
+        let (x, y) = (round(corner.x) - now.x, round(corner.y) - now.y);
+        if (x, y) == (0.0, 0.0) {
+            return;
+        }
+        let inside = index..self.tree.nodes[index].end;
+        for area in &mut self.areas[inside.clone()] {
+            *area = area.across(x).down(y);
+        }
+        for index in inside {
+            let node = &self.tree.nodes[index];
+            if let Some(scrolling) = &node.element.scrolling {
+                let room = scrolling::room(&self.tree, &self.areas, index, scrolling);
+                self.scrolls.update(node.id, room);
             }
         }
     }
 
     /// Moves every spring on. Returns whether any of them still moves.
     fn advance(&mut self, seconds: f32) -> bool {
-        let hovered = self.input.hovered(&self.targets);
+        let hovered = self.picked().or(self.input.hovered(&self.targets));
         let calm = self.clock.is_calm;
         let mut moving = false;
         let mut kept = FastMap::default();
         kept.reserve(self.motions.len());
         for node in &self.tree.nodes {
             let on = as_amount(node.element.on == Some(true));
-            if node.element.sense == Sense::Nothing && node.element.on.is_none() {
+            let element = &node.element;
+            let is_plain = element.on.is_none() && element.popup.is_none();
+            if element.sense == Sense::Nothing && is_plain {
                 continue;
             }
             let mut motion = self.motions.get(&node.id).copied().unwrap_or(Motion {
                 hover: Spring::resting(0.0),
                 press: Spring::resting(0.0),
                 on: Spring::resting(on),
+                opened: Spring::resting(0.0),
             });
             motion.hover.aim(as_amount(hovered == Some(node.id)));
             motion
                 .press
                 .aim(as_amount(self.input.is_pressed(node.id, &self.targets)));
             motion.on.aim(on);
-            for spring in [&mut motion.hover, &mut motion.press, &mut motion.on] {
+            motion.opened.aim(as_amount(element.popup.is_some()));
+            for spring in [
+                &mut motion.hover,
+                &mut motion.press,
+                &mut motion.on,
+                &mut motion.opened,
+            ] {
                 if spring.is_moving() {
                     let duration = if calm { 0.0 } else { node.theme.motion };
                     spring.advance(seconds, duration);
@@ -489,6 +684,8 @@ impl Engine {
     }
 
     fn paint(&mut self, engine: &mut dyn TextEngine, viewport: Viewport) {
+        let tip = self.shown_tip();
+        let picked = self.picked();
         let Self {
             tree,
             areas,
@@ -505,6 +702,7 @@ impl Engine {
             active,
             caret,
             clock,
+            tips,
             ..
         } = self;
         *caret = None;
@@ -522,7 +720,8 @@ impl Engine {
             pixel: 1.0 / viewport.scale,
             time: clock.now as f32,
         };
-        let hovered = input.hovered(targets);
+        let hovered = picked.or(input.hovered(targets));
+        let ringed = input.visible_focus().filter(|_| picked.is_none());
         // Scrolling elements whose content is being drawn. Their handles go on top of it.
         let mut open: Vec<usize> = Vec::new();
         for (index, (node, &area)) in tree.nodes.iter().zip(areas.iter()).enumerate() {
@@ -540,44 +739,52 @@ impl Engine {
             let motion = motions.get(&node.id);
             let amount = |spring: fn(&Motion) -> &Spring| motion.map_or(0.0, |m| spring(m).value());
             let (hover_amount, press_amount) = (amount(|m| &m.hover), amount(|m| &m.press));
-            let visual = element
+            let mut visual = element
                 .style
                 .resolve(hover_amount, press_amount, element.disabled);
+            if element.popup.is_some() {
+                visual.opacity *= amount(|m| &m.opened);
+            }
             if cfg!(debug_assertions)
                 && let Some(warning) = unreadable(element, &visual)
             {
                 warn_once(warned, warning);
             }
             let focused = input.focus() == Some(node.id);
-            let padding = element.style.padding.unwrap_or(element.layout.padding);
-            let place = Place::of(
-                node,
-                area,
-                &visual,
-                scrolling::offset(scrolls, node, viewport.scale),
-                places,
-            );
+            let padding = node.padding();
+            let scrolled = scrolling::offset(scrolls, node, viewport.scale);
+            let place = Place::of(node, area, &visual, scrolled, places);
             let field = element.field.as_ref().map(|shown| {
                 let inside = area.inset(padding);
                 let edited = focused && *active && !element.disabled;
-                let font = TextSpec {
-                    text: shown.text.clone(),
-                    ..node.text_spec()
-                };
+                let (font, spec) = (node.text_spec(), node.field_spec(shown));
+                let start = Point::new(inside.x - area.x, inside.y - area.y);
                 let mut stands = None;
+                let width = shown.many_lines.then_some(inside.width);
                 if focused {
-                    let line = brush.cache.line(brush.engine, &font);
-                    stands = Some((line.x(shown.caret), line.width()));
+                    let page = brush.cache.page(brush.engine, &spec, width);
+                    stands = Some((page.caret_area(shown.caret), page.width()));
                 }
-                let moved = editors.place(
-                    node.id,
-                    &node.text_spec(),
-                    inside.x - area.x,
-                    inside.width,
-                    stands,
-                );
-                if let Some((x, _)) = stands.filter(|_| edited) {
-                    let bar = Area::new(inside.x + x - moved, inside.y, CARET_WIDTH, inside.height);
+                let moved = if shown.many_lines {
+                    let start = Point::new(start.x, start.y - scrolled.y);
+                    editors.place_page(node.id, &font, start, inside.width);
+                    scrolled
+                } else {
+                    let stands = stands.map(|(caret, length)| (caret.x, length));
+                    let moved = editors.place(node.id, &font, start, inside.width, stands);
+                    Point::new(moved, 0.0)
+                };
+                if let Some((stands, _)) = stands.filter(|_| edited) {
+                    let bar = Area {
+                        x: inside.x + stands.x - moved.x,
+                        y: inside.y + stands.y - moved.y,
+                        width: CARET_WIDTH,
+                        height: if shown.many_lines {
+                            stands.height
+                        } else {
+                            inside.height
+                        },
+                    };
                     *caret = Some(place.transform.bounds(bar));
                 }
                 Field {
@@ -594,7 +801,7 @@ impl Engine {
                 hovered: hovered == Some(node.id),
                 pressed: input.is_pressed(node.id, targets),
                 // A text field always shows where typing goes, however the user got there.
-                focused: input.visible_focus() == Some(node.id) || (focused && field.is_some()),
+                focused: ringed == Some(node.id) || (focused && field.is_some()),
                 field,
                 disabled: element.disabled,
                 on: element.on == Some(true),
@@ -639,6 +846,10 @@ impl Engine {
             let mut paint = brush.painter(&tree.nodes[around], &places[around], window);
             scrolling::draw_handle(scrolls, &tree.nodes[around], &mut paint);
         }
+        if let Some(index) = tip {
+            let at = places[index].transform.bounds(areas[index]);
+            tips.paint(&mut brush, &tree.nodes[index], at, viewport);
+        }
     }
 }
 
@@ -671,12 +882,19 @@ impl Brush<'_> {
 const FOCUS_RING_GAP: f32 = 2.0;
 const FOCUS_RING_WIDTH: f32 = 2.0;
 
+/// Draws around an element, or just inside it where the ring would be cut off.
 fn draw_focus_ring(painter: &mut Painter, state: &State) {
-    let distance = FOCUS_RING_GAP + FOCUS_RING_WIDTH;
-    let radius = state.style.radius + distance;
+    let outside = FOCUS_RING_GAP + FOCUS_RING_WIDTH;
+    let cut = painter.clip.transform.bounds(painter.clip.area);
+    let ring = painter.transform.bounds(state.area.grow(outside));
+    let distance = if cut.intersect(ring) == ring {
+        outside
+    } else {
+        0.0
+    };
     painter.outline(
         state.area.grow(distance),
-        radius,
+        state.style.radius + distance,
         FOCUS_RING_WIDTH,
         state.theme.accent,
     );

@@ -71,6 +71,26 @@ fn node(element: &SemanticNode) -> Node {
         Role::Slider => ReaderRole::Slider,
         Role::TextField if element.secret => ReaderRole::PasswordInput,
         Role::TextField => ReaderRole::TextInput,
+        Role::TextArea => ReaderRole::MultilineTextInput,
+        Role::CheckBox => ReaderRole::CheckBox,
+        Role::RadioButton => ReaderRole::RadioButton,
+        Role::ComboBox => ReaderRole::ComboBox,
+        Role::Menu => ReaderRole::Menu,
+        Role::MenuItem => ReaderRole::MenuItem,
+        Role::MenuBar => ReaderRole::MenuBar,
+        Role::Option => ReaderRole::MenuListOption,
+        Role::Dialog => ReaderRole::Dialog,
+        Role::TabList => ReaderRole::TabList,
+        Role::Tab => ReaderRole::Tab,
+        Role::Progress => ReaderRole::ProgressIndicator,
+        Role::Separator => ReaderRole::Splitter,
+        Role::Table => ReaderRole::Table,
+        Role::Row => ReaderRole::Row,
+        Role::Cell => ReaderRole::Cell,
+        Role::ColumnHeader => ReaderRole::ColumnHeader,
+        Role::Tree => ReaderRole::Tree,
+        Role::TreeItem => ReaderRole::TreeItem,
+        Role::Link => ReaderRole::Link,
     });
     let area = element.area;
     node.set_bounds(Rect {
@@ -87,10 +107,27 @@ fn node(element: &SemanticNode) -> Node {
     }
     if let Some(text) = &element.text {
         node.set_value(&**text);
-        node.add_action(Action::SetValue);
+        if matches!(element.role, Role::TextField | Role::TextArea) {
+            node.add_action(Action::SetValue);
+        }
     }
-    if let Some(on) = element.on {
-        node.set_toggled(Toggled::from(on));
+    let is_picked = matches!(
+        element.role,
+        Role::Tab | Role::Option | Role::TreeItem | Role::Row
+    );
+    match element.on {
+        Some(on) if is_picked => node.set_selected(on),
+        Some(on) => node.set_toggled(Toggled::from(on)),
+        None => {}
+    }
+    if let Some(expanded) = element.expanded {
+        node.set_expanded(expanded);
+    }
+    if let Some(tip) = &element.tip {
+        node.set_description(&**tip);
+    }
+    if element.role == Role::Dialog {
+        node.set_modal();
     }
     if let Some(value) = element.value {
         node.set_numeric_value(value.now.into());

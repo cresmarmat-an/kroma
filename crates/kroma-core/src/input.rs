@@ -1,10 +1,12 @@
 //! Turns mouse, finger and key events into clicks and drags on elements.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::geometry::{Area, Point};
 use crate::id::Id;
+use crate::keys::Keys;
 use crate::paint::Clip;
 use crate::path::Path;
 use crate::transform::{STILL, Transform};
@@ -47,6 +49,8 @@ pub enum Key {
     PageUp,
     /// One screen on.
     PageDown,
+    /// Closes what is open.
+    Escape,
 }
 
 /// Keys that change what other keys and clicks mean, while they are held.
@@ -96,6 +100,11 @@ pub enum Event {
         /// Whether to follow it exactly.
         smooth: bool,
     },
+    /// The right mouse button was let go, or the key that opens menus was pressed.
+    MenuAsked {
+        /// Whether it was the mouse, so the menu belongs to what is under it.
+        by_mouse: bool,
+    },
     /// A key changed.
     Key {
         /// Which one.
@@ -105,6 +114,12 @@ pub enum Event {
         /// What is held with it.
         held: Held,
     },
+    /// A key went down that may be a shortcut of the app. It comes before what else the key means.
+    Keys(Keys),
+    /// The user wants to close the window.
+    CloseAsked,
+    /// The user dropped a file on the window.
+    Dropped(PathBuf),
     /// Other keys are held now than before.
     Held(Held),
     /// Letters were typed, or put together from several keys.
@@ -149,15 +164,36 @@ pub enum Sense {
         click, and so is one by keyboard.
     */
     Move,
+    /**
+        Clicks that land on one of many rows, and arrow keys that go from row to row. The
+        interaction says where on the element the click was.
+    */
+    Rows,
     /// Typing, and selecting with the mouse and the arrow keys.
     Edit,
+    /// The same in a text with many lines, where the arrow keys go up and down too.
+    Write,
 }
 
 impl Sense {
+    /// Whether text can be typed there.
+    pub fn edits(self) -> bool {
+        matches!(self, Self::Edit | Self::Write)
+    }
+
     /// Whether it stays held when the pointer strays from it.
     fn follows(self) -> bool {
         matches!(self, Self::Drag | Self::Move)
     }
+}
+
+/// How the arrow keys go through a group of elements, such as tabs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Roving {
+    /// Whether they lie side by side, so left and right lead through them, or below each other.
+    pub across: bool,
+    /// Whether going to one of them also clicks it.
+    pub picks: bool,
 }
 
 /// An element that can be hit, where the last frame drew it.
@@ -172,6 +208,14 @@ pub(crate) struct Target {
     pub form: Option<Path>,
     /// What is cut off by something around it can't be hit either.
     pub clip: Option<Clip>,
+    /// Where the element is in the tree.
+    pub node: usize,
+    /// The owner of the popup it is in.
+    pub layer: Option<Id>,
+    /// The group it is in, if the arrow keys go through that.
+    pub group: Option<(Id, Roving)>,
+    /// Whether it is on. Tab comes to a group there.
+    pub on: bool,
 }
 
 impl Target {
@@ -200,6 +244,10 @@ impl Target {
 pub struct Interaction {
     /// Clicks, taps and activations by keyboard or screen reader that are still waiting.
     pub clicks: u32,
+    /// Whether the last click was the second in a row, or Enter was pressed on a row.
+    pub double: bool,
+    /// Where the last click with a pointer was, from its top left corner.
+    pub at: Option<Point>,
     /// How far it was dragged, in logical pixels.
     pub dragged: Point,
     /// How far the arrow keys moved it, in logical pixels, if it can be moved.
@@ -210,6 +258,8 @@ pub struct Interaction {
     pub steps: f32,
     /// A number the keyboard or a screen reader asked for. Infinite means the end of the range.
     pub set: Option<f32>,
+    /// Where in the window the user asked for its menu, with the right mouse button for example.
+    pub menu: Option<Point>,
 }
 
 /// Fingers are thick. A tap this close to a small control still counts, in logical pixels.
@@ -222,6 +272,8 @@ const SHAKE: f32 = 4.0;
 /// How far one press of an arrow key moves something, in logical pixels, and with Shift held.
 const NUDGE: f32 = 10.0;
 const SMALL_NUDGE: f32 = 1.0;
+/// The page keys go past this many rows.
+const PAGE_OF_ROWS: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Contact {
@@ -229,6 +281,8 @@ struct Contact {
     pressed: Option<Id>,
     /// Where it went down, until it leaves that place.
     rests_at: Option<Point>,
+    /// How many times in a row it went down there.
+    times: u32,
 }
 
 impl Contact {
@@ -237,6 +291,7 @@ impl Contact {
             position,
             pressed: None,
             rests_at: None,
+            times: 0,
         }
     }
 }
@@ -249,6 +304,8 @@ pub(crate) struct Input {
     focus: Option<Id>,
     focus_visible: bool,
     space_held: Option<Id>,
+    /// Whether the keyboard took over, so what lies under a mouse that rests doesn't light up.
+    mouse_rests: bool,
 }
 
 /// What an event means for the next frame.
@@ -268,7 +325,8 @@ impl Input {
         let mut tapped = None;
         match event {
             Event::Moved(pointer, position) => self.moved(pointer, position, targets),
-            Event::Down(pointer) | Event::DownAgain(pointer, _) => self.down(pointer, targets),
+            Event::Down(pointer) => self.down(pointer, 1, targets),
+            Event::DownAgain(pointer, times) => self.down(pointer, times, targets),
             Event::Up(pointer) => tapped = self.up(pointer, targets),
             Event::Left(pointer) => {
                 self.contacts.remove(&pointer);
@@ -296,6 +354,10 @@ impl Input {
             Event::SetValue(id, value) => self.interact(id).set = Some(value),
             // The engine handles scrolling and typing itself.
             Event::Scrolled { .. }
+            | Event::MenuAsked { .. }
+            | Event::Keys(_)
+            | Event::CloseAsked
+            | Event::Dropped(_)
             | Event::Reveal(_)
             | Event::Held(_)
             | Event::Returned
@@ -331,6 +393,9 @@ impl Input {
 
     /// The element under the mouse. Fingers don't hover.
     pub fn hovered(&self, targets: &[Target]) -> Option<Id> {
+        if self.mouse_rests {
+            return None;
+        }
         let contact = self.contacts.get(&Pointer::Mouse)?;
         let under = hit(Pointer::Mouse, contact.position, targets).map(|target| target.id);
         // While something is held, nothing else lights up on the way.
@@ -354,6 +419,52 @@ impl Input {
 
     pub fn focus(&self) -> Option<Id> {
         self.focus
+    }
+
+    /// Whether the user moves around with the keyboard.
+    pub fn shows_focus(&self) -> bool {
+        self.focus_visible
+    }
+
+    /// Hides where the keyboard is, because the user took the mouse.
+    pub fn hide_focus(&mut self) {
+        self.focus_visible = false;
+    }
+
+    pub fn focus_on(&mut self, id: Id, visible: bool) {
+        self.focus = Some(id);
+        self.focus_visible = visible;
+    }
+
+    pub fn forget_focus(&mut self) {
+        self.focus = None;
+    }
+
+    /// Ignores the mouse until it moves again.
+    pub fn rest_mouse(&mut self) {
+        self.mouse_rests = true;
+    }
+
+    /// Clicks something without a pointer.
+    pub fn click(&mut self, id: Id) {
+        self.interact(id).clicks += 1;
+    }
+
+    /// Clicks a point of something, measured from its top left corner.
+    pub fn click_at(&mut self, id: Id, at: Point) {
+        let interaction = self.interact(id);
+        interaction.clicks += 1;
+        interaction.at = Some(at);
+    }
+
+    pub fn ask_menu(&mut self, id: Id, at: Point) {
+        self.interact(id).menu = Some(at);
+    }
+
+    /// What a pointer is on.
+    pub fn target_at(&self, pointer: Pointer, targets: &[Target]) -> Option<Id> {
+        let position = self.position(pointer)?;
+        hit(pointer, position, targets).map(|target| target.id)
     }
 
     /// Where a pointer is, if it is in the window.
@@ -400,13 +511,15 @@ impl Input {
             .map_or(Sense::Nothing, |target| target.sense);
         match key {
             Key::Tab => true,
-            Key::Enter | Key::Space => matches!(sense, Sense::Click | Sense::Move | Sense::Edit),
-            Key::Left | Key::Right | Key::Home | Key::End => {
-                matches!(sense, Sense::Drag | Sense::Move | Sense::Edit)
+            Key::Enter | Key::Space => !matches!(sense, Sense::Nothing | Sense::Drag),
+            Key::Left | Key::Right => matches!(sense, Sense::Drag | Sense::Move) || sense.edits(),
+            Key::Home | Key::End => {
+                matches!(sense, Sense::Drag | Sense::Move | Sense::Rows) || sense.edits()
             }
-            Key::Up | Key::Down => sense.follows(),
-            Key::Backspace | Key::Delete => sense == Sense::Edit,
-            Key::PageUp | Key::PageDown => false,
+            Key::Up | Key::Down => sense.follows() || matches!(sense, Sense::Rows | Sense::Write),
+            Key::Backspace | Key::Delete => sense.edits(),
+            Key::PageUp | Key::PageDown => sense == Sense::Rows,
+            Key::Escape => false,
         }
     }
 
@@ -462,6 +575,7 @@ impl Input {
     }
 
     fn moved(&mut self, pointer: Pointer, position: Point, targets: &[Target]) {
+        self.mouse_rests &= pointer != Pointer::Mouse || self.position(pointer) == Some(position);
         let contact = self
             .contacts
             .entry(pointer)
@@ -489,16 +603,16 @@ impl Input {
         dragged.y += to.y - from.y;
     }
 
-    fn down(&mut self, pointer: Pointer, targets: &[Target]) {
+    fn down(&mut self, pointer: Pointer, times: u32, targets: &[Target]) {
         let Some(contact) = self.contacts.get_mut(&pointer) else {
             return;
         };
         let target = hit(pointer, contact.position, targets);
         contact.pressed = target.map(|target| target.id);
         contact.rests_at = Some(contact.position);
+        contact.times = times;
         // A finger on a text field may want to scroll. If not, the field gets the keyboard later.
-        let waits =
-            pointer != Pointer::Mouse && target.is_some_and(|target| target.sense == Sense::Edit);
+        let waits = pointer != Pointer::Mouse && target.is_some_and(|target| target.sense.edits());
         if !waits {
             self.focus = contact.pressed;
             self.focus_visible = false;
@@ -510,20 +624,25 @@ impl Input {
         let contact = self.contacts.get_mut(&pointer)?;
         let (pressed, position) = (contact.pressed.take(), contact.position);
         let has_moved = contact.rests_at.take().is_none();
+        let times = contact.times;
         let released_on = pressed
             .and_then(|id| targets.iter().find(|target| target.id == id))
             .filter(|target| reaches(pointer, position, target));
         let is_click = |target: &&Target| {
-            target.sense == Sense::Click || (target.sense == Sense::Move && !has_moved)
+            matches!(target.sense, Sense::Click | Sense::Rows)
+                || (target.sense == Sense::Move && !has_moved)
         };
         if let Some(target) = released_on.filter(is_click) {
-            self.interact(target.id).clicks += 1;
+            let point = target.transform.undo(position);
+            let at = Point::new(point.x - target.area.x, point.y - target.area.y);
+            self.click_at(target.id, at);
+            self.interact(target.id).double |= times == 2;
         }
         if pointer == Pointer::Mouse {
             return None;
         }
         self.contacts.remove(&pointer);
-        let tapped = released_on.filter(|target| target.sense == Sense::Edit)?.id;
+        let tapped = released_on.filter(|target| target.sense.edits())?.id;
         self.focus = Some(tapped);
         self.focus_visible = false;
         Some(tapped)
@@ -557,12 +676,17 @@ impl Input {
                     _ => nudged.y += far,
                 }
             }
+            (Sense::Rows, Key::Up, true) => self.interact(target.id).steps -= 1.0,
+            (Sense::Rows, Key::Down, true) => self.interact(target.id).steps += 1.0,
+            (Sense::Rows, Key::PageUp, true) => self.interact(target.id).steps -= PAGE_OF_ROWS,
+            (Sense::Rows, Key::PageDown, true) => self.interact(target.id).steps += PAGE_OF_ROWS,
+            (Sense::Rows, Key::Enter, true) => self.interact(target.id).double = true,
             (Sense::Drag, Key::Left | Key::Down, true) => self.interact(target.id).steps -= 1.0,
             (Sense::Drag, Key::Right | Key::Up, true) => self.interact(target.id).steps += 1.0,
-            (Sense::Drag | Sense::Move, Key::Home, true) => {
+            (Sense::Drag | Sense::Move | Sense::Rows, Key::Home, true) => {
                 self.interact(target.id).set = Some(f32::NEG_INFINITY);
             }
-            (Sense::Drag | Sense::Move, Key::End, true) => {
+            (Sense::Drag | Sense::Move | Sense::Rows, Key::End, true) => {
                 self.interact(target.id).set = Some(f32::INFINITY)
             }
             _ => return,
@@ -577,16 +701,65 @@ impl Input {
             self.focus = None;
             return;
         }
+        let count = targets.len();
         let now = targets
             .iter()
             .position(|target| Some(target.id) == self.focus);
-        let next = match (now, backwards) {
-            (Some(index), false) => (index + 1) % targets.len(),
-            (Some(0) | None, true) => targets.len() - 1,
-            (Some(index), true) => index - 1,
-            (None, false) => 0,
+        let leaving = now.and_then(|index| targets[index].group);
+        let start = now.unwrap_or(if backwards { 0 } else { count - 1 });
+        let next = (1..=count)
+            .map(|step| match backwards {
+                false => (start + step) % count,
+                true => (start + count - step) % count,
+            })
+            .find(|&index| leaving.is_none() || targets[index].group != leaving);
+        // A window with nothing but one group still lets Tab go through it.
+        let next = next.unwrap_or(if backwards { count - 1 } else { 0 });
+        let entered = targets[next].group;
+        let is_way_in = |target: &&Target| target.group == entered && target.on;
+        let on = targets.iter().find(is_way_in).filter(|_| entered.is_some());
+        let first = targets.iter().find(|target| target.group == entered);
+        let first = first.filter(|_| entered.is_some());
+        self.focus = Some(on.or(first).unwrap_or(&targets[next]).id);
+    }
+
+    /**
+        Goes through the group of the focused element, if the arrow keys lead through one. Returns
+        whether the key meant that.
+    */
+    pub fn rove(&mut self, key: Key, targets: &[Target]) -> bool {
+        let Some(target) = targets.iter().find(|target| Some(target.id) == self.focus) else {
+            return false;
         };
-        self.focus = Some(targets[next].id);
+        let Some((_, roving)) = target.group.filter(|_| target.sense == Sense::Click) else {
+            return false;
+        };
+        let members: Vec<&Target> = targets
+            .iter()
+            .filter(|other| other.group == target.group && other.sense == Sense::Click)
+            .collect();
+        let now = members.iter().position(|member| member.id == target.id);
+        let (now, last) = (now.unwrap_or(0), members.len() - 1);
+        let next = match (key, roving.across) {
+            (Key::Left, true) | (Key::Up, false) => now.checked_sub(1).unwrap_or(last),
+            (Key::Right, true) | (Key::Down, false) => (now + 1) % members.len(),
+            (Key::Home, _) => 0,
+            (Key::End, _) => last,
+            (Key::Left | Key::Right, false) => {
+                let step = if key == Key::Left { -1.0 } else { 1.0 };
+                self.interact(target.id).steps += step;
+                self.focus_visible = true;
+                return true;
+            }
+            _ => return false,
+        };
+        let next = members[next].id;
+        if roving.picks && next != target.id {
+            self.interact(next).clicks += 1;
+        }
+        self.focus = Some(next);
+        self.focus_visible = true;
+        true
     }
 }
 
@@ -638,6 +811,10 @@ mod tests {
                 transform: STILL,
                 form: None,
                 clip: None,
+                node: 0,
+                layer: None,
+                group: None,
+                on: false,
             }
         };
         [
@@ -667,6 +844,30 @@ mod tests {
         for event in events {
             input.handle(event.clone(), &targets());
         }
+    }
+
+    #[test]
+    fn arrows_go_through_a_group_and_tab_goes_past_it() {
+        let group = Some((
+            id(9),
+            Roving {
+                across: true,
+                picks: true,
+            },
+        ));
+        let mut targets = targets().to_vec();
+        targets[0].group = group;
+        targets[1].group = group;
+        targets[1].on = true;
+        let mut input = Input::default();
+        input.handle(key(Key::Tab, true), &targets);
+        assert_eq!(input.focus(), Some(id(1)), "the one that is on comes first");
+        assert!(input.rove(Key::Right, &targets));
+        assert_eq!(input.focus(), Some(id(0)));
+        assert_eq!(clicks(&input, 0), 1);
+        assert!(!input.rove(Key::Down, &targets));
+        input.handle(key(Key::Tab, true), &targets);
+        assert_eq!(input.focus(), Some(id(2)));
     }
 
     #[test]

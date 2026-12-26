@@ -1,6 +1,7 @@
 //! Opens Kroma's window and passes on what the user does in it. The window library and the
 //! screen reader library are only named in here.
 
+mod address;
 #[cfg(target_os = "android")]
 mod android;
 mod app;
@@ -17,6 +18,7 @@ use std::fmt;
 
 use kroma_core::builder::Builder;
 use kroma_core::geometry::Size;
+use kroma_core::image::Image;
 use kroma_core::theme::Theme;
 use kroma_render::RenderError;
 use kroma_text::Text;
@@ -38,6 +40,10 @@ pub struct Options {
     pub size: Size,
     /// The theme, or nothing to follow the light or dark setting of the system.
     pub theme: Option<Theme>,
+    /// The user can't make the window smaller than this.
+    pub smallest: Option<Size>,
+    /// The picture in the title bar and the task bar.
+    pub icon: Option<Image>,
 }
 
 /// Why the window could not open or had to close.

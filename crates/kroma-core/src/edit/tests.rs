@@ -6,7 +6,9 @@ use super::*;
 struct Field {
     editor: Editor,
     text: String,
-    secret: bool,
+    manner: Manner,
+    /// How many letters fit on a row.
+    wraps_at: Option<usize>,
 }
 
 impl Field {
@@ -23,8 +25,12 @@ impl Field {
         for edit in edits {
             self.editor.wait(edit.clone());
         }
-        self.editor
-            .work(&mut self.text, self.secret, &mut |text| Rc::new(line(text)))
+        self.editor.work(&mut self.text, self.manner, &mut |text| {
+            let wraps_at = self.wraps_at;
+            Rc::new(Page::new(text, wraps_at.is_some(), &mut |paragraph| {
+                Rc::new(wrapped(paragraph, wraps_at.unwrap_or(usize::MAX)))
+            }))
+        })
     }
 
     fn type_letters(&mut self, text: &str) {
@@ -34,8 +40,28 @@ impl Field {
     }
 
     fn shown(&self) -> Shown {
-        self.editor.shown(&self.text, self.secret)
+        self.editor.shown(&self.text, self.manner)
     }
+}
+
+/// A line that goes on below after so many letters.
+fn wrapped(text: &str, most: usize) -> Vec<TextLine> {
+    let whole = line(text);
+    if whole.clusters.is_empty() {
+        return vec![whole];
+    }
+    let rows = whole.clusters.chunks(most).map(|clusters| {
+        let left = clusters[0].x;
+        let moved = |cluster: &Cluster| Cluster {
+            x: cluster.x - left,
+            ..cluster.clone()
+        };
+        TextLine {
+            clusters: clusters.iter().map(moved).collect(),
+            height: whole.height,
+        }
+    });
+    rows.collect()
 }
 
 const BACKSPACE: Edit = Edit::Erase {
@@ -49,7 +75,7 @@ fn go(to: Goal, select: bool) -> Edit {
 
 fn press(x: f32, grain: Grain) -> Edit {
     Edit::Press {
-        x,
+        at: Point::new(x, 0.0),
         grain,
         select: false,
     }
@@ -94,18 +120,27 @@ fn an_arrow_leaves_a_selection_on_its_own_side() {
 #[test]
 fn clicks_select_letters_words_and_everything() {
     let mut field = Field::with("one two six");
-    field.work(&[press(41.0, Grain::Letter), Edit::Pull { x: 61.0 }]);
+    field.work(&[
+        press(41.0, Grain::Letter),
+        Edit::Pull {
+            at: Point::new(61.0, 0.0),
+        },
+    ]);
     assert_eq!(field.shown().selected, 4..6);
     field.work(&[press(55.0, Grain::Word)]);
     assert_eq!(field.shown().selected, 4..7);
-    field.work(&[Edit::Pull { x: 85.0 }]);
+    field.work(&[Edit::Pull {
+        at: Point::new(85.0, 0.0),
+    }]);
     assert_eq!(field.shown().selected, 4..11);
-    field.work(&[Edit::Pull { x: 5.0 }]);
+    field.work(&[Edit::Pull {
+        at: Point::new(5.0, 0.0),
+    }]);
     assert_eq!(field.shown().selected, 0..7);
     field.work(&[press(5.0, Grain::All)]);
     assert_eq!(field.shown().selected, 0..11);
     let extend = Edit::Press {
-        x: 30.0,
+        at: Point::new(30.0, 0.0),
         grain: Grain::Letter,
         select: true,
     };
@@ -142,7 +177,7 @@ fn only_a_selection_is_copied() {
 #[test]
 fn a_secret_shows_dots_and_is_never_copied() {
     let mut field = Field::with("pä ss");
-    field.secret = true;
+    field.manner.secret = true;
     assert_eq!(&*field.shown().text, "•••••");
     assert_eq!(field.work(&[Edit::SelectAll, Edit::Copy]).copied, None);
     field.work(&[press(21.0, Grain::Letter), BACKSPACE]);
@@ -182,4 +217,84 @@ fn enter_only_reports_and_a_reader_can_replace_everything() {
     assert!(outcome.submitted && !outcome.changed);
     field.work(&[Edit::Replace("new text".into())]);
     assert_eq!(field.text, "new text");
+}
+
+/// A text with several lines, of which none has more than five letters.
+fn page(text: &str) -> Field {
+    let mut field = Field {
+        text: text.to_owned(),
+        manner: Manner {
+            many_lines: true,
+            ..Manner::default()
+        },
+        wraps_at: Some(5),
+        ..Field::default()
+    };
+    field.work(&[]);
+    field
+}
+
+#[test]
+fn enter_and_pasting_make_lines_where_there_can_be_several() {
+    let mut field = page("one");
+    field.work(&[Edit::Submit, Edit::Paste("two\r\n\tthree".into())]);
+    assert_eq!(field.text, "one\ntwo\n    three");
+    field.work(&[Edit::Undo, Edit::Undo]);
+    assert_eq!(field.text, "one");
+}
+
+#[test]
+fn up_and_down_keep_to_their_column() {
+    let mut field = page("four\na\nlongerline");
+    let mut seen = Vec::new();
+    for to in [Goal::Up, Goal::Up, Goal::Up, Goal::Up] {
+        field.work(&[go(to, false)]);
+        seen.push(field.shown().caret.index);
+    }
+    // The last row ends at its fifth letter, the one above as well. The others are shorter.
+    assert_eq!(seen, [12, 6, 4, 0]);
+    field.work(&[go(Goal::Down, false)]);
+    assert_eq!(field.shown().caret.index, 6);
+}
+
+#[test]
+fn the_caret_crosses_line_breaks_and_goes_on_below() {
+    let mut field = page("ab\n\nlongerline");
+    field.work(&[go(Goal::Start, false)]);
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        field.work(&[go(Goal::Right, false)]);
+        seen.push(field.shown().caret.index);
+    }
+    assert_eq!(seen, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    for expected in (0..12).rev() {
+        field.work(&[go(Goal::Left, false)]);
+        assert_eq!(field.shown().caret.index, expected);
+    }
+}
+
+#[test]
+fn home_and_end_stay_on_the_row_the_user_sees() {
+    let mut field = page("longerline");
+    field.work(&[go(Goal::RowStart, false)]);
+    assert_eq!(field.shown().caret.index, 5);
+    field.work(&[go(Goal::Left, false), go(Goal::RowEnd, false)]);
+    let caret = field.shown().caret;
+    assert_eq!((caret.index, caret.after_letter), (5, true));
+    field.work(&[Edit::Type("!".into())]);
+    assert_eq!(field.text, "longe!rline");
+}
+
+#[test]
+fn erasing_joins_lines_and_three_clicks_take_one() {
+    let mut field = page("one\ntwo");
+    let click = |y: f32, grain| Edit::Press {
+        at: Point::new(1.0, y),
+        grain,
+        select: false,
+    };
+    field.work(&[click(25.0, Grain::Letter), BACKSPACE]);
+    assert_eq!(field.text, "onetwo");
+    field.work(&[Edit::Undo, click(25.0, Grain::All)]);
+    assert_eq!(field.shown().selected, 4..7);
 }

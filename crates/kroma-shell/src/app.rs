@@ -3,10 +3,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kroma_core::engine::{Cursor, Engine, View};
+use kroma_core::cursor::Cursor;
+use kroma_core::engine::{Asks, Engine, TIP_DELAY, View};
 use kroma_core::geometry::{Area, Size};
+use kroma_core::id::Id;
+use kroma_core::image::Image;
 use kroma_core::input::Event;
 use kroma_core::theme::Theme;
+use kroma_core::wake::Waker;
 use kroma_render::{Scene, Shown, WindowRenderer};
 use kroma_text::Text;
 use winit::application::ApplicationHandler;
@@ -14,7 +18,7 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorIcon, Theme as SystemTheme, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Icon, Theme as SystemTheme, Window, WindowId};
 
 use crate::clicks::Clicks;
 use crate::clipboard::Clipboard;
@@ -22,7 +26,7 @@ use crate::keyboard::{self, Asked};
 use crate::reader::{Message, Request, ScreenReader};
 use crate::report::Report;
 use crate::space::Space;
-use crate::{Options, ShellError, calm, events};
+use crate::{Options, ShellError, address, calm, events};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
@@ -54,9 +58,17 @@ impl Open {
         let cursor = engine.cursor();
         if self.cursor != cursor {
             self.cursor = cursor;
+            self.window.set_cursor_visible(cursor != Cursor::Hidden);
             self.window.set_cursor(match cursor {
-                Cursor::Arrow => CursorIcon::Default,
+                Cursor::Arrow | Cursor::Hidden => CursorIcon::Default,
                 Cursor::Text => CursorIcon::Text,
+                Cursor::Hand => CursorIcon::Pointer,
+                Cursor::Grab => CursorIcon::Grab,
+                Cursor::Grabbing => CursorIcon::Grabbing,
+                Cursor::ResizeAcross => CursorIcon::EwResize,
+                Cursor::ResizeDown => CursorIcon::NsResize,
+                Cursor::Cross => CursorIcon::Crosshair,
+                Cursor::Forbidden => CursorIcon::NotAllowed,
             });
         }
         // On a phone, this also opens and closes the keyboard.
@@ -92,6 +104,8 @@ pub(crate) struct App {
     refresh_at: Option<Instant>,
     /// When the caret has to blink next.
     blink_at: Option<Instant>,
+    /// What waits to show a few words, and when it does.
+    tip_at: Option<(Id, Instant)>,
     restarts: u32,
     report: Report,
     outcome: Result<(), ShellError>,
@@ -105,18 +119,23 @@ impl App {
         proxy: EventLoopProxy<Message>,
     ) -> Self {
         let theme = options.theme.clone().unwrap_or_else(Theme::light);
+        let mut engine = Engine::new(theme);
+        let own = proxy.clone();
+        // Sending only fails once the window is gone, and then there is nothing to wake.
+        engine.set_waker(Waker::new(move || drop(own.send_event(Message::Wake))));
         Self {
             options,
             text,
             view,
             proxy,
-            engine: Engine::new(theme),
+            engine,
             open: None,
             modifiers: ModifiersState::empty(),
             clicks: Clicks::default(),
             last_frame: None,
             refresh_at: None,
             blink_at: None,
+            tip_at: None,
             restarts: 0,
             report: Report::new(),
             outcome: Ok(()),
@@ -138,6 +157,11 @@ impl App {
         if !cfg!(any(target_os = "ios", target_os = "android")) {
             attributes = attributes.with_inner_size(LogicalSize::new(width, height));
         }
+        if let Some(Size { width, height }) = self.options.smallest {
+            attributes = attributes.with_min_inner_size(LogicalSize::new(width, height));
+        }
+        let icon = self.options.icon.as_ref().and_then(icon);
+        let attributes = attributes.with_window_icon(icon);
         let window = events
             .create_window(attributes)
             .map_err(|error| ShellError::NoWindow(error.to_string()))?;
@@ -205,7 +229,15 @@ impl App {
         self.refresh_at = frame.wake_after.map(|delay| now + delay);
         self.blink_at = frame.blink_after.map(|delay| now + delay);
         self.last_frame = moving.then_some(now);
-        let next = self.refresh_at.into_iter().chain(self.blink_at).min();
+        self.tip_at = frame.tip.map(|id| match self.tip_at {
+            Some((before, when)) if before == id => (id, when),
+            _ => (id, now + TIP_DELAY),
+        });
+        let tip_at = self.tip_at.map(|(_, when)| when);
+        let next = [self.refresh_at, self.blink_at, tip_at]
+            .into_iter()
+            .flatten()
+            .min();
         events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
         if let Some(copied) = self.engine.take_copied() {
             open.clipboard.write(copied);
@@ -214,6 +246,7 @@ impl App {
         if shown == Shown::TryAgain || (moving && shown == Shown::Yes && !open.is_hidden()) {
             open.window.request_redraw();
         }
+        self.obey(events);
         match shown {
             Shown::Lost => self.restart_renderer(events),
             Shown::Yes => {
@@ -221,6 +254,33 @@ impl App {
                 self.tell_screen_reader();
             }
             Shown::TryAgain | Shown::Hidden => {}
+        }
+    }
+
+    /// Does what the app asked for while it described the window.
+    fn obey(&mut self, events: &ActiveEventLoop) {
+        let Asks {
+            title,
+            full_screen,
+            address,
+            close,
+        } = self.engine.take_asks();
+        let Some(open) = &self.open else { return };
+        if let Some(title) = title.filter(|title| *title != self.options.title) {
+            open.window.set_title(&title);
+            self.options.title = title;
+        }
+        if let Some(full) = full_screen {
+            let whole = full.then_some(Fullscreen::Borderless(None));
+            open.window.set_fullscreen(whole);
+        }
+        if let Some(address) = address
+            && let Err(error) = address::open(&address)
+        {
+            eprintln!("kroma: {address:?} was not opened: {error}");
+        }
+        if close {
+            events.exit();
         }
     }
 
@@ -276,6 +336,12 @@ impl App {
     }
 }
 
+fn icon(image: &Image) -> Option<Icon> {
+    let icon = Icon::from_rgba(image.pixels().to_vec(), image.width(), image.height());
+    icon.map_err(|error| eprintln!("kroma: the window's icon can't be used: {error}"))
+        .ok()
+}
+
 fn connect(events: &ActiveEventLoop, window: &Arc<Window>) -> Result<WindowRenderer, ShellError> {
     let pixels = window.inner_size();
     let display = Box::new(events.owned_display_handle());
@@ -321,10 +387,21 @@ impl ApplicationHandler<Message> for App {
         if self.blink_at.take_if(|when| *when <= now).is_some() {
             self.engine.blink();
         }
+        if let Some((id, _)) = self.tip_at.filter(|(_, when)| *when <= now) {
+            self.engine.show_tip(id);
+        }
         self.redraw();
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, message: Message) {
+        let message = match message {
+            Message::Reader(message) => message,
+            Message::Wake => {
+                self.engine.refresh();
+                self.redraw();
+                return;
+            }
+        };
         let Some(request) = ScreenReader::read(&message) else {
             return;
         };
@@ -345,9 +422,12 @@ impl ApplicationHandler<Message> for App {
         open.reader.window_changed(&open.window, &event);
         let scale = open.window.scale_factor();
         match event {
-            WindowEvent::CloseRequested => events.exit(),
             WindowEvent::RedrawRequested => self.draw(events),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let full = open.window.fullscreen().is_some();
+                self.engine.set_full_screen(full);
+                self.redraw();
+            }
             WindowEvent::ThemeChanged(theme) => {
                 self.follow_system_theme(Some(theme));
                 self.redraw();
@@ -374,6 +454,17 @@ impl ApplicationHandler<Message> for App {
                 self.handle(vec![Event::Held(keyboard::held(self.modifiers))]);
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                if keyboard::asks_for_menu(&event, self.modifiers) {
+                    self.handle(vec![Event::MenuAsked { by_mouse: false }]);
+                    return;
+                }
+                // A shortcut of the app comes before what the key means to the controls.
+                if let Some(keys) = keyboard::keys(&event, self.modifiers)
+                    && self.engine.handle(Event::Keys(keys))
+                {
+                    self.redraw();
+                    return;
+                }
                 let asked = match keyboard::translate(&event, self.modifiers) {
                     Asked::Events(events) => events,
                     Asked::Paste if !self.engine.is_editing() => Vec::new(),

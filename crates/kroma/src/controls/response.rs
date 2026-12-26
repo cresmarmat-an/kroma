@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use kroma_core::builder::{Builder, ElementRef};
+use kroma_core::cursor::Cursor;
 use kroma_core::layout::Length;
 use kroma_core::look::Look;
 use kroma_core::path::Path;
@@ -70,6 +71,23 @@ impl Response<'_, '_> {
     /// Says what belongs in a text field, for as long as it is empty.
     pub fn hint(self, hint: impl AsRef<str>) -> Self {
         self.builder.set_hint(self.element, hint.as_ref());
+        self
+    }
+
+    /// Whether it was clicked twice in a row, as to open a file.
+    pub fn double_clicked(&self) -> bool {
+        self.builder.interaction(self.element).double
+    }
+
+    /// Shows a few words beside it after the mouse has rested on it. Screen readers say them too.
+    pub fn tooltip(self, words: impl AsRef<str>) -> Self {
+        self.builder.set_tip(self.element, words.as_ref());
+        self
+    }
+
+    /// Sets what the mouse looks like over it.
+    pub fn cursor(self, cursor: Cursor) -> Self {
+        self.builder.set_cursor(self.element, cursor);
         self
     }
 

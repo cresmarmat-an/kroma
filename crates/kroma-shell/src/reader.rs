@@ -8,11 +8,30 @@ mod desktop;
 mod none;
 
 #[cfg(not(target_os = "android"))]
-pub(crate) use desktop::{Message, ScreenReader};
+pub(crate) use desktop::{ReaderMessage, ScreenReader};
 #[cfg(target_os = "android")]
-pub(crate) use none::{Message, ScreenReader};
+pub(crate) use none::{ReaderMessage, ScreenReader};
 
 use kroma_core::input::Event;
+
+/// What arrives in the event loop from outside the window system.
+#[derive(Debug)]
+pub(crate) enum Message {
+    /// A screen reader wants something.
+    #[cfg_attr(
+        target_os = "android",
+        expect(dead_code, reason = "nothing asks there yet")
+    )]
+    Reader(ReaderMessage),
+    /// Another thread of the app has news.
+    Wake,
+}
+
+impl From<ReaderMessage> for Message {
+    fn from(message: ReaderMessage) -> Self {
+        Self::Reader(message)
+    }
+}
 
 /// What a screen reader wants from the app.
 #[cfg_attr(
