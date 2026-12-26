@@ -118,6 +118,7 @@ pub fn of(program: &str) -> Vec<Shot> {
             bare("wheel-picked", vec![Act::ClickAt(497.0, 543.0), Act::Leave]),
         ],
         "weather" => vec![shot(program, vec![Act::Leave, Act::Wait(SETTLED)])],
+        "hopper" => vec![shot(program, vec![Act::Click("Picture 3"), Act::Leave])],
         "looks" => vec![
             shot(program, vec![Act::Leave]),
             shot(

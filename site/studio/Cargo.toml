@@ -28,8 +28,8 @@ name = "studio-fonts"
 path = "../../crates/kroma/examples/fonts/main.rs"
 
 [[example]]
-name = "studio-ember"
-path = "../../crates/kroma/examples/ember/main.rs"
+name = "studio-hopper"
+path = "../../crates/kroma/examples/hopper/main.rs"
 
 [[example]]
 name = "studio-weather"

@@ -107,10 +107,10 @@ jobs:
       - name: Open the programs and take their pictures
         shell: pwsh
         run: |
-          # The light background of the counter and the seed book, the wall behind the radio, the
-          # weather station's paper, the type sheet, the space between the panels, the theater's
-          # pink paper, and the check's card.
-          $programs = @{ counter = 'F2F3F3'; looks = '2F8C88'; weather = 'FDFCF4'; fonts = 'EFF0EE'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'F2F3F3'; 'kroma-check' = '292C2D' }
+          # The light background of the counter and the seed book, the green mat, the wall behind the
+          # radio, the weather station's paper, the type sheet, the space between the panels, the
+          # theater's pink paper, and the check's card.
+          $programs = @{ counter = 'F2F3F3'; hopper = '2C6A54'; looks = '2F8C88'; weather = 'FDFCF4'; fonts = 'EFF0EE'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'F2F3F3'; 'kroma-check' = '292C2D' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
       - name: Open one that loses the graphics driver again and again
@@ -136,6 +136,7 @@ jobs:
           name: windows-programs
           path: |
             target/release/examples/counter.exe
+            target/release/examples/hopper.exe
             target/release/examples/looks.exe
             target/release/examples/weather.exe
             target/release/examples/fonts.exe

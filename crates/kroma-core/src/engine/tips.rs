@@ -149,9 +149,10 @@ impl Tips {
 
 /// Words on the opposite of the theme's background, so they stand out from any control.
 fn tip_style(theme: &Theme) -> Style {
+    let paper = theme.text.mix(theme.background, 0.08);
     Style::new()
-        .fill(theme.text.mix(theme.background, 0.08))
-        .text(theme.background)
+        .fill(paper)
+        .text(paper.readable_text())
         .radius(theme.radius * 0.6)
         .padding(theme.spacing, theme.spacing * 0.6)
         .font_size(theme.font_size * 0.9)
