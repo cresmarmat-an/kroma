@@ -1,0 +1,38 @@
+title: Fill a shape with your own shader in Kroma
+description: A Kroma tutorial. Write a small shader in WGSL, give it values from your app, and make waves.
+menu: tutorials.html
+parts: yes
+
+<h1>Fill a panel with water</h1>
+<p class="lead">For light, water, smoke and the like, a drawing made of shapes is not enough. A shader works out every pixel by itself.</p>
+<p>This starts from the last program of <a href="panels.html">Panels that make way</a>. The blue panel becomes the sea.</p>
+
+<h2 id="shader">Write a shader</h2>
+<p>A shader is one function in <a href="https://www.w3.org/TR/WGSL/">WGSL</a>, the language of graphics cards for the web and for Kroma. It gets a spot, and answers with a color.</p>
+<div class="pair">
+{{part water_1 | const WATER; fn panels}}
+<div class="window">{{picture water_1 | The blue panel is now water with bright lines of light on it}}</div>
+</div>
+<p><code>spot.point</code> says where the pixel is, and <code>spot.place</code> the same from 0 to 1. The loop bends the place a few times with waves, and the light is bright only where those waves meet.</p>
+<p>The colors come from the app. Whatever you <code>set</code> on the inputs is there in the shader under <code>values</code>.</p>
+<p>Make the shader once, outside of the function that describes the window:</p>
+{{part water_1 | fn main}}
+<p><code>Shader::moving</code> draws the shape again and again, for shaders that use <code>spot.time</code>. It rests while nobody can see the window, and stands still for people who turned movement off. For one that doesn't move, use <code>Shader::new</code>.</p>
+
+<h2 id="waves">Make waves around the button</h2>
+<p>One more value, the place of the button, and the water knows about it.</p>
+<div class="pair">
+{{part tide | const WATER; fn panels; fn write}}
+<div class="window">{{picture tide | Rings run through the water around the button, and the white card says High tide, 2.4 m}}</div>
+</div>
+<p><code>exp</code> makes the rings fade with the distance. The same ripple moves the light and brightens the sea, so the two belong together.</p>
+<p>Drag the button, and the rings come along. <a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/tide.rs">The finished program</a> is one file.</p>
+
+<h2 id="wrong">When a shader is wrong</h2>
+<p>A mistake never ends your app. The shape turns pink, and the terminal says what is wrong and in which line.</p>
+<p>A shader can also look things up in a picture or a table of numbers. <a href="reference.html#shader">The reference</a> says how, and <a href="examples.html">Leadline</a> puts a photo behind its waves that way.</p>
+
+<ul class="next">
+<li><a href="testing.html"><strong>Test it without a window</strong> <span>Click, drag and take pictures in <code>cargo test</code></span></a></li>
+<li><a href="examples.html"><strong>Look at the examples</strong> <span>Finished programs to run and take apart</span></a></li>
+</ul>

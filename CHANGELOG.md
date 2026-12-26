@@ -21,6 +21,7 @@ The first version. It is stable on Windows and Linux. Macs, Android and iPhones 
 - Curves, strokes, dashes, gradients, shadows, turned drawings and icons from SVG paths.
 - `Path::cut` makes a panel give way for whatever lies on it, with the same gap all around.
 - Shaders of your own, for moving water and the like.
+- Controls that people can drag, with the mouse, a finger or the arrow keys.
 - Your own fonts, added at the start or while the app runs, beside the one that is built in.
 
 ### For everybody who uses it

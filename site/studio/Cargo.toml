@@ -118,3 +118,19 @@ path = "../lessons/examples/depth_3.rs"
 [[example]]
 name = "studio-depth_4"
 path = "../lessons/examples/depth_4.rs"
+
+[[example]]
+name = "studio-panel_1"
+path = "../lessons/examples/panel_1.rs"
+
+[[example]]
+name = "studio-panel_2"
+path = "../lessons/examples/panel_2.rs"
+
+[[example]]
+name = "studio-water_1"
+path = "../lessons/examples/water_1.rs"
+
+[[example]]
+name = "studio-tide"
+path = "../lessons/examples/tide.rs"

@@ -43,7 +43,7 @@ const MOST_CLICKS: usize = 9;
 const JELLY: Area = Area::new(430.0, 72.0, 460.0, 520.0);
 /// Where the buttons of the timer are in its window.
 const BUTTONS: Area = Area::new(70.0, 182.0, 220.0, 88.0);
-/// By then the dive planner has come in, and its water moves.
+/// By then the dive planner has come in, and water moves.
 const SETTLED: Duration = Duration::from_secs(2);
 
 /// The pictures of a program. One that isn't named here gets a single picture of its start.
@@ -92,6 +92,16 @@ pub fn of(program: &str) -> Vec<Shot> {
         )],
         "depth_1" | "depth_2" => vec![only_button(program, Size::new(110.0, 84.0))],
         "depth_3" => vec![only_button(program, Size::new(175.0, 123.0))],
+        "panel_2" => vec![shot(program, vec![Act::Drag("Sail", 18.0, -62.0)])],
+        "water_1" => vec![shot(program, vec![Act::Wait(SETTLED)])],
+        "tide" => vec![shot(
+            program,
+            vec![
+                Act::Drag("Sail", -62.0, 38.0),
+                Act::Leave,
+                Act::Wait(SETTLED),
+            ],
+        )],
         "depth_4" => vec![bare(program, vec![])],
         "wheel" => vec![
             bare(program, vec![]),

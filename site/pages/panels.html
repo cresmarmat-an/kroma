@@ -1,0 +1,29 @@
+title: Panels that make way in Kroma
+description: A Kroma tutorial. Cut a shape out of a panel with an even gap, and let people drag it.
+menu: tutorials.html
+parts: yes
+
+<h1>Panels that make way</h1>
+<p class="lead">A panel doesn't have to be a box with things on top. It can curve around whatever lies on it, even while that moves.</p>
+<p>This is a small program of its own, a card for the tide. You only need to know how <a href="dial.html">a control of your own</a> is drawn.</p>
+
+<h2 id="cut">Cut room for a button</h2>
+<p><code>cut</code> takes one shape out of another. It leaves the same gap all the way around, and rounds the corners where the two edges meet.</p>
+<div class="pair">
+{{part panel_1 | const PLACE; const CORNER; const RADIUS; const GAP; const LIP; fn view; fn panel; fn round}}
+<div class="window">{{picture panel_1 | A white panel that curves around a round yellow button called Sail in its corner}}</div>
+</div>
+<p>The panel and the button are two things. The panel is a drawing, and <code>ui.at</code> puts the button on top, in the place that was cut out. <code>paint.moved</code> lets the drawing count from the corner of the panel, as <code>ui.at</code> does.</p>
+
+<h2 id="drag">Let people move it</h2>
+<p><code>movable</code> makes a control follow the mouse, a finger or the arrow keys. It only tells you how far. The place itself is a variable of yours.</p>
+<div class="pair">
+{{part panel_2 | const WIDTH; const HEIGHT; const SEA; const CARD; fn view; fn panels; fn with_room}}
+<div class="window">{{picture panel_2 | A blue and a white panel beside each other. Both curve around the button, which was dragged up between them}}</div>
+</div>
+<p>Each panel cuts out the same circle, so the button can lie on either of them or between them. A panel that the button doesn't touch stays as it is. Cutting is quick enough to do again in every frame.</p>
+<p><code>clamp</code> keeps the button in the window. And it is still a button: a press without a drag is a click.</p>
+
+<ul class="next">
+<li><a href="water.html"><strong>Next: fill a panel with water</strong> <span>Write a small shader, and make waves around the button</span></a></li>
+</ul>
