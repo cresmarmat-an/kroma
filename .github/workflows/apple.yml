@@ -42,8 +42,13 @@ jobs:
           sw_vers
           system_profiler SPDisplaysDataType
 
+      - name: Test what needs no graphics
+        timeout-minutes: 15
+        run: cargo test --package kroma-core --package kroma-text --locked
+
       # The drawing tests compare real pixels, so they show what Metal makes of the shaders.
-      - name: Test
+      - name: Test the rest
+        timeout-minutes: 15
         run: cargo test --workspace --locked
 
       - name: Build the settings
