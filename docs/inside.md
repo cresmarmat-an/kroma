@@ -28,7 +28,7 @@ On Linux you need a Vulkan or OpenGL driver. Every desktop has one.
 | Windows | Every change is tested. Every example is opened in a real window, and one of them loses its graphics driver again and again |
 | Linux | Every change is tested, and the pictures it draws are checked |
 | Android | A test app opens, draws and takes typed text in an emulator, not on a real phone yet |
-| macOS | On a Mac with an Apple chip, a test app opens, draws, and takes clicks and typing. Intel Macs aren't proven yet |
+| macOS | On a Mac with an Apple chip, a test app opens, draws, and takes clicks and typing. Intel Macs aren't proven yet: Kroma builds for them, but nothing has been seen to draw there |
 | iPhone | A test app builds and starts in Apple's simulator, but can't draw there. It hasn't been on a real phone |
 | Web | Not started |
 

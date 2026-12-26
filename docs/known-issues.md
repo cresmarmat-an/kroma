@@ -29,7 +29,7 @@ same for every program without a certificate, whatever it is made with.
 - **Tests that draw crashed on one computer.** On December 24, 2026, the tests that take pictures
   ended with a memory error (SIGSEGV) in two of three runs on GitHub's Linux computers. Those have
   no graphics card and use a slow stand-in, Mesa's lavapipe 26.2.4. Since then all tests of a
-  program share one connection to the graphics driver, and the crash hasn't come back in 12 runs.
+  program share one connection to the graphics driver, and the crash hasn't come back in 15 runs.
   It never happened here in hundreds of tries with the same version, and a memory checker found
   nothing, so the cause isn't proven. Apps weren't affected: they have only one connection anyway.
   Every change to Kroma now draws these pictures 20 times on the same kind of computer.
@@ -43,7 +43,8 @@ same for every program without a certificate, whatever it is made with.
 ## macOS (preview)
 
 - Apple chips: a test app opens, draws, and takes clicks and typing. All tests pass.
-- Intel chips aren't proven yet.
+- Intel chips aren't proven yet. Kroma builds for them, and the tests that don't draw pass. The one
+  Intel Mac at hand, a virtual one from GitHub, stops answering when the drawing tests start.
 - An app isn't packed into an `.app` for you.
 
 ## Android (preview)

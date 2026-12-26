@@ -22,12 +22,16 @@ env:
 
 jobs:
   mac:
-    name: Test and open the settings (${{ matrix.mac }})
+    name: ${{ matrix.draws && 'Test and open the settings' || 'Test without drawing, and build' }} (${{ matrix.mac }})
     strategy:
       fail-fast: false
       matrix:
-        # One with an Apple chip and one with an Intel chip.
-        mac: [macos-26, macos-26-intel]
+        include:
+          - mac: macos-26
+            draws: true
+          # GitHub's Intel Mac stops answering altogether once something draws, so it only builds.
+          - mac: macos-26-intel
+            draws: false
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
@@ -48,6 +52,7 @@ jobs:
 
       # The drawing tests compare real pixels, so they show what Metal makes of the shaders.
       - name: Test the rest
+        if: matrix.draws
         timeout-minutes: 15
         run: cargo test --workspace --locked
 
@@ -55,6 +60,7 @@ jobs:
         run: cargo build --locked --example settings
 
       - name: Open, click and type
+        if: matrix.draws
         run: tools/apple/try-mac.sh
 
       - uses: actions/upload-artifact@v7
