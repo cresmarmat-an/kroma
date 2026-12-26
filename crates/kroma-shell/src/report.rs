@@ -12,7 +12,7 @@ const SWITCH: &str = "KROMA_LOG";
 */
 const TROUBLE: &str = "KROMA_LOSE_GPU";
 /// So many frames go well in between.
-const FRAMES_BETWEEN_TROUBLE: u32 = 20;
+const FRAMES_BETWEEN_TROUBLE: u32 = 4;
 
 pub(crate) struct Report {
     wanted: bool,

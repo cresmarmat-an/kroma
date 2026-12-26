@@ -146,7 +146,8 @@ jobs:
           ./tools/open-and-picture.ps1 -Programs @{ leadline = '26292B' } -From target/release/examples -Into target/pictures/trouble
           $restarts = (Select-String 'the driver was gone' target/pictures/trouble/leadline.txt).Count
           Write-Output "It started over $restarts times."
-          if ($restarts -lt 2) { throw 'The driver was never lost, so nothing was tried' }
+          Get-Content target/pictures/trouble/leadline.txt -Tail 30
+          if ($restarts -lt 2) { throw 'The driver was hardly ever lost, so too little was tried' }
 
       - uses: actions/upload-artifact@v7
         if: always()
