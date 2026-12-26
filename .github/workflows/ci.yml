@@ -108,9 +108,20 @@ jobs:
         shell: pwsh
         run: |
           # The counter's light background, the yellow button, a dark cell, the space between
-          # the panels, the theater's pink paper, and the check's card.
-          $programs = @{ counter = 'F6F6F8'; looks = 'FFC857'; console = '171A2E'; leadline = '26292B'; playhouse = 'F4B6C4'; 'kroma-check' = '1E1E23' }
+          # the panels, the theater's pink paper, the seed book's ticked boxes, and the check's card.
+          $programs = @{ counter = 'F2F3F3'; looks = 'FFC857'; console = '171A2E'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'B23A1E'; 'kroma-check' = '292C2D' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
+
+      - name: Open one that loses the graphics driver again and again
+        shell: pwsh
+        env:
+          KROMA_LOSE_GPU: 1
+          KROMA_LOG: 1
+        run: |
+          ./tools/open-and-picture.ps1 -Programs @{ leadline = '26292B' } -From target/release/examples -Into target/pictures/trouble
+          $restarts = (Select-String 'the driver was gone' target/pictures/trouble/leadline.txt).Count
+          Write-Output "It started over $restarts times."
+          if ($restarts -lt 2) { throw 'The driver was never lost, so nothing was tried' }
 
       - uses: actions/upload-artifact@v7
         if: always()

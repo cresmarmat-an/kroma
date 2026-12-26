@@ -44,7 +44,7 @@ impl WindowRenderer {
         let instance = gpu::start(display);
         let surface = instance
             .create_surface(window)
-            .map_err(|error| RenderError::NoSurface(error.to_string()))?;
+            .map_err(|error| no_surface(&instance, &error))?;
         let gpu = Gpu::connect(&instance, Some(&surface))?;
 
         let abilities = surface.get_capabilities(&gpu.adapter);
@@ -130,10 +130,25 @@ impl WindowRenderer {
         Shown::Yes
     }
 
+    /// Throws the connection to the GPU away, as if the driver had crashed.
+    pub fn lose(&self) {
+        self.renderer.gpu.lose();
+    }
+
     /// The name of the graphics adapter in use, and how Kroma talks to it.
     pub fn adapter(&self) -> String {
         let info = self.renderer.gpu.adapter.get_info();
         format!("{} ({})", info.name, info.backend)
+    }
+}
+
+/// Without any driver the window is refused first, but that isn't what is wrong.
+fn no_surface(instance: &wgpu::Instance, error: &wgpu::CreateSurfaceError) -> RenderError {
+    let adapters = gpu::wait(instance.enumerate_adapters(wgpu::Backends::all()));
+    if adapters.is_empty() {
+        RenderError::NoAdapter("no driver answered".to_owned())
+    } else {
+        RenderError::NoSurface(error.to_string())
     }
 }
 

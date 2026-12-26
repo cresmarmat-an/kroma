@@ -11,7 +11,7 @@ use kroma_core::image::Image;
 use kroma_core::input::Event;
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
-use kroma_render::{Scene, Shown, WindowRenderer};
+use kroma_render::{RenderError, Scene, Shown, WindowRenderer};
 use kroma_text::Text;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
@@ -31,12 +31,15 @@ use crate::{Options, ShellError, address, calm, events};
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
 /// A driver that keeps failing gets this many new starts in a row before Kroma gives up.
-const MOST_RESTARTS: u32 = 3;
+const MOST_RESTARTS: u32 = 20;
+/// Windows needs a moment to start a crashed driver again.
+const RESTART_AFTER: Duration = Duration::from_millis(500);
 
 /// What exists while the window is open.
 struct Open {
     window: Arc<Window>,
-    renderer: WindowRenderer,
+    /// Nothing while the graphics driver is gone.
+    renderer: Option<WindowRenderer>,
     reader: ScreenReader,
     clipboard: Clipboard,
     /// What the window was told last, so it only hears about changes.
@@ -175,7 +178,7 @@ impl App {
         let clipboard = Clipboard::new(events, &window);
         self.open = Some(Open {
             window,
-            renderer,
+            renderer: Some(renderer),
             reader,
             clipboard,
             cursor: Cursor::default(),
@@ -216,10 +219,16 @@ impl App {
             background: frame.background,
             scale: viewport.scale,
         };
-        open.renderer.resize(pixels.width, pixels.height);
-        let shown = open
-            .renderer
-            .draw(scene, &mut self.text, || open.window.pre_present_notify());
+        let shown = match &mut open.renderer {
+            Some(renderer) => {
+                if self.report.is_time_for_trouble() {
+                    renderer.lose();
+                }
+                renderer.resize(pixels.width, pixels.height);
+                renderer.draw(scene, &mut self.text, || open.window.pre_present_notify())
+            }
+            None => Shown::Lost,
+        };
         self.report.say(|| {
             let (width, height) = (pixels.width, pixels.height);
             format!("a frame of {width} by {height} pixels, shown: {shown:?}")
@@ -285,16 +294,42 @@ impl App {
         }
     }
 
+    /// Closes the window, or shows it if the app wants to say something first.
+    fn ask_to_close(&mut self, events: &ActiveEventLoop) {
+        self.handle(vec![Event::CloseAsked]);
+        // A minimized window draws nothing, so what was asked for would wait until it is back.
+        self.obey(events);
+        if let Some(open) = self.open.as_ref().filter(|open| open.is_hidden())
+            && !events.exiting()
+        {
+            open.window.set_minimized(false);
+            open.window.focus_window();
+        }
+    }
+
     /// Starts over on a new driver, or on another adapter when the old one is gone.
     fn restart_renderer(&mut self, events: &ActiveEventLoop) {
         let Some(open) = &mut self.open else { return };
         self.restarts += 1;
+        // Two renderers can't share a window, so the old one goes first.
+        open.renderer = None;
         match connect(events, &open.window) {
-            Ok(renderer) => {
-                open.renderer = renderer;
+            Ok(renderer) if self.restarts < MOST_RESTARTS => {
+                self.report.say(|| {
+                    format!(
+                        "the driver was gone, now it draws with {}",
+                        renderer.adapter()
+                    )
+                });
+                open.renderer = Some(renderer);
                 open.window.request_redraw();
             }
-            Err(_) if self.restarts < MOST_RESTARTS => open.window.request_redraw(),
+            Ok(_) => self.fail(events, ShellError::Render(RenderError::KeepsFailing)),
+            Err(_) if self.restarts < MOST_RESTARTS => {
+                let next = Instant::now() + RESTART_AFTER;
+                self.refresh_at = Some(next);
+                events.set_control_flow(ControlFlow::WaitUntil(next));
+            }
             Err(error) => self.fail(events, error),
         }
     }
@@ -424,6 +459,7 @@ impl ApplicationHandler<Message> for App {
         let scale = open.window.scale_factor();
         match event {
             WindowEvent::RedrawRequested => self.draw(events),
+            WindowEvent::CloseRequested => self.ask_to_close(events),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 let full = open.window.fullscreen().is_some();
                 self.engine.set_full_screen(full);

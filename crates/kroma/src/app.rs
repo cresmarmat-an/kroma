@@ -13,8 +13,14 @@ use kroma_text::Text;
 use crate::Ui;
 
 /// Why an app could not start or had to stop.
-#[derive(Debug)]
 pub struct Error(ShellError);
+
+/// `main` prints its error this way, so it is written for people too.
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {

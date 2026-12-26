@@ -14,6 +14,8 @@ pub enum RenderError {
     NoAdapter(String),
     /// The graphics driver refused to start.
     NoDevice(String),
+    /// The driver started, but broke down again and again.
+    KeepsFailing,
     /// The window can't be drawn to.
     NoSurface(String),
     /// Reading a picture back from the GPU failed.
@@ -22,12 +24,33 @@ pub enum RenderError {
     BadShader(String),
 }
 
+/// What usually mends a driver that doesn't work.
+const ADVICE: &str = "Installing or updating the graphics driver usually helps";
+
 impl fmt::Display for RenderError {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::NoAdapter(cause) => write!(formatter, "no graphics adapter was found: {cause}"),
-            Self::NoDevice(cause) => write!(formatter, "the graphics driver didn't start: {cause}"),
-            Self::NoSurface(cause) => write!(formatter, "the window can't be drawn to: {cause}"),
+            Self::NoAdapter(cause) => {
+                write!(formatter, "this computer can't draw. {ADVICE}. ({cause})")
+            }
+            Self::NoDevice(cause) => {
+                write!(
+                    formatter,
+                    "the graphics driver didn't start. {ADVICE}. ({cause})"
+                )
+            }
+            Self::KeepsFailing => {
+                write!(
+                    formatter,
+                    "the graphics driver keeps breaking down. {ADVICE}"
+                )
+            }
+            Self::NoSurface(cause) => {
+                write!(
+                    formatter,
+                    "the window can't be drawn to. {ADVICE}. ({cause})"
+                )
+            }
             Self::NoReadback(cause) => write!(formatter, "the picture can't be read: {cause}"),
             Self::BadShader(cause) => formatter.write_str(cause),
         }
@@ -89,12 +112,31 @@ impl Gpu {
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
         device.set_device_lost_callback(move |_, _| flag.store(true, Ordering::Release));
+        let flag = lost.clone();
+        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            if let wgpu::Error::Validation { description, .. } = &error {
+                // That is a mistake in Kroma, and no new start would mend it.
+                if cfg!(debug_assertions) {
+                    panic!("{description}");
+                }
+            } else {
+                // The memory is full or the driver is in trouble. A new start may help.
+                flag.store(true, Ordering::Release);
+            }
+            eprintln!("kroma: {error}");
+        }));
         Ok(Self {
             adapter,
             device,
             queue,
             lost,
         })
+    }
+
+    /// Throws the connection away, to try out what happens then.
+    pub fn lose(&self) {
+        self.device.destroy();
+        self.lost.store(true, Ordering::Release);
     }
 
     /// Whether the driver was updated, crashed or unplugged, so everything has to be made anew.
