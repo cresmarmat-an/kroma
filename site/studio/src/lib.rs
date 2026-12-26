@@ -86,7 +86,9 @@ impl App {
         });
         for shot in shots::of(&program) {
             let size = shot.size.unwrap_or(self.size);
-            tester = tester.window(size.width, size.height, 1.0);
+            // A theme can move things, so it has to be there before the mouse goes to them.
+            let theme = self.theme.clone().unwrap_or_else(Theme::light);
+            tester = tester.theme(theme).window(size.width, size.height, 1.0);
             for act in &shot.acts {
                 act.play(&mut tester)?;
             }
