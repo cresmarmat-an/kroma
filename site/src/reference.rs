@@ -4,10 +4,12 @@ use std::fs;
 use std::path::Path;
 
 use crate::Result;
-use crate::highlight::escape;
+use crate::highlight::{escape, rust};
 use crate::readme;
 
 const CRATES: [&str; 2] = ["kroma", "kroma-core"];
+/// Starts and ends an example in a comment.
+const FENCE: &str = "```";
 const ONLINE: &str = "https://github.com/cresmarmat-an/kroma/blob/main/crates";
 
 /// Something public that belongs to a type.
@@ -77,7 +79,7 @@ fn read_folder(folder: &Path, online: &str, entries: &mut Vec<Entry>) -> Result 
 /// Goes through a formatted file, where the end of every item is a brace that isn't indented.
 fn read_file(source: &str, online: &str, entries: &mut Vec<Entry>) {
     let mut owner = None;
-    let mut about = String::new();
+    let mut about = Vec::new();
     let mut in_block = false;
     let mut only_android = false;
     let mut lines = source.lines().enumerate();
@@ -85,11 +87,11 @@ fn read_file(source: &str, online: &str, entries: &mut Vec<Entry>) {
         let bare = line.trim();
         if in_block {
             in_block = !bare.ends_with("*/");
-            add_words(&mut about, bare.trim_end_matches("*/"));
+            about.push(line.trim_end_matches("*/"));
             continue;
         }
         if let Some(words) = bare.strip_prefix("///") {
-            add_words(&mut about, words);
+            about.push(words);
             continue;
         }
         if bare == "/**" {
@@ -128,13 +130,6 @@ fn read_file(source: &str, online: &str, entries: &mut Vec<Entry>) {
         about.clear();
         only_android = false;
     }
-}
-
-fn add_words(about: &mut String, words: &str) {
-    if !about.is_empty() && !words.trim().is_empty() {
-        about.push(' ');
-    }
-    about.push_str(words.trim());
 }
 
 /// The type that a line such as `impl<'b> Ui<'_, 'b> {` or `pub struct Theme {` is about.
@@ -183,8 +178,73 @@ fn call(signature: &str) -> Option<String> {
     Some(format!("{name}({})", names.join(", ")))
 }
 
-/// A comment as HTML. Links between types become their words.
-fn html(comment: &str) -> String {
+/// A comment as HTML, with its examples as code.
+fn html(comment: &[&str]) -> String {
+    let mut html = String::new();
+    let mut words = String::new();
+    let mut example: Option<Vec<&str>> = None;
+    for line in unindented(comment) {
+        let is_fence = line.starts_with(FENCE);
+        match &mut example {
+            Some(lines) if is_fence => {
+                html += &code(lines);
+                example = None;
+            }
+            Some(lines) => lines.push(line),
+            None if is_fence => {
+                html += &paragraph(&std::mem::take(&mut words));
+                example = Some(Vec::new());
+            }
+            None if line.is_empty() => html += &paragraph(&std::mem::take(&mut words)),
+            None => {
+                words += line.trim();
+                words.push(' ');
+            }
+        }
+    }
+    html + &paragraph(&words)
+}
+
+/// Lines without the space that all of them start with.
+fn unindented<'a>(lines: &[&'a str]) -> Vec<&'a str> {
+    let indent = |line: &&str| line.len() - line.trim_start().len();
+    let written = lines.iter().filter(|line| !line.trim().is_empty());
+    let shared = written.map(indent).min().unwrap_or(0);
+    lines
+        .iter()
+        .map(|line| line.get(shared..).unwrap_or("").trim_end())
+        .collect()
+}
+
+/// An example. As in Rust's own documentation, lines that start with # only make it compile.
+fn code(lines: &[&str]) -> String {
+    let shown: Vec<_> = lines
+        .iter()
+        .filter(|line| **line != "#" && !line.starts_with("# "))
+        .copied()
+        .collect();
+    let lines: String = unindented(&shown)
+        .into_iter()
+        .map(|line| format!("<span class=\"line\">{}\n</span>", rust(line)))
+        .collect();
+    format!(
+        r#"<div class="code"><pre class="listing" tabindex="0" role="group" aria-label="Example" data-panel><code>{lines}</code></pre></div>"#
+    )
+}
+
+/// Words of a comment. Links between types become their words.
+fn paragraph(comment: &str) -> String {
+    let comment = comment.trim();
+    if comment.is_empty() {
+        return String::new();
+    }
+    if let Some(heading) = comment.strip_prefix("# ") {
+        return format!("<p><strong>{heading}</strong></p>");
+    }
+    format!("<p>{}</p>", linked(comment))
+}
+
+fn linked(comment: &str) -> String {
     let mut plain = String::new();
     let mut rest = comment;
     while let Some((before, after)) = rest.split_once("[`") {
@@ -215,6 +275,11 @@ impl<'b> Ui<'_, 'b> {
     /**
         Takes `two`
         lines.
+
+        ```no_run
+        # hidden();
+            ui.list(2);
+        ```
     */
     pub fn list(
         &mut self,
@@ -256,11 +321,18 @@ pub struct Theme {
             (
                 "Ui",
                 "button(label)",
-                "Adds a button. Ask whether it was <code>clicked</code>.",
+                "<p>Adds a button. Ask whether it was <code>clicked</code>.</p>",
             ),
-            ("Ui", "list(count, row)", "Takes <code>two</code> lines."),
-            ("Ui", "early()", "Ready early."),
-            ("Theme", "background", "Behind everything."),
+            (
+                "Ui",
+                "list(count, row)",
+                "<p>Takes <code>two</code> lines.</p><div class=\"code\"><pre class=\"listing\" \
+                 tabindex=\"0\" role=\"group\" aria-label=\"Example\" data-panel><code>\
+                 <span class=\"line\">ui.<span class=\"call\">list</span>(<span class=\"number\">2\
+                 </span>);\n</span></code></pre></div>",
+            ),
+            ("Ui", "early()", "<p>Ready early.</p>"),
+            ("Theme", "background", "<p>Behind everything.</p>"),
         ];
         let expected = expected.map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()));
         assert_eq!(found(), expected);

@@ -31,37 +31,29 @@ pub fn without_tests(source: &str) -> &str {
 
 /**
     One item of a formatted program, such as `fn dial` or `const RING`, with the comments above
-    it. It ends at the first line that isn't indented and closes it.
+    it, moved to the left. It ends at the first line that closes it as far in as it began.
 */
-pub fn item<'a>(source: &'a str, wanted: &str) -> Result<&'a str> {
+pub fn item(source: &str, wanted: &str) -> Result<String> {
+    let lines: Vec<_> = source.lines().collect();
+    let is_wanted = |line: &&str| {
+        let bare = line.trim_start().trim_start_matches("pub ");
+        bare.strip_prefix(wanted).is_some_and(|rest| {
+            !rest.starts_with(|next: char| next.is_alphanumeric() || next == '_')
+        })
+    };
     let missing = || format!("the program has no `{wanted}`");
-    let mut start = 0;
-    let mut found = None;
-    let mut place = 0;
-    for line in source.split_inclusive('\n') {
-        let bare = line.trim_end();
-        let attached = bare.starts_with("///") || bare.starts_with("#[");
-        let named = bare
-            .trim_start_matches("pub ")
-            .strip_prefix(wanted)
-            .is_some_and(|rest| {
-                !rest.starts_with(|next: char| next.is_alphanumeric() || next == '_')
-            });
-        if found.is_none() && named {
-            found = Some(start);
-        }
-        place += line.len();
-        if let Some(from) = found {
-            let closes =
-                !bare.starts_with([' ', '/', '#']) && (bare.ends_with('}') || bare.ends_with(';'));
-            if closes {
-                return Ok(source[from..place].trim_end());
-            }
-        } else if !attached {
-            start = place;
-        }
-    }
-    Err(missing().into())
+    let named = lines.iter().position(is_wanted).ok_or_else(missing)?;
+    let above = lines[..named].iter().rev();
+    let attached = above.take_while(|line| line.trim_start().starts_with(['/', '#']));
+    let start = named - attached.count();
+    let indent = lines[named].len() - lines[named].trim_start().len();
+    let closes = |line: &&str| {
+        let is_as_far_in = line.len() - line.trim_start().len() == indent;
+        let is_code = !line.trim_start().starts_with(['/', '#']);
+        is_as_far_in && is_code && line.ends_with(['}', ';'])
+    };
+    let length = lines[named..].iter().position(closes).ok_or_else(missing)?;
+    Ok(moved_left(&lines[start..=named + length], indent))
 }
 
 /// The lines from the first one with `from` in it to the next one with `to`, moved to the left.
@@ -73,11 +65,12 @@ pub fn stretch(source: &str, from: &str, to: &str) -> Result<String> {
     let length = lines[first..].iter().position(|line| line.contains(to));
     let lines = &lines[first..=first + length.ok_or_else(missing)?];
     let indent = lines[0].len() - lines[0].trim_start().len();
-    let moved: Vec<_> = lines
-        .iter()
-        .map(|line| line.get(indent..).unwrap_or_default())
-        .collect();
-    Ok(moved.join("\n"))
+    Ok(moved_left(lines, indent))
+}
+
+fn moved_left(lines: &[&str], indent: usize) -> String {
+    let moved = lines.iter().map(|line| line.get(indent..).unwrap_or(""));
+    moved.collect::<Vec<_>>().join("\n")
 }
 
 /**
@@ -133,6 +126,15 @@ fn draw() {
         stop();
     }
 }
+
+impl Pen {
+    /// Lifts it.
+    fn lift(&mut self) {
+        stop();
+    }
+
+    fn drop(self) {}
+}
 ";
 
     #[test]
@@ -141,6 +143,8 @@ fn draw() {
         let draw = item(PROGRAM, "fn draw")?;
         assert!(draw.starts_with("/// Draws one.") && draw.ends_with("    }\n}"));
         assert!(item(PROGRAM, "fn dra").is_err());
+        let lift = "/// Lifts it.\nfn lift(&mut self) {\n    stop();\n}";
+        assert_eq!(item(PROGRAM, "fn lift")?, lift);
         Ok(())
     }
 

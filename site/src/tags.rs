@@ -94,7 +94,7 @@ impl Tags {
                     "\n\n"
                 };
             }
-            all += item;
+            all += &item;
             after_const = is_const;
         }
         Ok(code(name, &all, &vec![false; all.lines().count()]))
