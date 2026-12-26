@@ -24,6 +24,8 @@ const NARROWEST: f32 = 32.0;
 /// The mouse can take the edge of a column this close to it.
 const GRIP: f32 = 8.0;
 const ARROW: f32 = 16.0;
+/// The handle that scrolls lies over the last column, which leaves this much room for it.
+const BAR: f32 = 6.0;
 /// An arrow key moves the edge of a column this far.
 const STEP: f32 = 16.0;
 
@@ -76,6 +78,8 @@ pub struct Table {
     opened: Option<usize>,
     sorted: Option<Sorted>,
     row_height: f32,
+    /// Whether the app picked a row that has to be scrolled into view.
+    follows: bool,
 }
 
 impl Table {
@@ -87,6 +91,7 @@ impl Table {
             opened: None,
             sorted: None,
             row_height: ROW_HEIGHT,
+            follows: false,
         }
     }
 
@@ -101,8 +106,9 @@ impl Table {
         self.picked
     }
 
-    /// Picks a row, or none.
+    /// Picks a row, or none, and scrolls to it if it is another one.
     pub fn pick(&mut self, row: Option<usize>) {
+        self.follows |= row.is_some() && row != self.picked;
         self.picked = row;
     }
 
@@ -301,7 +307,7 @@ impl<'b> Ui<'_, 'b> {
                 height: Length::Fill(1.0),
                 padding: Insets {
                     left: CELL_PADDING,
-                    right: CELL_PADDING - if has_edge { GRIP } else { 0.0 },
+                    right: CELL_PADDING + if has_edge { -GRIP } else { BAR },
                     ..Insets::default()
                 },
                 ..BoxLayout::default()
@@ -409,7 +415,8 @@ impl<'b> Ui<'_, 'b> {
             has_keyboard = ui.builder.is_focused(rows) && ui.builder.shows_focus();
         });
         let body = body.gap(0.0).padding(0.0);
-        if let Some(row) = table.picked.filter(|_| moved) {
+        let follows = std::mem::take(&mut table.follows) || moved;
+        if let Some(row) = table.picked.filter(|_| follows) {
             let top = row as f32 * height;
             body.show(top..top + height);
         }
@@ -450,6 +457,7 @@ impl<'b> Ui<'_, 'b> {
         };
         self.builder.nest(row, |builder| {
             let ui = Ui { builder };
+            let last = columns.len().saturating_sub(1);
             for (index, column) in columns.iter().enumerate() {
                 let layout = BoxLayout {
                     direction: Direction::Row,
@@ -460,7 +468,11 @@ impl<'b> Ui<'_, 'b> {
                         Justify::Start
                     },
                     width: column.width,
-                    padding: Insets::symmetric(CELL_PADDING, 0.0),
+                    padding: Insets {
+                        left: CELL_PADDING,
+                        right: CELL_PADDING + if index == last { BAR } else { 0.0 },
+                        ..Insets::default()
+                    },
                     ..BoxLayout::default()
                 };
                 let content = Element {

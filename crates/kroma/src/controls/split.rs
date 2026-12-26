@@ -28,6 +28,15 @@ pub enum Side {
     Bottom,
 }
 
+/// What [`Ui::split`] asks your code for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Part {
+    /// The panel, which has the size that the user gave it.
+    Panel,
+    /// Everything beside it.
+    Rest,
+}
+
 impl Side {
     fn is_across(self) -> bool {
         matches!(self, Self::Left | Self::Right)
@@ -47,31 +56,27 @@ const STEP: f32 = 16.0;
 
 impl<'b> Ui<'_, 'b> {
     /**
-        Divides the room that is left into a panel and the rest. `size` is how wide or high the
-        panel is, and the user changes it by dragging the edge between them:
+        Divides the room that is left into a panel and the rest, with an edge between them that
+        the user can drag. The panel starts out this wide, or this high, and Kroma remembers what
+        the user made of it as long as it shows. Your code is run once for each part:
 
         ```no_run
-        # let mut width = 220.0;
-        # kroma::run("Split", move |ui| {
-        ui.split(
-            kroma::Side::Left,
-            &mut width,
-            |ui| {
-                ui.text("A panel");
-            },
-            |ui| {
-                ui.text("Everything else");
-            },
-        );
+        # use kroma::{Part, Side};
+        # kroma::run("Split", |ui| {
+        ui.split(Side::Left, 220.0, |ui, part| {
+            match part {
+                Part::Panel => ui.text("A panel"),
+                Part::Rest => ui.text("Everything else"),
+            };
+        });
         # });
         ```
     */
     pub fn split(
         &mut self,
         side: Side,
-        size: &mut f32,
-        panel: impl FnOnce(&mut Ui),
-        rest: impl FnOnce(&mut Ui),
+        start: f32,
+        mut content: impl FnMut(&mut Ui, Part),
     ) -> Container<'_, 'b> {
         let whole = BoxLayout {
             direction: if side.is_across() {
@@ -84,41 +89,39 @@ impl<'b> Ui<'_, 'b> {
             height: Length::Fill(1.0),
             ..BoxLayout::default()
         };
-        let now = size.max(SMALLEST);
         let container = self.container("split", whole, Style::new(), |ui| {
-            let mut moved = 0.0;
-            let fixed = |ui: &mut Ui| {
-                let (width, height) = if side.is_across() {
-                    (now.into(), Length::Fill(1.0))
-                } else {
-                    (Length::Fill(1.0), now.into())
-                };
-                ui.pane(width, height, panel);
-            };
-            let free = |ui: &mut Ui| ui.pane(Length::Fill(1.0), Length::Fill(1.0), rest);
-            if side.is_first() {
-                fixed(ui);
-                moved += ui.edge(side, now);
-                free(ui);
+            let id = ui.builder.open_id();
+            let now = ui.builder.recall(id).unwrap_or(start).max(SMALLEST);
+            let parts = if side.is_first() {
+                [Part::Panel, Part::Rest]
             } else {
-                free(ui);
-                moved -= ui.edge(side, now);
-                fixed(ui);
-            }
-            *size = (now + moved).max(SMALLEST);
+                [Part::Rest, Part::Panel]
+            };
+            ui.pane(side, now, parts[0], &mut content);
+            let moved = ui.edge(side, now);
+            ui.pane(side, now, parts[1], &mut content);
+            let grown = if side.is_first() { moved } else { -moved };
+            ui.builder.remember(id, (now + grown).max(SMALLEST));
         });
         container.builder.set_clips(container.element, true);
         container
     }
 
-    fn pane(&mut self, width: Length, height: Length, content: impl FnOnce(&mut Ui)) {
+    fn pane(&mut self, side: Side, size: f32, part: Part, content: &mut dyn FnMut(&mut Ui, Part)) {
+        let rest = Length::Fill(1.0);
+        let (width, height) = match part {
+            Part::Rest => (rest, rest),
+            Part::Panel if side.is_across() => (size.into(), rest),
+            Part::Panel => (rest, size.into()),
+        };
         let layout = BoxLayout {
             gap: self.theme().spacing,
             width,
             height,
             ..BoxLayout::default()
         };
-        self.container("pane", layout, Style::new(), content).clip();
+        self.container("pane", layout, Style::new(), |ui| content(ui, part))
+            .clip();
     }
 
     /// The edge between two panels. Returns how far it was moved, right and down being positive.

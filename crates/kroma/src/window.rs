@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use kroma_core::keys::Keys;
+use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
 
 use crate::Ui;
@@ -80,6 +81,19 @@ impl Ui<'_, '_> {
     /// Closes the window after this frame, which ends [`run`](crate::App::run).
     pub fn close_window(&mut self) {
         self.builder.asks().close = true;
+    }
+
+    /// Changes the theme of the whole window while the app runs, as for a dark mode.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.builder.set_theme(theme);
+    }
+
+    /**
+        Sets the space between the window's edges and everything in it. Call it once at the top of
+        your code, with 0 for an app that uses the window up to its edges.
+    */
+    pub fn margin(&mut self, margin: f32) {
+        self.builder.set_margin(margin);
     }
 
     /// Changes the words in the title bar.

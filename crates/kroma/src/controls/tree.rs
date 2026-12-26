@@ -21,6 +21,10 @@ use crate::Ui;
 const LEVEL: f32 = 16.0;
 const ARROW: f32 = 20.0;
 
+/// What is remembered about a branch.
+const FOLDED: f32 = 0.0;
+const UNFOLDED: f32 = 1.0;
+
 impl<'b> Ui<'_, 'b> {
     /**
         Holds [`Ui::branch`]es and [`Ui::leaf`]s. Up and down go through them, and left and right
@@ -68,7 +72,7 @@ impl<'b> Ui<'_, 'b> {
         let element = self.tree_item(label.as_ref(), depth);
         let id = self.builder.id(element);
         let interaction = self.builder.interaction(element);
-        let mut is_open = self.builder.recall(id).unwrap_or(true);
+        let mut is_open = self.builder.recall(id) != Some(FOLDED);
         let on_arrow = interaction
             .at
             .is_some_and(|at| at.x < arrow_middle(depth) + ARROW / 2.0);
@@ -77,7 +81,8 @@ impl<'b> Ui<'_, 'b> {
         } else if interaction.steps != 0.0 {
             is_open = interaction.steps > 0.0;
         }
-        self.builder.remember(id, is_open);
+        self.builder
+            .remember(id, if is_open { UNFOLDED } else { FOLDED });
         self.builder.set_expanded(element, is_open);
         let look = move |paint: &mut Painter, state: &State| {
             item_look(paint, state);

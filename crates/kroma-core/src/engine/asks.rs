@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use super::Engine;
 use crate::input::Event;
 use crate::keys::Keys;
+use crate::theme::Theme;
 
 /// What an app asked the window to do. Nothing in it means that it didn't ask.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,6 +18,8 @@ pub struct Asks {
     pub address: Option<String>,
     /// Whether to close.
     pub close: bool,
+    /// Another theme for the whole window. The engine takes it in by itself.
+    pub(crate) theme: Option<Theme>,
 }
 
 /// What happened since the app's code ran last.

@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::cursor::Cursor;
 use crate::edit::{Editors, Shown};
 use crate::element::{Element, Tree};
-use crate::engine::{Asks, News};
+use crate::engine::{Asks, News, WINDOW_MARGIN};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
@@ -35,7 +35,7 @@ pub struct Builder<'a> {
     pub(crate) popups: &'a mut Popups,
     /// The owners of the popups that are being described, from the outside in.
     pub(crate) within: Vec<Id>,
-    pub(crate) memory: &'a mut FastMap<Id, bool>,
+    pub(crate) memory: &'a mut FastMap<Id, f32>,
     pub(crate) wanted: &'a mut Vec<(Id, f32, f32)>,
     pub(crate) news: &'a News,
     pub(crate) asks: &'a mut Asks,
@@ -200,6 +200,21 @@ impl Builder<'_> {
         self.asks
     }
 
+    /// Changes the theme of the whole window, also for what is already described.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.asks.theme = Some(theme);
+    }
+
+    /// Changes the space between the window's edges and everything in it.
+    pub fn set_margin(&mut self, margin: f32) {
+        let more = margin - self.tree.nodes[0].theme.spacing * WINDOW_MARGIN;
+        let padding = &mut self.tree.nodes[0].element.layout.padding;
+        padding.left += more;
+        padding.right += more;
+        padding.top += more;
+        padding.bottom += more;
+    }
+
     /// Whether the window fills the whole screen.
     pub fn is_full_screen(&self) -> bool {
         self.full_screen
@@ -277,12 +292,12 @@ impl Builder<'_> {
     }
 
     /// What a control has noted about an element, for things no app wants to keep track of.
-    pub fn recall(&self, id: Id) -> Option<bool> {
+    pub fn recall(&self, id: Id) -> Option<f32> {
         self.memory.get(&id).copied()
     }
 
     /// Notes something about an element, for as long as the window is open.
-    pub fn remember(&mut self, id: Id, noted: bool) {
+    pub fn remember(&mut self, id: Id, noted: f32) {
         self.memory.insert(id, noted);
     }
 

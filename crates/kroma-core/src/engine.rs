@@ -127,7 +127,7 @@ pub struct Engine {
     stale: bool,
     warned: HashSet<String>,
     /// What controls remember by themselves, such as whether part of a tree is open.
-    memory: FastMap<Id, bool>,
+    memory: FastMap<Id, f32>,
     /// Stretches of scrolling content that the app wants to be seen.
     wanted: Vec<(Id, f32, f32)>,
     news: News,
@@ -465,7 +465,7 @@ impl Engine {
         for _ in 0..MOST_PASSES {
             self.run_view(view, text, viewport);
             // What came before a text field doesn't know yet what the user did in it.
-            let others = self.popups.finish() | self.news.finish();
+            let others = self.popups.finish() | self.news.finish() | self.take_theme();
             if !self.input.finish_interactions() & !self.editors.take_acted() & !others {
                 return;
             }
@@ -474,6 +474,16 @@ impl Engine {
         self.run_view(view, text, viewport);
         self.popups.finish();
         self.news.finish();
+    }
+
+    /// Uses the theme that the app has just asked for. Returns whether it is another one.
+    fn take_theme(&mut self) -> bool {
+        let Some(theme) = self.asks.theme.take() else {
+            return false;
+        };
+        let differs = *self.theme != theme;
+        self.set_theme(theme);
+        differs
     }
 
     fn run_view(&mut self, view: &mut View, engine: &mut dyn TextEngine, viewport: Viewport) {
@@ -910,9 +920,12 @@ fn draw_focus_ring(painter: &mut Painter, state: &State) {
     );
 }
 
+/// The space around everything in the window, as a multiple of the theme's spacing.
+pub(crate) const WINDOW_MARGIN: f32 = 3.0;
+
 /// The outermost element, which fills the window.
 fn window_element(theme: &Theme, covered: Insets) -> Element {
-    let edge = theme.spacing * 3.0;
+    let edge = theme.spacing * WINDOW_MARGIN;
     let layout = BoxLayout {
         gap: theme.spacing * 1.5,
         padding: Insets {

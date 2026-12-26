@@ -348,10 +348,16 @@ impl Tester {
         moving
     }
 
+    /// The first element with these words. One that can be used comes before the text beside it.
     fn find(&self, label: &str) -> Result<SemanticNode, TestError> {
-        let mut elements = self.engine.semantics().into_iter();
-        elements
-            .find(|element| &*element.label == label)
+        let elements = self.engine.semantics().into_iter();
+        let named: Vec<SemanticNode> = elements
+            .filter(|element| &*element.label == label)
+            .collect();
+        let used = named.iter().position(|element| element.interactive);
+        named
+            .into_iter()
+            .nth(used.unwrap_or(0))
             .ok_or_else(|| TestError::NotFound(label.to_owned()))
     }
 }

@@ -264,6 +264,7 @@ impl App {
             full_screen,
             address,
             close,
+            ..
         } = self.engine.take_asks();
         let Some(open) = &self.open else { return };
         if let Some(title) = title.filter(|title| *title != self.options.title) {

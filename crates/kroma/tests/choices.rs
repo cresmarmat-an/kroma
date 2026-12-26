@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kroma::testing::{Event, Key, TestError, Tester};
-use kroma::{Column, Length, Role, Side, Table, Ui};
+use kroma::{Column, Length, Part, Role, Side, Table, Ui};
 
 /// An app over something that the test can look into.
 fn app_with<T: Clone + 'static>(
@@ -93,28 +93,27 @@ fn branches_fold_with_the_arrow_the_keys_and_two_clicks() -> Result<(), TestErro
 
 #[test]
 fn an_edge_moves_with_the_mouse_and_the_arrow_keys() -> Result<(), TestError> {
-    let (mut app, sizes) = app_with((200.0, 100.0), |ui, (left, bottom)| {
-        ui.split(
-            Side::Left,
-            left,
-            |ui| {
+    let mut app = Tester::new(|ui| {
+        ui.split(Side::Left, 200.0, |ui, part| match part {
+            Part::Panel => {
                 ui.button("Panel").width(Length::Fill(1.0));
-            },
-            |ui| {
-                ui.split(
-                    Side::Bottom,
-                    bottom,
-                    |ui| {
-                        ui.text("Log");
-                    },
-                    |ui| {
+            }
+            Part::Rest => {
+                ui.split(Side::Bottom, 100.0, |ui, part| match part {
+                    Part::Panel => {
+                        ui.button("Log").height(Length::Fill(1.0));
+                    }
+                    Part::Rest => {
                         ui.text("Picture");
-                    },
-                );
-            },
-        );
+                    }
+                });
+            }
+        });
     });
-    assert_eq!(app.area("Panel")?.width, 200.0);
+    let sizes = |app: &Tester| -> Result<(f32, f32), TestError> {
+        Ok((app.area("Panel")?.width, app.area("Log")?.height))
+    };
+    assert_eq!(sizes(&app)?, (200.0, 100.0));
     let edges: Vec<_> = app
         .elements()
         .into_iter()
@@ -134,11 +133,13 @@ fn an_edge_moves_with_the_mouse_and_the_arrow_keys() -> Result<(), TestError> {
             Event::Up(mouse),
         ]);
     }
-    assert_eq!(sizes(), (240.0, 70.0));
-    app.key(Key::Tab);
-    app.key(Key::Tab);
+    assert_eq!(sizes(&app)?, (240.0, 70.0));
+    // On to the log, around to the panel, and to its edge.
+    for _ in 0..3 {
+        app.key(Key::Tab);
+    }
     app.key(Key::Right);
-    assert_eq!(sizes(), (256.0, 70.0));
+    assert_eq!(sizes(&app)?, (256.0, 70.0));
     Ok(())
 }
 
