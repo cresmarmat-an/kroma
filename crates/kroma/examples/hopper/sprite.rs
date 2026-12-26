@@ -46,9 +46,9 @@ pub struct Run {
 }
 
 impl Frame {
-    fn read(rows: &str) -> Self {
+    fn read(rows: &[&str]) -> Self {
         let mut frame = Self([CLEAR; WIDTH * HEIGHT]);
-        for (y, row) in rows.lines().take(HEIGHT).enumerate() {
+        for (y, row) in rows.iter().take(HEIGHT).enumerate() {
             for (x, letter) in row.chars().take(WIDTH).enumerate() {
                 let color = LETTERS.find(letter).unwrap_or_default();
                 frame.0[y * WIDTH + x] = color as u8;
@@ -126,7 +126,9 @@ pub struct Sprite {
 
 impl Sprite {
     pub fn frog() -> Self {
-        let frames = include_str!("frog.txt").split("\n\n").map(Frame::read);
+        // An empty line comes between two pictures, whatever ends the lines on this computer.
+        let rows: Vec<&str> = include_str!("frog.txt").lines().collect();
+        let frames = rows.split(|row| row.is_empty()).map(Frame::read);
         Self {
             frames: frames.collect(),
             colors: START,
