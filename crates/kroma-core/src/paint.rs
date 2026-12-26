@@ -118,6 +118,9 @@ pub struct Primitive {
     pub clip: Clip,
 }
 
+/// Stands for the part of a text that doesn't fit.
+const CUT: &str = "…";
+
 /// Where text sits in an area that is larger than it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TextPlace {
@@ -126,6 +129,11 @@ pub enum TextPlace {
     Start,
     /// In the middle, on one line.
     Center,
+    /**
+        On the left and in the middle of the height, on one line. What doesn't fit is cut off, and
+        "…" shows that there is more.
+    */
+    Line,
 }
 
 /// Draws one control. Everything is in logical pixels, in window coordinates.
@@ -232,17 +240,22 @@ impl Painter<'_> {
 
     /// Writes text and says where it goes in the area.
     pub fn text_at(&mut self, area: Area, text: &str, fill: impl Into<Fill>, place: TextPlace) {
+        let words = match place {
+            TextPlace::Line => self.cut(text, area.width),
+            TextPlace::Start | TextPlace::Center => text.into(),
+        };
         let spec = TextSpec {
-            text: text.into(),
+            text: words,
             ..self.font.clone()
         };
         let max_width = match place {
             TextPlace::Start => Some(area.width),
-            TextPlace::Center => None,
+            TextPlace::Center | TextPlace::Line => None,
         };
         let shaped = self.cache.shape(self.engine, &spec, max_width);
         let origin = match place {
             TextPlace::Start => Point::new(area.x, area.y),
+            TextPlace::Line => Point::new(area.x, area.center().y - shaped.size.height / 2.0),
             TextPlace::Center => {
                 let center = area.center();
                 Point::new(
@@ -259,6 +272,24 @@ impl Painter<'_> {
         });
     }
 
+    /// As much of a text as fits on a line, with a sign at the end if that isn't all.
+    fn cut(&mut self, text: &str, width: f32) -> Rc<str> {
+        let whole: Rc<str> = text.into();
+        let spec = TextSpec {
+            text: whole.clone(),
+            ..self.font.clone()
+        };
+        let size = self.cache.shape(self.engine, &spec, None).size;
+        // Areas are rounded to whole pixels, so text that just fits may look a bit too wide.
+        if size.width <= width + self.pixel {
+            return whole;
+        }
+        let room = width - self.text_size(CUT).width;
+        let page = self.cache.page(self.engine, &spec, None);
+        let shown = text.get(..page.fitting(room)).unwrap_or_default();
+        format!("{}{CUT}", shown.trim_end()).into()
+    }
+
     /**
         Writes the text of a text field, with its hint, its selection and its caret. It goes
         between the paddings of the control's style, because that is where clicks look for it.
@@ -271,7 +302,13 @@ impl Painter<'_> {
         let room = Area {
             width: inside.width + CARET_WIDTH,
             ..if field.shown.many_lines {
-                inside
+                // Lines that are scrolled away go up to the border.
+                let edge = state.style.border.width;
+                Area {
+                    y: state.area.y + edge,
+                    height: state.area.height - edge * 2.0,
+                    ..inside
+                }
             } else {
                 // Letters may be higher than the padding leaves room for.
                 Area {

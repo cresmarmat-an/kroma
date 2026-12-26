@@ -450,9 +450,22 @@ impl Engine {
         if by_mouse {
             self.input.hide_focus();
         }
+        if let Some((row, at)) = self.row_under_mouse().filter(|_| by_mouse) {
+            self.input.click_at(row, at);
+        }
         self.input.ask_menu(id, at);
         self.stale = true;
         true
+    }
+
+    /// The rows that the mouse is on, and where, so that a menu is about the right one.
+    fn row_under_mouse(&self) -> Option<(Id, Point)> {
+        let id = self.input.target_at(Pointer::Mouse, &self.targets)?;
+        let target = self.targets.iter().find(|target| target.id == id)?;
+        let mouse = self.input.position(Pointer::Mouse)?;
+        let point = target.transform.undo(mouse);
+        let at = Point::new(point.x - target.area.x, point.y - target.area.y);
+        (target.sense == Sense::Rows).then_some((id, at))
     }
 
     /// Whether something lies over the whole window until it is closed.

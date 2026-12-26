@@ -11,6 +11,8 @@ use crate::text::TextSpec;
 #[derive(Default)]
 struct Field {
     editor: Editor,
+    /// What was typed, if the app hasn't taken it in as it is.
+    draft: Option<String>,
     /// The font the line was drawn in. Clicks are measured in the same one.
     font: Option<TextSpec>,
     /// The width that long lines were broken at, if they were.
@@ -38,6 +40,16 @@ pub(crate) struct Editors {
 impl Editors {
     pub fn wait(&mut self, id: Id, edit: Edit) {
         self.fields.entry(id).or_default().editor.wait(edit);
+    }
+
+    pub fn draft(&self, id: Id) -> Option<&str> {
+        self.fields.get(&id)?.draft.as_deref()
+    }
+
+    pub fn keep_draft(&mut self, id: Id, draft: Option<String>) {
+        if let Some(field) = self.fields.get_mut(&id) {
+            field.draft = draft;
+        }
     }
 
     pub fn rest(&mut self, id: Id) {

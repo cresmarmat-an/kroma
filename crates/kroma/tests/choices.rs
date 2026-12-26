@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kroma::testing::{Event, Key, TestError, Tester};
-use kroma::{Length, Role, Side, Ui};
+use kroma::{Column, Length, Role, Side, Table, Ui};
 
 /// An app over something that the test can look into.
 fn app_with<T: Clone + 'static>(
@@ -180,5 +180,37 @@ fn long_texts_wrap_scroll_and_follow_the_caret() -> Result<(), TestError> {
     app.key(Key::Tab);
     app.key(Key::Enter);
     assert!(!text().ends_with('\n'), "Tab leaves the box");
+    Ok(())
+}
+
+#[test]
+fn a_table_sorts_picks_and_opens_any_number_of_rows() -> Result<(), TestError> {
+    let table = Table::new([
+        Column::new("Name"),
+        Column::new("Size").width(80.0).at_end(),
+    ]);
+    let (mut app, state) = app_with((table, Vec::new()), |ui, (table, opened)| {
+        ui.table("Files", table, 100_000, |ui, row, column| {
+            ui.text(format!("{} {row}", ["File", "Size"][column]));
+        });
+        opened.extend(table.opened());
+    });
+    assert!(app.has("File 3") && !app.has("File 300"));
+    app.click("File 3")?;
+    assert_eq!(state().0.picked(), Some(3));
+    app.key(Key::Down);
+    app.key(Key::Enter);
+    assert_eq!((state().0.picked(), state().1), (Some(4), vec![4]));
+
+    app.key(Key::End);
+    app.wait(Duration::from_secs(1));
+    assert_eq!(state().0.picked(), Some(99_999));
+    assert!(app.has("File 99999") && !app.has("File 3"));
+
+    app.click("Size")?;
+    app.click("Size")?;
+    let sorted = state().0.sorted().map(|by| (by.column, by.backwards));
+    assert_eq!(sorted, Some((1, true)));
+    assert_eq!(state().0.picked(), None);
     Ok(())
 }

@@ -15,7 +15,7 @@ use crate::id::Id;
 use crate::input::{Input, Interaction, Pointer, Roving, Sense, Target};
 use crate::keys::Keys;
 use crate::layout::BoxLayout;
-use crate::look::Look;
+use crate::look::{Look, line_look};
 use crate::path::Path;
 use crate::popup::Popups;
 use crate::scroll::{Scrolling, Scrolls};
@@ -36,6 +36,7 @@ pub struct Builder<'a> {
     /// The owners of the popups that are being described, from the outside in.
     pub(crate) within: Vec<Id>,
     pub(crate) memory: &'a mut FastMap<Id, bool>,
+    pub(crate) wanted: &'a mut Vec<(Id, f32, f32)>,
     pub(crate) news: &'a News,
     pub(crate) asks: &'a mut Asks,
     pub(crate) waker: &'a Waker,
@@ -51,6 +52,7 @@ pub struct Builder<'a> {
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
     pub(crate) next_key: Option<u64>,
+    pub(crate) one_line: bool,
     pub(crate) clock: &'a mut Clock,
 }
 
@@ -129,6 +131,25 @@ impl Builder<'_> {
         let outside = std::mem::replace(&mut self.theme, theme);
         content(self);
         self.theme = outside;
+    }
+
+    /// Keeps every text in `content` on one line, as in a table.
+    pub fn on_one_line(&mut self, content: impl FnOnce(&mut Self)) {
+        let outside = std::mem::replace(&mut self.one_line, true);
+        content(self);
+        self.one_line = outside;
+    }
+
+    /// Whether texts stay on one line here.
+    pub fn is_on_one_line(&self) -> bool {
+        self.one_line
+    }
+
+    /// Keeps the words of an element on one line, and draws them so.
+    pub fn set_one_line(&mut self, element: ElementRef) {
+        let element = &mut self.tree.nodes[element.0].element;
+        element.one_line = true;
+        element.look = Rc::new(line_look);
     }
 
     /**
@@ -280,6 +301,16 @@ impl Builder<'_> {
         self.tree.depth(name)
     }
 
+    /// What the user is typing somewhere, before it means something to the app.
+    pub fn draft(&self, id: Id) -> Option<&str> {
+        self.editors.draft(id)
+    }
+
+    /// Keeps what the user is typing as long as the field shows, or forgets it.
+    pub fn keep_draft(&mut self, id: Id, draft: Option<String>) {
+        self.editors.keep_draft(id, draft);
+    }
+
     /// Notes whether what an element opens or folds away shows.
     pub fn set_expanded(&mut self, element: ElementRef, expanded: bool) {
         self.tree.nodes[element.0].element.expanded = Some(expanded);
@@ -343,6 +374,17 @@ impl Builder<'_> {
     /// Lets an element scroll what is inside it.
     pub fn set_scrolling(&mut self, element: ElementRef, scrolling: Scrolling) {
         self.tree.nodes[element.0].element.scrolling = Some(scrolling);
+    }
+
+    /// Scrolls so that a stretch of the content shows, measured from where the content starts.
+    pub fn show_stretch(&mut self, element: ElementRef, from: f32, to: f32) {
+        let id = self.id(element);
+        self.wanted.push((id, from, to));
+    }
+
+    /// Whether the user moves around with the keyboard, so it has to show where they are.
+    pub fn shows_focus(&self) -> bool {
+        self.input.shows_focus()
     }
 
     /// Changes how an element scrolls, if it does.

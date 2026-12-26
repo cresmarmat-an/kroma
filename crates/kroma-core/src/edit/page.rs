@@ -139,6 +139,18 @@ impl Page {
         }
     }
 
+    /// How much of the first row fits in a width, in bytes from its start.
+    pub fn fitting(&self, width: f32) -> usize {
+        let mut letters: Vec<_> = self.rows[0].line().clusters.iter().collect();
+        letters.sort_by_key(|letter| letter.bytes.start);
+        let mut taken = 0.0;
+        let fits = letters.into_iter().take_while(|letter| {
+            taken += letter.width;
+            taken <= width
+        });
+        fits.last().map_or(0, |letter| letter.bytes.end)
+    }
+
     pub fn width(&self) -> f32 {
         self.rows.iter().map(Row::width).fold(0.0, f32::max)
     }

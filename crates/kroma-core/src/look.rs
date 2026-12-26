@@ -115,6 +115,12 @@ pub fn text_look(paint: &mut Painter, state: &State) {
     );
 }
 
+/// The look of words that stay on one line, and are cut off if there isn't enough room.
+pub fn line_look(paint: &mut Painter, state: &State) {
+    let color = state.style.text;
+    paint.text_at(state.content(), state.label, color, TextPlace::Line);
+}
+
 /// The look of a labeled control: the background, then the words in the middle.
 pub fn label_look(paint: &mut Painter, state: &State) {
     paint.panel(state.area, state.style);

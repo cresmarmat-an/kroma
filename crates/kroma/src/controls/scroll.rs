@@ -1,5 +1,6 @@
 //! Room for more than fits.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use kroma_core::geometry::{Insets, Point};
@@ -94,6 +95,13 @@ impl Container<'_, '_> {
     pub fn follow_end(self) -> Self {
         self.builder
             .change_scrolling(self.element, |scrolling| scrolling.follows_end = true);
+        self
+    }
+
+    /// Scrolls until this part of its content shows, in logical pixels from where it starts.
+    pub fn show(self, part: Range<f32>) -> Self {
+        self.builder
+            .show_stretch(self.element, part.start, part.end);
         self
     }
 

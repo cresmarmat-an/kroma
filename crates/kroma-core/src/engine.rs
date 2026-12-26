@@ -128,6 +128,8 @@ pub struct Engine {
     warned: HashSet<String>,
     /// What controls remember by themselves, such as whether part of a tree is open.
     memory: FastMap<Id, bool>,
+    /// Stretches of scrolling content that the app wants to be seen.
+    wanted: Vec<(Id, f32, f32)>,
     news: News,
     asks: Asks,
     waker: Waker,
@@ -180,6 +182,7 @@ impl Engine {
             stale: true,
             warned: HashSet::new(),
             memory: FastMap::default(),
+            wanted: Vec::new(),
             news: News::default(),
             asks: Asks::default(),
             waker: Waker::default(),
@@ -488,6 +491,7 @@ impl Engine {
             popups: &mut self.popups,
             within: Vec::new(),
             memory: &mut self.memory,
+            wanted: &mut self.wanted,
             news: &self.news,
             asks: &mut self.asks,
             waker: &self.waker,
@@ -503,6 +507,7 @@ impl Engine {
             theme: self.theme.clone(),
             window: viewport.size,
             next_key: None,
+            one_line: false,
             clock: &mut self.clock,
         };
         builder.nest(window_element(&self.theme, viewport.covered), |builder| {
@@ -531,6 +536,7 @@ impl Engine {
             areas,
             scrolls,
             editors,
+            wanted,
             ..
         } = self;
         boxes.clear();
@@ -541,6 +547,10 @@ impl Engine {
                 let spec = node.field_spec(field);
                 let page = text.page(engine, &spec, Some(width.unwrap_or(f32::MAX)));
                 return Size::new(page.width(), page.height());
+            }
+            if node.element.one_line {
+                let size = text.shape(engine, &node.text_spec(), None).size;
+                return Size::new(size.width.min(width.unwrap_or(f32::MAX)), size.height);
             }
             text.shape(engine, &node.text_spec(), width).size
         };
@@ -567,7 +577,7 @@ impl Engine {
             if let Some(scrolling) = &node.element.scrolling {
                 let room = scrolling::room(tree, areas, index, scrolling);
                 scrolls.update(node.id, room);
-                if let Some((from, to)) = scrolling.shows {
+                for (_, from, to) in wanted.extract_if(.., |(id, ..)| *id == node.id) {
                     scrolls.show(node.id, from, to);
                 }
                 if let Some((page, caret)) = page

@@ -43,6 +43,8 @@ pub struct Element {
     pub scrolling: Option<Scrolling>,
     /// Whether it is as large as its label.
     pub fits_label: bool,
+    /// Whether the words stay on one line, however narrow it gets.
+    pub one_line: bool,
     /// What it reacts to.
     pub sense: Sense,
     /// Its number, if it has one.
@@ -88,6 +90,7 @@ impl Element {
             clips: false,
             scrolling: None,
             fits_label: false,
+            one_line: false,
             sense: Sense::Nothing,
             value: None,
             on: None,

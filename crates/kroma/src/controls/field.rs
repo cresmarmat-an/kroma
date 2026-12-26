@@ -1,7 +1,9 @@
 //! Text that the user can change.
 
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
+use kroma_core::builder::ElementRef;
 use kroma_core::edit::Shown;
 use kroma_core::element::Element;
 use kroma_core::geometry::Size;
@@ -17,6 +19,7 @@ use super::button::DISABLED_OPACITY;
 use crate::Ui;
 
 const WIDTH: f32 = 220.0;
+const NUMBER_WIDTH: f32 = 90.0;
 const AREA_SIZE: Size = Size::new(320.0, 120.0);
 
 impl<'b> Ui<'_, 'b> {
@@ -64,6 +67,46 @@ impl<'b> Ui<'_, 'b> {
         )
     }
 
+    /**
+        Adds a field for a number. It takes the number in as soon as it makes sense and is in the
+        range. Anything else is put right once the user leaves the field.
+    */
+    pub fn number_field(
+        &mut self,
+        label: impl AsRef<str>,
+        number: &mut f64,
+        range: RangeInclusive<f64>,
+    ) -> Response<'_, 'b> {
+        let layout = BoxLayout {
+            width: NUMBER_WIDTH.into(),
+            ..BoxLayout::default()
+        };
+        let element = self.add_field(Element {
+            layout,
+            sense: Sense::Edit,
+            field: Some(Shown::default()),
+            ..Element::new("number_field", Role::TextField, label.as_ref())
+        });
+        let id = self.builder.id(element);
+        let draft = self.builder.draft(id).map(str::to_owned);
+        let mut text = draft.unwrap_or_else(|| number.to_string());
+        self.builder.edit(element, &mut text);
+        let typed = text.trim().replace(',', ".").parse::<f64>().ok();
+        let typed = typed.filter(|typed| range.contains(typed));
+        let changed = typed.filter(|typed| self.builder.is_changed(element) && typed != number);
+        if let Some(typed) = changed {
+            *number = typed;
+        }
+        self.builder.set_changed(element, changed.is_some());
+        let is_finished = self.builder.is_submitted(element) || !self.builder.is_focused(element);
+        let draft = (!is_finished).then_some(text);
+        self.builder.keep_draft(id, draft);
+        Response {
+            builder: self.builder,
+            element,
+        }
+    }
+
     fn field(&mut self, label: &str, text: &mut String, secret: bool) -> Response<'_, 'b> {
         let shown = Shown {
             secret,
@@ -85,6 +128,15 @@ impl<'b> Ui<'_, 'b> {
     }
 
     fn field_with(&mut self, field: Element, text: &mut String) -> Response<'_, 'b> {
+        let element = self.add_field(field);
+        self.builder.edit(element, text);
+        Response {
+            builder: self.builder,
+            element,
+        }
+    }
+
+    fn add_field(&mut self, field: Element) -> ElementRef {
         let theme = self.theme();
         let style = Style::new()
             .fill(theme.surface)
@@ -93,15 +145,10 @@ impl<'b> Ui<'_, 'b> {
             .radius(theme.radius)
             .padding(theme.spacing * 1.25, theme.spacing)
             .disabled(|style| style.opacity(DISABLED_OPACITY));
-        let element = self.builder.add(Element {
+        self.builder.add(Element {
             style,
             look: Rc::new(FieldLook),
             ..field
-        });
-        self.builder.edit(element, text);
-        Response {
-            builder: self.builder,
-            element,
-        }
+        })
     }
 }

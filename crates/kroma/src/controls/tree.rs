@@ -132,6 +132,7 @@ impl<'b> Ui<'_, 'b> {
             style,
             look: Rc::new(item_look),
             fits_label: true,
+            one_line: true,
             sense: Sense::Click,
             ..Element::new("tree_item", Role::TreeItem, label)
         })
@@ -157,5 +158,5 @@ fn item_look(paint: &mut Painter, state: &State) {
         paint.rounded(state.area, state.style.radius, color);
     }
     let color = state.style.text;
-    paint.text_at(state.content(), state.label, color, TextPlace::Start);
+    paint.text_at(state.content(), state.label, color, TextPlace::Line);
 }

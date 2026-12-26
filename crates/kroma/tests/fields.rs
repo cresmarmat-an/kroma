@@ -1,6 +1,6 @@
 //! Types into text fields the way a person does, through the public API only.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use kroma::testing::{TestError, Tester};
@@ -271,5 +271,45 @@ fn enter_reaches_what_stands_above_the_field() -> Result<(), TestError> {
     app.click("Name")?;
     app.key(Key::Enter);
     assert!(app.has("Sent 1 times"));
+    Ok(())
+}
+
+#[test]
+fn a_number_is_taken_in_once_it_makes_sense() -> Result<(), TestError> {
+    let number = Rc::new(Cell::new(5.0));
+    let shared = number.clone();
+    let mut app = Tester::new(move |ui| {
+        let mut width = shared.get();
+        ui.number_field("Width", &mut width, 1.0..=100.0);
+        shared.set(width);
+        ui.button("Done");
+    });
+    app.key(Key::Tab);
+    app.type_text("2");
+    assert_eq!(number.get(), 2.0);
+    app.type_text("5,");
+    app.type_text("5");
+    assert_eq!(
+        (number.get(), app.text("Width")?),
+        (25.5, "25,5".to_owned())
+    );
+    app.type_text("00000");
+    app.type_text("x");
+    assert_eq!(number.get(), 25.5);
+    app.click("Done")?;
+    assert_eq!(app.text("Width")?, "25.5");
+    Ok(())
+}
+
+#[test]
+fn a_link_opens_its_address() -> Result<(), TestError> {
+    let mut app = Tester::new(|ui| {
+        ui.link("The guide", "https://example.com/guide");
+    });
+    app.click("The guide")?;
+    assert_eq!(
+        app.asks().address.as_deref(),
+        Some("https://example.com/guide")
+    );
     Ok(())
 }

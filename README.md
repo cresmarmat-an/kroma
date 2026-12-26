@@ -86,7 +86,7 @@ Kroma is new. It can still change, so don't build a finished product on it yet.
 **Ready:** text, text fields, buttons, switches, sliders, pictures, scrolling, long lists, themes
 and animation.
 
-**Not ready:** menus, tables, large text boxes, 3D views and blur.
+**Not ready:** 3D views, blur and more than one window.
 
 ## Learn more
 

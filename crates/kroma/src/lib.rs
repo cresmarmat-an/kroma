@@ -25,7 +25,7 @@ mod window;
 #[cfg(not(target_os = "android"))]
 pub use app::run;
 pub use app::{App, Error, Result, app};
-pub use controls::{Container, Custom, Response, Side};
+pub use controls::{Column, Container, Custom, Response, Side, Sorted, Table};
 pub use image::{ImageError, jpeg, png};
 pub use ui::Ui;
 

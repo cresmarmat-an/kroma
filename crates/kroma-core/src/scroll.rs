@@ -50,8 +50,6 @@ pub struct Scrolling {
     pub axis: Axis,
     /// Whether it stays at the end when something is added there, as a log does.
     pub follows_end: bool,
-    /// A stretch of its content that has to show now, from its start to its end.
-    pub shows: Option<(f32, f32)>,
     /// How long its own text is. The layout finds that out, for text that scrolls.
     pub text_length: f32,
     /// Draws the handle. The area is where the handle is, and the value is how far it moved.
@@ -64,7 +62,6 @@ impl Scrolling {
         Self {
             axis,
             follows_end: false,
-            shows: None,
             text_length: 0.0,
             bar: Rc::new(scroll_bar_look),
         }

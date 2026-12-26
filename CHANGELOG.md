@@ -10,9 +10,16 @@ The first version. It is stable on Windows and Linux. Macs, Android and iPhones 
 ### Build a window
 
 - A whole app is one function that describes its window. Your data stays in plain variables.
-- Text, headings, buttons, switches, sliders, text fields, password fields and pictures.
+- Text, headings, links, buttons, switches, tick boxes, sliders, progress bars and pictures.
+- Fields for a line of text, for many lines, for numbers and for passwords.
+- Menus with submenus, menus for the right mouse button, drop-down lists, dialogs, tabs, and a few
+  words that show beside a control.
+- Trees that fold, panels with an edge to drag, and tables of any length with columns that sort.
 - Rows, columns, cards and places of your own, which share the room between them.
 - Areas that scroll by wheel, finger, keyboard and handle, and lists of any length.
+
+- Shortcuts such as Ctrl+S, files dropped on the window, a question before it closes, full screen,
+  and a way to wake it from another thread.
 
 ### Make it look your way
 
