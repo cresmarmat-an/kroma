@@ -18,10 +18,6 @@ use kroma_core::input::Event;
 #[derive(Debug)]
 pub(crate) enum Message {
     /// A screen reader wants something.
-    #[cfg_attr(
-        target_os = "android",
-        expect(dead_code, reason = "nothing asks there yet")
-    )]
     Reader(ReaderMessage),
     /// Another thread of the app has news.
     Wake,

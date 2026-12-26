@@ -3,7 +3,7 @@
 set -euo pipefail
 . "$(dirname "$0")/shared.sh"
 
-KROMA_LOG=1 target/release/examples/settings 2> "$pictures/mac.log" &
+KROMA_LOG=1 target/debug/examples/settings 2> "$pictures/mac.log" &
 app=$!
 trap 'kill $app 2>/dev/null || true' EXIT
 
