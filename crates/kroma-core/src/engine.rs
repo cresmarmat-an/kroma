@@ -198,6 +198,12 @@ impl Engine {
         }
     }
 
+    /// Says that fonts were added outside the view, so all text has to be measured again.
+    pub fn fonts_changed(&mut self) {
+        self.text.clear();
+        self.stale = true;
+    }
+
     /// Says whether the user wants less movement. Everything then jumps to where it belongs.
     pub fn set_calm(&mut self, calm: bool) {
         if self.clock.is_calm != calm {

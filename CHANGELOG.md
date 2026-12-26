@@ -17,7 +17,6 @@ The first version. It is stable on Windows and Linux. Macs, Android and iPhones 
 - Trees that fold, panels with an edge to drag, and tables of any length with columns that sort.
 - Rows, columns, cards and places of your own, which share the room between them.
 - Areas that scroll by wheel, finger, keyboard and handle, and lists of any length.
-
 - Shortcuts such as Ctrl+S, files dropped on the window, a question before it closes, full screen,
   and a way to wake it from another thread.
 
@@ -36,8 +35,9 @@ The first version. It is stable on Windows and Linux. Macs, Android and iPhones 
 - Every control works with the mouse, touch, keyboard and screen readers.
 - Hovering, pressing and switching blend by themselves, or not at all if you say so.
 - An app where nothing changes sleeps, and uses no processor time.
+- An app goes on by itself when the graphics driver stops or is updated.
 
 ### For your tests
 
 - `Tester` runs an app without a window. It clicks, drags and types, reads what is on the screen,
-  and takes pictures.
+  takes pictures, and says whether something still moves.

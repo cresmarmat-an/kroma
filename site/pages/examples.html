@@ -36,6 +36,36 @@ cd kroma</code></pre><span class="file">Terminal</span></div>
 </div>
 </section>
 
+<section class="example whole panel" id="weather" data-panel>
+<div class="screen" data-panel>{{picture weather | Hollin Fell, a weather log. Typed lines on striped printer paper with one in yellow, beside a drum with a pen that draws the air pressure, a card with the picked hour, and square keys}}</div>
+<div class="pair">
+<div>
+<h2>Hollin Fell</h2>
+<p>The log of a weather station, with a hundred thousand lines. Only the ones on screen are ever made, so it scrolls like a short list. Turn the drum with the mouse and the paper follows.</p>
+<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/weather">Code of Hollin Fell</a></p>
+</div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example weather</code></pre><span class="file">Terminal</span></div>
+</div>
+</section>
+
+<section class="example panel" data-panel><div class="window">{{picture looks-1979 | A music player as an old receiver in wood and metal, with a lit scale, two meters with needles, a large volume knob and three square keys}}</div><div>
+<h2>Looks</h2>
+<p>One music player that was drawn three times: as a kitchen radio from 1962, this receiver from 1979 and a computer program from 1998. What the buttons and the knob do is written once.</p>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example looks</code></pre><span class="file">Terminal</span></div>
+<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/looks">Code of Looks</a></p></div></section>
+
+<section class="example whole panel" id="fonts" data-panel>
+<div class="screen" data-panel>{{picture fonts | A type sheet in black and red. A list of fonts, one huge letter behind the name of the font, nine weights, a sentence in six sizes, and the alphabet}}</div>
+<div class="pair">
+<div>
+<h2>Fonts</h2>
+<p>Every font on your computer, set like a page from an old type book. Click a letter to make it huge, and drop a font file on the window to add it.</p>
+<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/fonts">Code of Fonts</a></p>
+</div>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example fonts</code></pre><span class="file">Terminal</span></div>
+</div>
+</section>
+
 <section class="example whole panel" id="seedbook" data-panel>
 <div class="screen" data-panel>{{picture seedbook | Seedbook. A tree with kinds of seeds, a table with 22 of them, and a card with the name, month, light and notes of a tomato}}</div>
 <div class="pair">
@@ -48,11 +78,11 @@ cd kroma</code></pre><span class="file">Terminal</span></div>
 </div>
 </section>
 
-<section class="example panel" data-panel><div class="window">{{picture console | A ring of six buttons around a dial, a honeycomb of switches, a tilted ticket and a smooth chart}}</div><div>
-<h2>Console</h2>
-<p>A design without a plain box in it. Buttons cut from a ring, switches in a honeycomb, a tilted ticket and a chart.</p>
-<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example console</code></pre><span class="file">Terminal</span></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/console">Code of Console</a></p></div></section>
+<section class="example panel" data-panel><div class="window">{{picture settings | A settings window with text fields, a password, a switch, a slider and a list of shortcuts}}</div><div>
+<h2>Settings</h2>
+<p>A form that scrolls: text fields, a password, a switch that turns a slider off, and a list that shrinks as you search it.</p>
+<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example settings</code></pre><span class="file">Terminal</span></div>
+<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/settings.rs">Code of Settings</a></p></div></section>
 
 <section class="example panel" data-panel><div class="window open">{{picture wheel-picked | A color wheel of 120 slices. An orange one has a line inside its edge, and its number is in the middle}}</div><div>
 <h2>Color wheel</h2>
@@ -61,12 +91,6 @@ cd kroma</code></pre><span class="file">Terminal</span></div>
 cargo run --release -p kroma-lessons --example wheel</code></pre><span class="file">Terminal</span></div>
 <p><a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/wheel.rs">Code of Color wheel</a></p></div></section>
 
-<section class="example panel" data-panel><div class="window">{{picture settings | A settings window with text fields, a password, a switch, a slider and a list of shortcuts}}</div><div>
-<h2>Settings</h2>
-<p>A form that scrolls: text fields, a password, a switch that turns a slider off, and a list that shrinks as you search it.</p>
-<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example settings</code></pre><span class="file">Terminal</span></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/settings.rs">Code of Settings</a></p></div></section>
-
 <section class="example panel" data-panel><div class="window">{{picture focus | A timer as a dial with sixty marks, at 50:00}}</div><div>
 <h2>Focus</h2>
 <p>The timer from <a href="tutorials.html">the tutorials</a>, with its tests.</p>
@@ -74,20 +98,8 @@ cargo run --release -p kroma-lessons --example wheel</code></pre><span class="fi
 cargo run --release -p kroma-lessons --example focus</code></pre><span class="file">Terminal</span></div>
 <p><a href="https://github.com/cresmarmat-an/kroma/blob/main/site/lessons/examples/focus.rs">Code of Focus</a></p></div></section>
 
-<section class="example panel" data-panel><div class="window">{{picture list | A list scrolled to item 50000, a log beside it, and cards that scroll sideways}}</div><div>
-<h2>Lists</h2>
-<p>A hundred thousand rows, a log that stays at its end, and cards that scroll sideways.</p>
-<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example list</code></pre><span class="file">Terminal</span></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/list.rs">Code of Lists</a></p></div></section>
-
 <section class="example panel" data-panel><div class="window">{{picture ember | Ember, an editor for game effects with presets, connected nodes, a flame, a color wheel and a timeline}}</div><div>
 <h2>Ember</h2>
 <p>An editor for game effects. Drag the nodes, turn the color wheel, search the presets and play the timeline.</p>
 <div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example ember</code></pre><span class="file">Terminal</span></div>
 <p><a href="https://github.com/cresmarmat-an/kroma/tree/main/crates/kroma/examples/ember">Code of Ember</a></p></div></section>
-
-<section class="example panel" data-panel><div class="window">{{picture looks | One Play button in four looks, and a volume knob}}</div><div>
-<h2>Looks</h2>
-<p>The same Play button as a theme, a style and two drawings, and a volume knob made from nothing.</p>
-<div class="code"><pre tabindex="0" role="group" aria-label="Commands" data-panel><code>cargo run --release --example looks</code></pre><span class="file">Terminal</span></div>
-<p><a href="https://github.com/cresmarmat-an/kroma/blob/main/crates/kroma/examples/looks.rs">Code of Looks</a></p></div></section>

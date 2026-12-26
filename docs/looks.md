@@ -6,7 +6,7 @@ because they belong to the control and not to the drawing.
 There are four ways to change a look. Start with the first, and go further only when you need to.
 
 <p align="center">
-  <img src="../assets/looks.png" alt="One Play button in four looks, and a volume knob" width="480" />
+  <img src="../assets/looks.png" alt="One music player drawn three times: as a kitchen radio from 1962, as a receiver with lit meters from 1979, and as a computer program from 1998" width="100%" />
 </p>
 
 | You want | You write |
@@ -16,7 +16,8 @@ There are four ways to change a look. Start with the first, and go further only 
 | To draw a control yourself | <code>ui.button("Play").look(&#124;paint, button&#124; { ... })</code> |
 | A control that Kroma doesn't have | `ui.custom(Role::Slider, "Volume")` |
 
-The [`looks` example](../crates/kroma/examples/looks.rs) shows all four.
+The [`looks` example](../crates/kroma/examples/looks) is the picture above. What the buttons and the
+knob do is written once, and each look only says where they are and how they are drawn.
 
 ## Fonts
 
@@ -40,18 +41,23 @@ You can use any font: one from the computer, or a TTF or OTF file of your own.
 - If a file is broken, `ui.add_font` gives you an error, and an app that needs it from the start
   doesn't open.
 
-The [`fonts` example](../crates/kroma/examples/fonts.rs) is a small font picker.
+<p align="center">
+  <img src="../assets/fonts.png" alt="A type sheet in black and red, with a list of fonts, one huge letter, nine weights and a sentence in six sizes" width="720" />
+</p>
+
+The [`fonts` example](../crates/kroma/examples/fonts) shows every font on your computer like this.
+Drop a font file on it to add one.
 
 ## What you can draw
 
 A control doesn't have to be a box. In this picture everything can be clicked, even the turned
-button:
+chairs:
 
 <p align="center">
-  <img src="../assets/console.png" alt="A wheel of ring-shaped buttons around a dial, a honeycomb of switches, a turned ticket with a button, and a smooth chart" width="720" />
+  <img src="../assets/playhouse.png" alt="A theater in pink. Curved rows of small red, purple and orange chairs face a stage with a ship, and two of them are on a turned ticket at the side" width="720" />
 </p>
 
-Its code is in the [`console` example](../crates/kroma/examples/console).
+Its code is in the [`playhouse` example](../crates/kroma/examples/playhouse).
 
 - **Shapes:** boxes, circles, lines, and free shapes with curves and holes. `Path::svg` reads shapes
   that you export from Figma and other design tools.

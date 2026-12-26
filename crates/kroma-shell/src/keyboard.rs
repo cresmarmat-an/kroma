@@ -31,7 +31,7 @@ pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState) -> Asked {
         match letter(event).filter(|_| down) {
             Some('v') => return Asked::Paste,
             Some(letter) => {
-                let shortcut = shortcut(letter, modifiers.shift_key());
+                let shortcut = Shortcut::for_letter(letter, modifiers.shift_key());
                 return Asked::Events(shortcut.map(Event::Shortcut).into_iter().collect());
             }
             None => {}
@@ -174,17 +174,6 @@ fn letter(event: &KeyEvent) -> Option<char> {
     }
 }
 
-fn shortcut(letter: char, shift: bool) -> Option<Shortcut> {
-    match (letter, shift) {
-        ('a', _) => Some(Shortcut::SelectAll),
-        ('c', _) => Some(Shortcut::Copy),
-        ('x', _) => Some(Shortcut::Cut),
-        ('z', false) => Some(Shortcut::Undo),
-        ('z', true) | ('y', _) => Some(Shortcut::Redo),
-        _ => None,
-    }
-}
-
 fn named(event: &KeyEvent, modifiers: ModifiersState) -> Option<Key> {
     let name = match &event.logical_key {
         WindowKey::Named(name) => name,
@@ -237,13 +226,6 @@ fn typed(event: &KeyEvent, modifiers: ModifiersState) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shift_turns_undo_into_redo() {
-        assert_eq!(shortcut('z', false), Some(Shortcut::Undo));
-        assert_eq!(shortcut('z', true), Some(Shortcut::Redo));
-        assert_eq!(shortcut('b', false), None);
-    }
 
     #[test]
     fn the_right_alt_key_types_letters_instead_of_giving_commands() {

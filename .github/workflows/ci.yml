@@ -107,9 +107,10 @@ jobs:
       - name: Open the programs and take their pictures
         shell: pwsh
         run: |
-          # The counter's light background, the yellow button, a dark cell, the space between
-          # the panels, the theater's pink paper, the seed book's ticked boxes, and the check's card.
-          $programs = @{ counter = 'F2F3F3'; looks = 'FFC857'; console = '171A2E'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'B23A1E'; 'kroma-check' = '292C2D' }
+          # The counter's light background, the wall behind the radio, the desk of the weather
+          # station, the red ink, the space between the panels, the theater's pink paper, the seed
+          # book's ticked boxes, and the check's card.
+          $programs = @{ counter = 'F2F3F3'; looks = '2F8C88'; weather = 'B9B39C'; fonts = 'E3062A'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'B23A1E'; 'kroma-check' = '292C2D' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
       - name: Open one that loses the graphics driver again and again
@@ -136,7 +137,9 @@ jobs:
           path: |
             target/release/examples/counter.exe
             target/release/examples/looks.exe
-            target/release/examples/console.exe
+            target/release/examples/weather.exe
+            target/release/examples/fonts.exe
+            target/release/examples/seedbook.exe
             target/release/examples/kroma-check.exe
           if-no-files-found: error
 

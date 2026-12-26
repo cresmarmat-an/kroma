@@ -11,7 +11,6 @@ pub enum Act {
     RightClick(&'static str),
     Hover(&'static str),
     Drag(&'static str, f32, f32),
-    Scroll(&'static str, f32, f32),
     /// Clicks a place, for controls that aren't boxes.
     ClickAt(f32, f32),
     /// Holds a control down, until [`Act::Release`].
@@ -118,26 +117,20 @@ pub fn of(program: &str) -> Vec<Shot> {
             bare(program, vec![]),
             bare("wheel-picked", vec![Act::ClickAt(497.0, 543.0), Act::Leave]),
         ],
-        "list" => vec![shot(
-            program,
-            vec![
-                Act::Click("Item 2"),
-                Act::Click("Item 5"),
-                Act::Scroll("Item 5", 0.0, 1_800_000.0),
-                Act::Click("Item 50003"),
-                Act::Leave,
-            ],
-        )],
-        "looks" => vec![shot(program, vec![Act::Click("Play"), Act::Leave])],
-        "console" => vec![shot(
-            program,
-            vec![
-                Act::Click("Launch"),
-                Act::Click("Launch"),
-                Act::Click("Launch"),
-                Act::Leave,
-            ],
-        )],
+        "weather" => vec![shot(program, vec![Act::Leave, Act::Wait(SETTLED)])],
+        "looks" => vec![
+            shot(program, vec![Act::Leave]),
+            shot(
+                "looks-1979",
+                vec![
+                    Act::Click("1979"),
+                    Act::Click("Play"),
+                    Act::Leave,
+                    Act::Wait(SETTLED),
+                ],
+            ),
+            shot("looks-1998", vec![Act::Click("1998"), Act::Leave]),
+        ],
         "notes_1" => vec![shot(
             program,
             vec![Act::Click("Notes"), Act::Type(NOTE), Act::Leave],

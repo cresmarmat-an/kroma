@@ -21,19 +21,19 @@ path = "../../crates/kroma/examples/counter.rs"
 
 [[example]]
 name = "studio-looks"
-path = "../../crates/kroma/examples/looks.rs"
+path = "../../crates/kroma/examples/looks/main.rs"
 
 [[example]]
-name = "studio-console"
-path = "../../crates/kroma/examples/console/main.rs"
+name = "studio-fonts"
+path = "../../crates/kroma/examples/fonts/main.rs"
 
 [[example]]
 name = "studio-ember"
 path = "../../crates/kroma/examples/ember/main.rs"
 
 [[example]]
-name = "studio-list"
-path = "../../crates/kroma/examples/list.rs"
+name = "studio-weather"
+path = "../../crates/kroma/examples/weather/main.rs"
 
 [[example]]
 name = "studio-settings"

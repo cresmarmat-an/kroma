@@ -12,6 +12,9 @@ use kroma_core::style::Style;
 use super::Container;
 use crate::Ui;
 
+/// Keeps the handle off what is beside it.
+const HANDLE_ROOM: f32 = 8.0;
+
 impl<'b> Ui<'_, 'b> {
     /**
         Puts things below each other and lets the user scroll when they don't fit. It takes the
@@ -65,6 +68,12 @@ impl<'b> Ui<'_, 'b> {
 
     fn scrolling(&mut self, axis: Axis, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
         let theme = self.theme();
+        // Rings around focused controls need this much, or the edge would cut them off.
+        let mut padding = Insets::all(theme.spacing / 2.0);
+        match axis {
+            Axis::Across => padding.bottom += HANDLE_ROOM,
+            Axis::Down => padding.right += HANDLE_ROOM,
+        }
         let layout = BoxLayout {
             direction: match axis {
                 Axis::Across => Direction::Row,
@@ -72,8 +81,7 @@ impl<'b> Ui<'_, 'b> {
             },
             keeps_sizes: true,
             gap: theme.spacing,
-            // Rings around focused controls need this much, or the edge would cut them off.
-            padding: Insets::all(theme.spacing / 2.0),
+            padding,
             width: Length::Fill(1.0),
             height: match axis {
                 Axis::Across => Length::Auto,

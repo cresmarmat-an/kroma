@@ -27,7 +27,9 @@ use kroma_core::geometry::{Area, Insets, Point, Size};
 use kroma_core::id::Id;
 /// What the mouse, the keyboard and a finger do.
 pub use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
+use kroma_core::keys::Keys;
 use kroma_core::semantics::SemanticNode;
+use kroma_core::text::TextEngine;
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
 use kroma_render::{Offscreen, RenderError, Scene};
@@ -131,6 +133,22 @@ impl Tester {
         self
     }
 
+    /**
+        Adds a font file to the ones that text can use, like [`App::add_font`](crate::App::add_font).
+
+        # Panics
+
+        If the file isn't a font.
+    */
+    pub fn add_font(mut self, file: impl Into<Vec<u8>>) -> Self {
+        if let Err(error) = self.text.add_font(file.into()) {
+            panic!("this font can't be used: {error}");
+        }
+        self.engine.fonts_changed();
+        self.settle();
+        self
+    }
+
     /// Changes the window size in logical pixels, and how many physical pixels one of them has.
     pub fn window(mut self, width: f32, height: f32, scale: f32) -> Self {
         self.viewport = Viewport {
@@ -155,6 +173,14 @@ impl Tester {
         for _ in 0..frames {
             self.frame();
         }
+    }
+
+    /**
+        Lets one more frame pass, and says whether something still moves. A window where nothing
+        moves uses no power, so this finds animations that never end.
+    */
+    pub fn is_moving(&mut self) -> bool {
+        self.frame()
     }
 
     /// Whether anything on screen has this label.
@@ -242,10 +268,23 @@ impl Tester {
         }));
     }
 
-    /// Presses a key combination, such as `"Ctrl+S"`. Words that name none do nothing.
+    /**
+        Presses a key combination, such as `"Ctrl+S"`. Like in a window, `"Ctrl+A"` and `"Ctrl+Z"`
+        reach a text field if the app doesn't use them. Words that name no keys do nothing.
+    */
     pub fn shortcut(&mut self, keys: &str) {
-        if let Ok(keys) = keys.parse() {
-            self.send(&[Event::Keys(keys)]);
+        let Ok(keys) = keys.parse::<Keys>() else {
+            return;
+        };
+        let is_used = self.engine.handle(Event::Keys(keys.clone()));
+        self.settle();
+        let letter = keys.key.chars().next().filter(|_| keys.key.len() == 1);
+        if let Some(letter) = letter
+            && keys.command
+            && !is_used
+            && let Some(shortcut) = Shortcut::for_letter(letter, keys.shift)
+        {
+            self.send(&[Event::Shortcut(shortcut)]);
         }
     }
 

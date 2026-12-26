@@ -48,8 +48,7 @@ impl<'b> Ui<'_, 'b> {
         let style = Style::new()
             .fill(theme.surface)
             .border(1.0, theme.outline)
-            .radius(theme.radius * 1.5)
-            .shadow(theme.shadow(), theme.spacing / 2.0, theme.spacing * 2.0);
+            .radius(theme.radius * 1.5);
         self.container("card", layout, style, content)
     }
 

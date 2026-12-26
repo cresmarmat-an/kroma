@@ -77,6 +77,20 @@ pub enum Shortcut {
     Redo,
 }
 
+impl Shortcut {
+    /// What a letter does while Ctrl is held, or Command on a Mac.
+    pub fn for_letter(letter: char, shift: bool) -> Option<Self> {
+        match (letter, shift) {
+            ('a', _) => Some(Self::SelectAll),
+            ('c', _) => Some(Self::Copy),
+            ('x', _) => Some(Self::Cut),
+            ('z', false) => Some(Self::Undo),
+            ('z', true) | ('y', _) => Some(Self::Redo),
+            _ => None,
+        }
+    }
+}
+
 /// Something the user or a screen reader did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -844,6 +858,13 @@ mod tests {
         for event in events {
             input.handle(event.clone(), &targets());
         }
+    }
+
+    #[test]
+    fn shift_turns_undo_into_redo() {
+        assert_eq!(Shortcut::for_letter('z', false), Some(Shortcut::Undo));
+        assert_eq!(Shortcut::for_letter('z', true), Some(Shortcut::Redo));
+        assert_eq!(Shortcut::for_letter('b', false), None);
     }
 
     #[test]

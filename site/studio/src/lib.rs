@@ -186,7 +186,6 @@ impl Act {
             Self::RightClick(label) => tester.right_click(label)?,
             Self::Hover(label) => tester.hover(label)?,
             Self::Drag(label, x, y) => tester.drag(label, *x, *y)?,
-            Self::Scroll(label, x, y) => tester.scroll(label, *x, *y)?,
             Self::ClickAt(x, y) => tester.send(&[
                 Event::Moved(Pointer::Mouse, Point::new(*x, *y)),
                 Event::Down(Pointer::Mouse),

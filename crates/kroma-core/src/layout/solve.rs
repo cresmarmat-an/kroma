@@ -279,7 +279,11 @@ impl<'a> Pass<'a, '_> {
             let Some(place) = self.boxes[child].layout.place else {
                 continue;
             };
-            let width = self.cross_width(child, inner.width, Align::Start);
+            // What it is in may be empty but for things like it, and then has no width to give.
+            let width = match self.boxes[child].layout.width {
+                Length::Auto => self.size(child, None).width,
+                _ => self.cross_width(child, inner.width, Align::Start),
+            };
             let height = self.cross_height(child, width, inner.height, Align::Start);
             let area = Area::new(inner.x + place.x, inner.y + place.y, width, height);
             self.place(child, area, areas);
@@ -543,6 +547,14 @@ mod tests {
         let areas = solve(&parent(layout, &children), 200.0, 200.0);
         assert_eq!(areas[2], Area::new(5.0, 50.0, 30.0, 30.0));
         assert_eq!(areas[3], Area::new(10.0, 25.0, 20.0, 10.0));
+    }
+
+    #[test]
+    fn a_box_with_a_place_is_as_wide_as_it_wants() {
+        let mut free = leaf(300.0, 20.0);
+        free.layout.place = Some(Point::new(10.0, 0.0));
+        let areas = solve(&parent(BoxLayout::default(), &[free]), 100.0, 100.0);
+        assert_eq!(areas[1], Area::new(10.0, 0.0, 300.0, 20.0));
     }
 
     #[test]

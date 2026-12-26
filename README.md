@@ -68,8 +68,8 @@ terminal in its folder, and run:
 cargo run --release --example leadline
 ```
 
-Change `leadline` to `playhouse`, `ember`, `counter`, `settings`, `list`, `fonts`, `looks` or
-`console` to see the others.
+Change `leadline` to `playhouse`, `weather`, `looks`, `fonts`, `seedbook`, `settings`, `ember` or
+`counter` to see the others.
 
 ## What works today
 

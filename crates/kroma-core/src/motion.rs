@@ -55,7 +55,9 @@ impl Spring {
         let slope = self.velocity + stiffness * offset;
         self.value = self.target + (offset + slope * step) * decay;
         self.velocity = (self.velocity - stiffness * slope * step) * decay;
-        if (self.value - self.target).abs() < ARRIVED && self.velocity.abs() < ARRIVED * stiffness {
+        // Far down a long list, the numbers next to the target are further away than that.
+        let near = ARRIVED.max(self.target.abs() * f32::EPSILON * 4.0);
+        if (self.value - self.target).abs() < near && self.velocity.abs() < near * stiffness {
             *self = Self::resting(self.target);
         }
     }
@@ -64,6 +66,16 @@ impl Spring {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_arrives_at_large_numbers() {
+        let mut spring = Spring::resting(2_299_000.0);
+        spring.aim(1_042_345.0);
+        for _ in 0..200 {
+            spring.advance(1.0 / 60.0, 0.2);
+        }
+        assert!(!spring.is_moving());
+    }
 
     #[test]
     fn arrives_and_rests() {
