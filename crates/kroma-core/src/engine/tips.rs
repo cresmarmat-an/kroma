@@ -136,6 +136,7 @@ pub(super) fn paint_words(brush: &mut Brush, node: &Node, words: Words, viewport
         size: style.font_size.unwrap_or(node.theme.font_size),
         weight: style.font_weight.unwrap_or(500.0),
         italic: style.italic.unwrap_or(false),
+        pieces: Rc::default(),
     };
     let padding = style.padding.unwrap_or_default();
     let room = brush.cache.shape(brush.engine, &spec, Some(WIDEST)).size;

@@ -25,6 +25,8 @@ struct Field {
     follows: bool,
     /// Whether the app wants Enter to send the text, as long as it keeps saying so.
     enter_sends: bool,
+    /// Whether the app wants the text to stay as it is, as long as it keeps saying so.
+    read_only: bool,
     /// Whether this frame describes the field.
     described: bool,
 }
@@ -57,6 +59,11 @@ impl Editors {
     /// Lets Enter send a text with many lines, until the app's code runs again.
     pub fn send_on_enter(&mut self, id: Id, sends: bool) {
         self.fields.entry(id).or_default().enter_sends = sends;
+    }
+
+    /// Keeps a text as it is, until the app's code runs again.
+    pub fn protect(&mut self, id: Id, read_only: bool) {
+        self.fields.entry(id).or_default().read_only = read_only;
     }
 
     pub fn rest(&mut self, id: Id) {
@@ -103,13 +110,14 @@ impl Editors {
         field.described = true;
         let manner = Manner {
             enter_sends: std::mem::take(&mut field.enter_sends),
+            read_only: manner.read_only || std::mem::take(&mut field.read_only),
             ..manner
         };
         let font = field.font.clone().unwrap_or(font);
         let width = field.width;
         let mut outcome = field.editor.work(text, manner, &mut |text| {
             let spec = TextSpec {
-                text: text.into(),
+                text,
                 ..font.clone()
             };
             measure(&spec, width)
@@ -186,6 +194,7 @@ mod tests {
             size: 14.0,
             weight: 400.0,
             italic: false,
+            pieces: Rc::default(),
         };
         let start = Point::new(8.0, 4.0);
         let mut place = |caret| editors.place(Id::ROOT, &font, start, 100.0, caret);

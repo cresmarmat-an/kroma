@@ -6,24 +6,23 @@ use std::rc::Rc;
 use super::{Caret, DOT, Manner, Page};
 use crate::geometry::Point;
 
+/// Finds out where the letters of a text are.
+pub(super) type Measure<'a> = dyn FnMut(Rc<str>) -> Rc<Page> + 'a;
+
 pub(super) struct Reading {
-    text: String,
+    text: Rc<str>,
     manner: Manner,
     page: Rc<Page>,
 }
 
 impl Reading {
-    pub fn new(text: &str, manner: Manner, measure: &mut dyn FnMut(&str) -> Rc<Page>) -> Self {
+    pub fn new(text: Rc<str>, manner: Manner, measure: &mut Measure) -> Self {
         let page = if manner.secret {
-            measure(&hide(text))
+            measure(hide(&text).into())
         } else {
-            measure(text)
+            measure(text.clone())
         };
-        Self {
-            text: text.to_owned(),
-            manner,
-            page,
-        }
+        Self { text, manner, page }
     }
 
     pub fn has_many_lines(&self) -> bool {

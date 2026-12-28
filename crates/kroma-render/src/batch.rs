@@ -194,9 +194,12 @@ impl Batches {
         let place = Place::new(primitive, screen);
         match &primitive.drawing {
             Drawing::Shape(shape) => self.shape(shape, &place),
-            Drawing::Text { text, origin, fill } => {
-                self.text(text, *origin, fill, &place, tools)?;
-            }
+            Drawing::Text {
+                text,
+                origin,
+                fill,
+                colors,
+            } => self.text(text, *origin, (fill, colors), &place, tools)?,
             Drawing::Path { path, stroke, fill } => {
                 if !fill.is_invisible() {
                     let paint = self.gradients.paint(fill, || path.bounds(), &place.space);
@@ -326,18 +329,22 @@ impl Batches {
         &mut self,
         text: &ShapedText,
         origin: Point,
-        fill: &Fill,
+        (fill, colors): (&Fill, &[Option<Color>]),
         place: &Place,
         tools: &mut Tools,
     ) -> Result<(), Full> {
         let area = Area::new(origin.x, origin.y, text.size.width, text.size.height);
-        let paint = self.gradients.paint(fill, || area, &place.space);
+        let whole = self.gradients.paint(fill, || area, &place.space);
         let corner = place.space.point(origin);
         // Letters are shaped at the size of the window, so only what comes on top is left.
         let zoom = place.space.zoom / place.scale;
         let drawn = drawn_zoom(zoom);
         let turned = place.space.is_turned();
         for run in &text.runs {
+            let color = run.piece.and_then(|piece| *colors.get(piece)?);
+            let paint = color.map_or(whole, |color| {
+                self.gradients.paint(&color.into(), || area, &place.space)
+            });
             for glyph in &run.glyphs {
                 let at = Point::new(corner.x + glyph.x * zoom, corner.y + glyph.y * zoom);
                 let (at, shift) = if turned { (at, 0) } else { settle(at) };

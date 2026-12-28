@@ -504,7 +504,7 @@ impl Engine {
     pub(super) fn cursor_of(&self, target: &Target) -> crate::cursor::Cursor {
         use crate::cursor::Cursor;
         let own = self.tree.nodes[target.node].element.cursor;
-        own.unwrap_or(if target.sense.edits() {
+        own.unwrap_or(if target.sense.selects() {
             Cursor::Text
         } else {
             Cursor::Arrow

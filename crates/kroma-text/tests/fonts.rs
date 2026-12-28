@@ -24,6 +24,7 @@ fn spec(family: &str, text: &str) -> TextSpec {
         size: 10.0,
         weight: 400.0,
         italic: false,
+        pieces: Default::default(),
     }
 }
 

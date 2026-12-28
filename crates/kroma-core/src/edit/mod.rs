@@ -1,5 +1,6 @@
 //! Typing, selecting and undoing in text that the user can change.
 
+mod compare;
 mod fields;
 mod history;
 mod line;
@@ -11,11 +12,11 @@ use std::rc::Rc;
 
 pub(crate) use fields::Editors;
 pub use line::{Caret, Cluster, TextLine};
-pub(crate) use page::{Page, Row};
+pub(crate) use page::{Page, Row, Stretch};
 
 use crate::geometry::Point;
 use history::{History, Kind, Moment};
-use reading::Reading;
+use reading::{Measure, Reading};
 
 /// How a letter of a secret text shows.
 const DOT: char = '•';
@@ -31,6 +32,8 @@ pub(crate) struct Manner {
     pub many_lines: bool,
     /// Whether Enter sends a text with many lines, so only Shift and Enter break a line.
     pub enter_sends: bool,
+    /// Whether it can only be read and copied.
+    pub read_only: bool,
 }
 
 /// Something the user did to a text. It waits until the app's code hands over the text.
@@ -61,6 +64,8 @@ pub(crate) enum Edit {
         at: Point,
     },
     SelectAll,
+    /// Selects nothing any more.
+    Deselect,
     Copy,
     Cut,
     Undo,
@@ -69,6 +74,24 @@ pub(crate) enum Edit {
     Submit {
         shift: bool,
     },
+}
+
+impl Edit {
+    fn changes_text(&self) -> bool {
+        match self {
+            Self::Type(_)
+            | Self::Paste(_)
+            | Self::Compose(..)
+            | Self::Replace(_)
+            | Self::Erase { .. }
+            | Self::Cut
+            | Self::Undo
+            | Self::Redo
+            | Self::Submit { .. } => true,
+            Self::Go { .. } | Self::Press { .. } | Self::Pull { .. } => false,
+            Self::SelectAll | Self::Deselect | Self::Copy => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -137,6 +160,8 @@ pub struct Shown {
     pub secret: bool,
     /// Whether it can have line breaks, and long lines go on below.
     pub many_lines: bool,
+    /// Whether it can only be read and copied.
+    pub read_only: bool,
     /// The text, with dots for a secret one, and with what is still being composed.
     pub text: Rc<str>,
     /// The selected part.
@@ -153,6 +178,7 @@ impl Shown {
             secret: self.secret,
             many_lines: self.many_lines,
             enter_sends: false,
+            read_only: self.read_only,
         }
     }
 }
@@ -178,7 +204,7 @@ pub(crate) struct Editor {
     composing: Option<Composing>,
     history: History<Selection>,
     /// The text as it was last seen, to notice when the app changes it.
-    known: String,
+    known: Rc<str>,
     waiting: Vec<Edit>,
 }
 
@@ -204,15 +230,15 @@ impl Editor {
     }
 
     /// Does what has been waiting. `measure` tells where the letters of a text are.
-    pub fn work(
-        &mut self,
-        text: &mut String,
-        manner: Manner,
-        measure: &mut dyn FnMut(&str) -> Rc<Page>,
-    ) -> Outcome {
+    pub fn work(&mut self, text: &mut String, manner: Manner, measure: &mut Measure) -> Outcome {
         self.notice_changes(text);
         let mut outcome = Outcome::default();
         for edit in std::mem::take(&mut self.waiting) {
+            let edit = match edit {
+                Edit::Cut if manner.read_only => Edit::Copy,
+                edit if manner.read_only && edit.changes_text() => continue,
+                edit => edit,
+            };
             outcome.moved = true;
             if !matches!(edit, Edit::Compose(..)) {
                 self.composing = None;
@@ -230,21 +256,31 @@ impl Editor {
                 }
                 Edit::Submit { .. } => outcome.submitted = true,
                 edit => {
-                    let reading = Reading::new(text, manner, measure);
+                    let reading = Reading::new(self.shared(text), manner, measure);
                     self.apply(edit, text, &reading);
                 }
             }
         }
-        outcome.changed = *text != self.known;
-        if outcome.changed {
-            self.known.clone_from(text);
-        }
+        let now = self.shared(text);
+        outcome.changed = !Rc::ptr_eq(&now, &self.known);
+        self.known = now;
         outcome
     }
 
     /// What to draw.
     pub fn shown(&self, text: &str, manner: Manner) -> Shown {
         let selected = self.selection.range();
+        if self.composing.is_none() && manner.many_lines && !manner.secret {
+            // The common case makes no copy, because the text may be long.
+            return Shown {
+                many_lines: true,
+                read_only: manner.read_only,
+                text: self.shared(text),
+                selected,
+                caret: self.selection.caret,
+                ..Shown::default()
+            };
+        }
         let start = selected.start;
         let mut whole = text.to_owned();
         let secret = manner.secret;
@@ -265,6 +301,7 @@ impl Editor {
             hint: "".into(),
             secret,
             many_lines: manner.many_lines,
+            read_only: manner.read_only,
             selected: shown(selected.start)..shown(selected.end),
             caret: reading::shown_caret(&whole, caret, secret),
             composing: shown(composing.start)..shown(composing.end),
@@ -319,19 +356,14 @@ impl Editor {
             Edit::Press { at, grain, select } => self.press(at, grain, select, reading),
             Edit::Pull { at } => self.pull(at, reading),
             Edit::SelectAll => self.selection = Selection::over(0..text.len()),
+            Edit::Deselect => self.selection = Selection::at(caret.index),
             Edit::Undo => {
-                let now = Moment {
-                    text: text.clone(),
-                    selection: self.selection,
-                };
-                self.return_to(text, |history| history.undo(|| now));
+                let now = self.moment(text);
+                self.return_to(text, |history| history.undo(now));
             }
             Edit::Redo => {
-                let now = Moment {
-                    text: text.clone(),
-                    selection: self.selection,
-                };
-                self.return_to(text, |history| history.redo(|| now));
+                let now = self.moment(text);
+                self.return_to(text, |history| history.redo(now));
             }
             // These need no letters, so they are done before anything is measured.
             Edit::Copy | Edit::Cut | Edit::Submit { .. } => {}
@@ -432,9 +464,9 @@ impl Editor {
         if range.is_empty() && new.is_empty() {
             return;
         }
-        let selection = self.selection;
+        let (known, selection) = (&self.known, self.selection);
         self.history.record(kind, || Moment {
-            text: text.clone(),
+            text: shared(known, text),
             selection,
         });
         text.replace_range(range.clone(), new);
@@ -449,7 +481,8 @@ impl Editor {
         step: impl FnOnce(&mut History<Selection>) -> Option<Moment<Selection>>,
     ) {
         if let Some(moment) = step(&mut self.history) {
-            *text = moment.text;
+            text.clear();
+            text.push_str(&moment.text);
             self.selection = moment.selection;
         }
     }
@@ -460,7 +493,7 @@ impl Editor {
 
     /// Keeps the selection inside the text when the app put another one there.
     fn notice_changes(&mut self, text: &str) {
-        if text == self.known {
+        if *text == *self.known {
             return;
         }
         let was_at_end = self.selection.caret.index == self.known.len();
@@ -476,7 +509,27 @@ impl Editor {
                 },
             }
         };
-        text.clone_into(&mut self.known);
+        self.known = text.into();
+    }
+
+    fn moment(&self, text: &str) -> Moment<Selection> {
+        Moment {
+            text: self.shared(text),
+            selection: self.selection,
+        }
+    }
+
+    fn shared(&self, text: &str) -> Rc<str> {
+        shared(&self.known, text)
+    }
+}
+
+/// The known copy of a text if it is still the same, so a long one isn't copied again and again.
+fn shared(known: &Rc<str>, text: &str) -> Rc<str> {
+    if **known == *text {
+        known.clone()
+    } else {
+        text.into()
     }
 }
 

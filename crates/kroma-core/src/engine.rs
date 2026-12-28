@@ -25,12 +25,12 @@ use crate::input::{Changes, Event, Held, Input, Key, Modifiers, Pointer, Sense, 
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
 use crate::look::{Field, State};
 use crate::motion::Spring;
-use crate::paint::{CARET_WIDTH, Clip, Painter, Primitive};
+use crate::paint::{CARET_WIDTH, Clip, Own, Painter, Primitive, SELECTION_OPACITY};
 use crate::popup::Popups;
 use crate::scroll::Scrolls;
 use crate::semantics::{Role, SemanticNode};
 use crate::style::Visual;
-use crate::text::{TextCache, TextEngine};
+use crate::text::{TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 use crate::transform::STILL;
 use crate::wake::Waker;
@@ -715,6 +715,14 @@ impl Engine {
                 let page = text.page(engine, &spec, Some(width.unwrap_or(f32::MAX)));
                 return Size::new(page.width(), page.height());
             }
+            if node.element.rich.is_some() {
+                let most = width.filter(|_| !node.element.one_line).unwrap_or(f32::MAX);
+                let page = text.page(engine, &node.text_spec(), Some(most));
+                // Rounded up, or a box as wide as its text could wrap it by accident.
+                let whole = |length: f32| (length * viewport.scale).ceil() / viewport.scale;
+                let room = width.unwrap_or(f32::MAX);
+                return Size::new(whole(page.width()).min(room), whole(page.height()));
+            }
             if node.element.one_line {
                 let size = text.shape(engine, &node.text_spec(), None).size;
                 return Size::new(size.width.min(width.unwrap_or(f32::MAX)), size.height);
@@ -726,6 +734,23 @@ impl Engine {
         areas.extend(solved.iter().map(|area| snap(*area, viewport.scale)));
 
         for index in 0..tree.nodes.len() {
+            if let Some((part, around)) = tree.nodes[index].part_of() {
+                let node = &tree.nodes[around];
+                let inside = areas[around].inset(node.padding());
+                let spec = node.text_spec();
+                let (part, width) = if node.element.one_line {
+                    let pixel = 1.0 / viewport.scale;
+                    let shown = text.fitting(engine, &spec, inside.width, pixel);
+                    let shown = shown.unwrap_or(spec.text.len());
+                    (part.start.min(shown)..part.end.min(shown), f32::MAX)
+                } else {
+                    (part, inside.width)
+                };
+                let page = text.page(engine, &spec, Some(width));
+                let stretches = page.stretches(&part);
+                areas[index] = tree.nodes[index].lie_on(&stretches, inside);
+                continue;
+            }
             let padding = tree.nodes[index].padding();
             let page = tree.nodes[index].element.field.as_ref().and_then(|field| {
                 if !field.many_lines {
@@ -932,6 +957,15 @@ impl Engine {
             let padding = node.padding();
             let scrolled = scrolling::offset(scrolls, node, viewport.scale);
             let place = Place::of(node, area, &visual, scrolled, places);
+            if element.selected.is_some() {
+                let start = Point::new(padding.left, padding.top);
+                let width = if element.one_line {
+                    f32::MAX
+                } else {
+                    area.inset(padding).width
+                };
+                editors.place_page(node.id, &node.text_spec(), start, width);
+            }
             let field = element.field.as_ref().map(|shown| {
                 let inside = area.inset(padding);
                 let edited = focused && *active && !element.disabled;
@@ -970,6 +1004,7 @@ impl Engine {
                     moved,
                     edited,
                     caret_shows: edited && blink.shows,
+                    highlighter: element.highlighter.as_ref(),
                 }
             });
             let state = State {
@@ -1006,8 +1041,10 @@ impl Engine {
                 // outside the window can't show anyway, and cutting there would lose round corners.
                 painter.clip = spilled;
             }
+            painter.own = own_label(node, focused && *active);
+            painter.part = element.part.as_ref();
             element.look.draw(&mut painter, &state);
-            if state.focused && !element.look.draws_focus() {
+            if state.focused && !element.look.draws_focus() && element.sense != Sense::Read {
                 painter.clip = place.clip.unwrap_or(window);
                 match &element.form {
                     Some(form) => {
@@ -1050,7 +1087,12 @@ impl Brush<'_> {
             list: self.list,
             cache: self.cache,
             engine: self.engine,
-            font: node.text_spec(),
+            font: TextSpec {
+                pieces: Rc::default(),
+                ..node.text_spec()
+            },
+            own: None,
+            part: None,
             clip: place.clip.unwrap_or(window),
             opacity: place.opacity,
             transform: place.transform,
@@ -1058,6 +1100,19 @@ impl Brush<'_> {
             time: self.time,
         }
     }
+}
+
+/// What the label of an element has that other words in it don't, if it has anything like that.
+fn own_label(node: &Node, active: bool) -> Option<Own> {
+    let element = &node.element;
+    let selected = element.selected.clone().filter(|_| active);
+    let selected = selected.unwrap_or_default();
+    (element.rich.is_some() || !selected.is_empty()).then(|| Own {
+        label: element.label.clone(),
+        rich: element.rich.clone(),
+        selected,
+        selection: node.theme.accent.alpha(SELECTION_OPACITY),
+    })
 }
 
 const FOCUS_RING_GAP: f32 = 2.0;

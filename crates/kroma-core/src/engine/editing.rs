@@ -6,7 +6,7 @@ use super::Engine;
 use crate::edit::{Edit, Goal, Grain};
 use crate::geometry::Point;
 use crate::id::Id;
-use crate::input::{Event, Held, Key, Pointer, Shortcut, Target};
+use crate::input::{Event, Held, Key, Pointer, Sense, Shortcut, Target};
 
 /// Time between a blinking caret's two states.
 const BLINK: Duration = Duration::from_millis(530);
@@ -47,7 +47,18 @@ impl Engine {
 
     /// Whether the user is in a text field, so what they type goes somewhere.
     pub fn is_editing(&self) -> bool {
-        self.focused_field().is_some()
+        let field = self.focused_field().and_then(|id| self.field(id));
+        field.is_some_and(|field| field.sense.edits() && !self.is_read_only(field))
+    }
+
+    fn is_read_only(&self, field: &Target) -> bool {
+        let shown = self.tree.nodes[field.node].element.field.as_ref();
+        shown.is_some_and(|shown| shown.read_only)
+    }
+
+    /// Whether the user is on words that can be selected, but not changed.
+    pub(super) fn is_reading(&self) -> bool {
+        self.focused_field().is_some() && !self.is_editing()
     }
 
     pub(super) fn focused_field(&self) -> Option<Id> {
@@ -58,7 +69,7 @@ impl Engine {
     fn field(&self, id: Id) -> Option<&Target> {
         self.targets
             .iter()
-            .find(|target| target.id == id && target.sense.edits())
+            .find(|target| target.id == id && target.sense.selects())
     }
 
     /// Notes what an event does to the focused text field. The rest is for all other elements.
@@ -73,7 +84,21 @@ impl Engine {
         let Some(field) = self.focused_field() else {
             return (false, Some(event));
         };
+        let is_plain_text = self
+            .field(field)
+            .is_some_and(|field| field.sense == Sense::Read);
         let edit = match event {
+            Event::Key { key, down, held } if is_plain_text => {
+                // Without a caret, a key only means something if it changes the selection.
+                let edit = edit_of(key, held).filter(|_| held.shift);
+                match edit.filter(|edit| matches!(edit, Edit::Go { .. })) {
+                    Some(edit) => down.then_some(edit),
+                    None => return (false, Some(event)),
+                }
+            }
+            Event::Typed(_) | Event::Composing(..) if is_plain_text => {
+                return (false, Some(event));
+            }
             Event::Key { key, .. }
                 if key == Key::Tab || !self.input.uses_key(key, &self.targets) =>
             {
@@ -154,6 +179,15 @@ impl Engine {
         }
         if let Some(before) = before {
             self.editors.rest(before);
+        }
+        // Whatever was selected in plain text is not wanted any more.
+        if let Some(before) = before.filter(|_| !by_keyboard) {
+            let was_read = self
+                .field(before)
+                .is_some_and(|field| field.sense == Sense::Read);
+            if was_read {
+                self.wait(before, Edit::Deselect);
+            }
         }
         // Someone who comes with the keyboard mostly wants to type something else.
         if let Some(now) = now.filter(|_| by_keyboard) {

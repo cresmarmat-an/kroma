@@ -27,7 +27,7 @@ impl Field {
         }
         self.editor.work(&mut self.text, self.manner, &mut |text| {
             let wraps_at = self.wraps_at;
-            Rc::new(Page::new(text, wraps_at.is_some(), &mut |paragraph| {
+            Rc::new(Page::new(&text, wraps_at.is_some(), &mut |paragraph, _| {
                 Rc::new(wrapped(paragraph, wraps_at.unwrap_or(usize::MAX)))
             }))
         })
@@ -59,6 +59,7 @@ fn wrapped(text: &str, most: usize) -> Vec<TextLine> {
         TextLine {
             clusters: clusters.iter().map(moved).collect(),
             height: whole.height,
+            baseline: whole.baseline,
         }
     });
     rows.collect()

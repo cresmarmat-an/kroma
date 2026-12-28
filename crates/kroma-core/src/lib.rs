@@ -22,6 +22,7 @@ pub mod motion;
 pub mod paint;
 pub mod path;
 pub mod popup;
+pub mod rich;
 pub mod scroll;
 pub mod semantics;
 pub mod shader;

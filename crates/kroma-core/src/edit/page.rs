@@ -3,6 +3,8 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use super::compare::shared_ends;
+use super::reading::flat;
 use super::{Caret, TextLine};
 use crate::geometry::{Area, Point};
 
@@ -11,6 +13,8 @@ use crate::geometry::{Area, Point};
 pub(crate) struct Row {
     /// Where its paragraph starts in the text. The letters count from there.
     paragraph: usize,
+    /// How many paragraphs come before that one.
+    pub number: usize,
     /// The lines of the paragraph, and which of them this is.
     lines: Rc<Vec<TextLine>>,
     line: usize,
@@ -49,6 +53,17 @@ impl Row {
         self.line().x(self.inside(caret))
     }
 
+    /// How far below the top edge its letters stand.
+    pub fn baseline(&self) -> f32 {
+        self.line().baseline
+    }
+
+    /// The part of the text that its paragraph covers.
+    pub fn paragraph(&self) -> Range<usize> {
+        let end = self.lines.last().map_or(0, TextLine::len);
+        self.paragraph..self.paragraph + end
+    }
+
     /// The stretches of the row that a part of the text covers.
     pub fn stretches(&self, part: &Range<usize>) -> Vec<(f32, f32)> {
         let start = part.start.max(self.bytes.start);
@@ -84,56 +99,111 @@ impl Row {
     }
 }
 
-/// A text in rows. There is always at least one.
-#[derive(Clone, Debug)]
-pub(crate) struct Page {
-    pub rows: Vec<Row>,
+/// A part of a row, in logical pixels from the top left corner of the text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Stretch {
+    pub area: Area,
+    /// The line its letters stand on.
+    pub baseline: f32,
 }
 
-/// Finds the lines of one paragraph.
-pub(crate) type Measure<'a> = dyn FnMut(&str) -> Rc<Vec<TextLine>> + 'a;
+/// A text in rows. There is always at least one.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Page {
+    pub rows: Vec<Row>,
+    width: f32,
+    height: f32,
+}
+
+/// Finds the lines of one paragraph, and gets told where in the text it is.
+pub(crate) type Measure<'a> = dyn FnMut(&str, Range<usize>) -> Rc<Vec<TextLine>> + 'a;
 
 impl Page {
     /// Puts a text in rows. Only line breaks start a new paragraph, and only if `breaks` is set.
     pub fn new(text: &str, breaks: bool, measure: &mut Measure) -> Self {
-        let mut page = Self { rows: Vec::new() };
-        let mut start = 0;
-        let mut top = 0.0;
-        let mut empty_height = None;
+        let mut page = Self::default();
+        page.measure(text, 0..text.len(), breaks, measure);
+        page
+    }
+
+    /**
+        Puts a changed text in rows. Paragraphs before and after the change are taken over from
+        the page of the older text, so typing in a long text costs little more than in a short one.
+    */
+    pub fn changed(&self, older: &str, text: &str, measure: &mut Measure) -> Self {
+        let (from, tail) = unchanged(older, text);
+        let mut page = Self::default();
+        page.rows.reserve(self.rows.len());
+        let kept = self.rows.partition_point(|row| row.paragraph < from);
+        for row in &self.rows[..kept] {
+            page.add(row.clone());
+        }
+        let Some(tail) = tail else {
+            page.measure(text, from..text.len(), true, measure);
+            return page;
+        };
+        // The line break before the tail belongs to the changed part.
+        let end = text.len() - tail;
+        page.measure(text, from..end - 1, true, measure);
+        let old_end = older.len() - tail;
+        let kept = self.rows.partition_point(|row| row.paragraph < old_end);
+        for row in &self.rows[kept..] {
+            let place = |old: usize| old - old_end + end;
+            page.add(Row {
+                paragraph: place(row.paragraph),
+                bytes: place(row.bytes.start)..place(row.bytes.end),
+                ..row.clone()
+            });
+        }
+        page
+    }
+
+    fn add(&mut self, row: Row) {
+        self.width = self.width.max(row.width());
+        let top = self.height;
+        self.height += row.height;
+        let number = self.rows.last().map_or(0, |last| {
+            last.number + usize::from(last.paragraph != row.paragraph)
+        });
+        self.rows.push(Row { top, number, ..row });
+    }
+
+    /// Adds the rows of the paragraphs in a part of the text.
+    fn measure(&mut self, text: &str, part: Range<usize>, breaks: bool, measure: &mut Measure) {
+        let mut start = part.start;
         loop {
-            let rest = &text[start..];
+            let rest = &text[start..part.end];
             let end = rest
                 .find('\n')
                 .filter(|_| breaks)
-                .map_or(text.len(), |length| start + length);
+                .map_or(part.end, |length| start + length);
             // Line breaks from the app show as spaces. All of them are one byte long, so every
             // place stays the same.
-            let words = text[start..end].replace(['\n', '\r'], " ");
-            let mut lines = measure(&words);
+            let mut lines = measure(&flat(&text[start..end]), start..end);
             if lines.is_empty() {
                 lines = Rc::new(vec![TextLine::default()]);
             }
             for (line, shown) in lines.iter().enumerate() {
                 let from = shown.clusters.iter().map(|letter| letter.bytes.start).min();
-                let height = if shown.height > 0.0 {
+                let height = if start < end {
                     shown.height
                 } else {
                     // An empty line is as high as one with a letter on it.
-                    *empty_height
-                        .get_or_insert_with(|| measure("X").first().map_or(0.0, |line| line.height))
+                    let lines = measure("X", start..start);
+                    lines.first().map_or(0.0, |line| line.height)
                 };
-                page.rows.push(Row {
+                self.add(Row {
                     paragraph: start,
+                    number: 0,
                     lines: lines.clone(),
                     line,
                     bytes: start + from.unwrap_or(shown.len())..start + shown.len(),
-                    top,
+                    top: 0.0,
                     height,
                 });
-                top += height;
             }
-            if end == text.len() {
-                return page;
+            if end == part.end {
+                return;
             }
             start = end + 1;
         }
@@ -152,11 +222,26 @@ impl Page {
     }
 
     pub fn width(&self) -> f32 {
-        self.rows.iter().map(Row::width).fold(0.0, f32::max)
+        self.width
     }
 
     pub fn height(&self) -> f32 {
-        self.rows.last().map_or(0.0, |row| row.top + row.height)
+        self.height
+    }
+
+    /// Where a part of the text shows, row by row.
+    pub fn stretches(&self, part: &Range<usize>) -> Vec<Stretch> {
+        let first = self.rows.partition_point(|row| row.bytes.end < part.start);
+        let rows = self.rows[first..]
+            .iter()
+            .take_while(|row| row.bytes.start <= part.end);
+        rows.flat_map(|row| {
+            row.stretches(part).into_iter().map(|(from, to)| Stretch {
+                area: Area::new(from, row.top, to - from, row.height),
+                baseline: row.top + row.baseline(),
+            })
+        })
+        .collect()
     }
 
     /// The row a caret stands on.
@@ -344,5 +429,79 @@ impl Page {
         } else {
             start
         }
+    }
+}
+
+/**
+    What two texts have in common, in whole paragraphs: where the first paragraph that differs
+    starts, and how long the part after the last one is, if there is a line break before it.
+*/
+fn unchanged(older: &str, text: &str) -> (usize, Option<usize>) {
+    let (head, tail) = shared_ends(older, text);
+    let other = text.as_bytes();
+    let from = other[..head]
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let last = &other[other.len() - tail..];
+    let line_break = last.iter().position(|&byte| byte == b'\n');
+    (from, line_break.map(|at| tail - at - 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::line::tests::line;
+    use super::*;
+
+    /// Everything that can be asked about the rows of a page.
+    fn described(page: &Page) -> Vec<String> {
+        let rows = page.rows.iter();
+        rows.map(|row| {
+            format!(
+                "{} {} {:?} {} {} {}",
+                row.number,
+                row.paragraph,
+                row.bytes,
+                row.top,
+                row.height,
+                row.width()
+            )
+        })
+        .chain([format!("{} {}", page.width(), page.height())])
+        .collect()
+    }
+
+    #[test]
+    fn a_changed_text_gets_the_same_page_as_a_new_one() {
+        let long: String = (0..60).map(|at| format!("line {at} é\n")).collect();
+        let changes: [(Range<usize>, &str); 9] = [
+            (0..0, "x"),
+            (300..300, "\n"),
+            (300..300, "\n\n\nmany\n"),
+            (200..330, ""),
+            (250..252, "a much longer piece than before"),
+            (long.len()..long.len(), "end"),
+            (long.len() - 1..long.len(), ""),
+            (0..long.len(), ""),
+            (0..long.len(), "other"),
+        ];
+        let mut asked = 0;
+        for (part, new) in changes {
+            let part = long.floor_char_boundary(part.start)..long.floor_char_boundary(part.end);
+            let mut text = long.clone();
+            text.replace_range(part, new);
+            for (older, text) in [(&long, &text), (&text, &long)] {
+                let mut measure = |words: &str, _: Range<usize>| Rc::new(vec![line(words)]);
+                let page = Page::new(older, true, &mut measure);
+                let mut counted = |words: &str, _: Range<usize>| {
+                    asked += 1;
+                    Rc::new(vec![line(words)])
+                };
+                let changed = page.changed(older, text, &mut counted);
+                let fresh = Page::new(text, true, &mut measure);
+                assert_eq!(described(&changed), described(&fresh), "{new:?}");
+            }
+        }
+        assert!(asked < 400, "only what changed is measured, not {asked}");
     }
 }

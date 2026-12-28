@@ -1,17 +1,19 @@
 //! The list of things to draw, and the brush that fills it.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::color::{CLEAR, Color};
-use crate::edit::Row;
+use crate::edit::{Page, Row, Stretch};
 use crate::fill::Fill;
 use crate::geometry::{Area, Point, Size};
 use crate::image::Image;
 use crate::look::{Field, State};
 use crate::path::{Path, Stroke};
+use crate::rich::{Paint, Part, Rich};
 use crate::shader::{Inputs, Shader};
 use crate::style::{Border, Shadow, Visual};
-use crate::text::{ShapedText, TextCache, TextEngine, TextSpec};
+use crate::text::{CUT, Piece, ShapedText, TextCache, TextEngine, TextSpec};
 use crate::transform::{STILL, Transform};
 
 /// One rounded box, or the shadow of one.
@@ -51,6 +53,8 @@ pub enum Drawing {
         origin: Point,
         /// The color or gradient. Colored letters such as emoji only use its opacity.
         fill: Fill,
+        /// What the letters of each piece of the text use instead, if they have a color.
+        colors: Rc<[Option<Color>]>,
     },
     /// A picture stretched over an area.
     Image {
@@ -118,9 +122,6 @@ pub struct Primitive {
     pub clip: Clip,
 }
 
-/// Stands for the part of a text that doesn't fit.
-const CUT: &str = "…";
-
 /// Where text sits in an area that is larger than it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TextPlace {
@@ -142,12 +143,26 @@ pub struct Painter<'a> {
     pub(crate) cache: &'a mut TextCache,
     pub(crate) engine: &'a mut dyn TextEngine,
     pub(crate) font: TextSpec,
+    /// What belongs to the label of the control alone.
+    pub(crate) own: Option<Own>,
+    /// Which words of another control this one lies on.
+    pub(crate) part: Option<&'a Part>,
     pub(crate) clip: Clip,
     pub(crate) opacity: f32,
     pub(crate) transform: Transform,
     pub(crate) pixel: f32,
     /// Seconds since the app started.
     pub(crate) time: f32,
+}
+
+/// What a label has that other words in the same control don't.
+#[derive(Clone)]
+pub(crate) struct Own {
+    pub label: Rc<str>,
+    pub rich: Option<Rc<Rich>>,
+    /// The selected part, and the color that lies behind it.
+    pub selected: Range<usize>,
+    pub selection: Color,
 }
 
 impl Painter<'_> {
@@ -240,6 +255,10 @@ impl Painter<'_> {
 
     /// Writes text and says where it goes in the area.
     pub fn text_at(&mut self, area: Area, text: &str, fill: impl Into<Fill>, place: TextPlace) {
+        if let Some(own) = self.own.clone().filter(|own| *own.label == *text) {
+            self.label_at(area, &own, &fill.into(), place);
+            return;
+        }
         let words = match place {
             TextPlace::Line => self.cut(text, area.width),
             TextPlace::Start | TextPlace::Center => text.into(),
@@ -269,25 +288,166 @@ impl Painter<'_> {
             text: shaped,
             origin,
             fill,
+            colors: Rc::default(),
         });
+    }
+
+    /// Writes the control's own label, with the styles of its parts and what is selected in it.
+    fn label_at(&mut self, area: Area, own: &Own, fill: &Fill, place: TextPlace) {
+        let (pieces, paints) = match &own.rich {
+            Some(rich) => (rich.pieces.clone(), rich.paints.as_slice()),
+            None => (Rc::default(), &[][..]),
+        };
+        let whole = TextSpec {
+            text: own.label.clone(),
+            pieces,
+            ..self.font.clone()
+        };
+        let spec = match place {
+            TextPlace::Line => self.cut_spec(whole, area.width),
+            TextPlace::Start | TextPlace::Center => whole,
+        };
+        let max_width = match place {
+            TextPlace::Start => Some(area.width),
+            TextPlace::Center | TextPlace::Line => None,
+        };
+        let width = Some(max_width.unwrap_or(f32::MAX));
+        let page = self.cache.page(self.engine, &spec, width);
+        let origin = match place {
+            TextPlace::Start => Point::new(area.x, area.y),
+            TextPlace::Line => Point::new(area.x, area.center().y - page.height() / 2.0),
+            TextPlace::Center => Point::new(
+                area.center().x - page.width() / 2.0,
+                area.center().y - page.height() / 2.0,
+            ),
+        };
+        let parts = || spec.pieces.iter().map(|piece| &piece.bytes).zip(paints);
+        for (bytes, color) in parts().filter_map(|(bytes, paint)| Some((bytes, paint.fill?))) {
+            self.behind(&page, origin, bytes, MARK_RADIUS, color);
+        }
+        self.behind(&page, origin, &own.selected, 0.0, own.selection);
+        self.letters(&page, &spec, max_width, origin, fill, paints);
+        for (bytes, paint) in parts() {
+            let color = paint.color.map_or_else(|| fill.clone(), Fill::from);
+            for stretch in page.stretches(bytes) {
+                let size = self.font.size;
+                if paint.underlined {
+                    self.text_line(origin, &stretch, size * UNDER, &color);
+                }
+                if paint.crossed_out {
+                    self.text_line(origin, &stretch, -size * THROUGH, &color);
+                }
+            }
+        }
+    }
+
+    /// Writes the letters of a page, each paragraph where its first row is.
+    fn letters(
+        &mut self,
+        page: &Page,
+        spec: &TextSpec,
+        max_width: Option<f32>,
+        origin: Point,
+        fill: &Fill,
+        paints: &[Paint],
+    ) {
+        let faded = |color: Color| color.alpha(color.opacity * self.opacity);
+        let colors: Rc<[_]> = paints.iter().map(|paint| paint.color.map(faded)).collect();
+        let fill = fill.fade(self.opacity);
+        if spec.pieces.is_empty() {
+            let text = self.cache.shape(self.engine, spec, max_width);
+            self.push(Drawing::Text {
+                text,
+                origin,
+                fill,
+                colors,
+            });
+            return;
+        }
+        // Sizes can differ from line to line, so the page decides where each paragraph is.
+        for rows in page.rows.chunk_by(|one, next| one.number == next.number) {
+            let part = spec.part(rows[0].paragraph());
+            if part.text.is_empty() {
+                continue;
+            }
+            let text = self.cache.shape(self.engine, &part, max_width);
+            self.push(Drawing::Text {
+                text,
+                origin: Point::new(origin.x, origin.y + self.whole(rows[0].top)),
+                fill: fill.clone(),
+                colors: colors.clone(),
+            });
+        }
+    }
+
+    /// Draws a line under the words of another control that this one lies on.
+    pub(crate) fn part_line(&mut self, at: Point, color: Color) {
+        let stretches = self.part.map(|part| part.stretches.clone());
+        for stretch in stretches.iter().flat_map(|stretches| stretches.iter()) {
+            self.text_line(at, stretch, self.font.size * UNDER, &color.into());
+        }
+    }
+
+    /// Draws a ring around the words of another control that this one lies on.
+    pub(crate) fn part_ring(&mut self, at: Point, color: Color) {
+        let stretches = self.part.map(|part| part.stretches.clone());
+        for stretch in stretches.iter().flat_map(|stretches| stretches.iter()) {
+            let area = stretch.area.across(at.x).down(at.y);
+            let around = Area {
+                x: area.x - PART_RING_GAP,
+                width: area.width + PART_RING_GAP * 2.0,
+                ..area
+            };
+            self.outline(around, MARK_RADIUS, PART_RING_WIDTH, color);
+        }
+    }
+
+    /// Fills what lies behind a part of a text.
+    fn behind(&mut self, page: &Page, at: Point, part: &Range<usize>, radius: f32, color: Color) {
+        for Stretch { area, .. } in page.stretches(part) {
+            let area = Area {
+                x: at.x + area.x,
+                y: self.whole(at.y + area.y),
+                height: self.whole(area.height),
+                ..area
+            };
+            self.rounded(area, radius, color);
+        }
+    }
+
+    /// Draws a line along some letters, so far below the line that they stand on.
+    fn text_line(&mut self, at: Point, stretch: &Stretch, below: f32, fill: &Fill) {
+        let height = self.whole(self.font.size * LINE_THICKNESS).max(self.pixel);
+        let line = Area {
+            x: at.x + stretch.area.x,
+            y: self.whole(at.y + stretch.baseline + below),
+            width: stretch.area.width,
+            height,
+        };
+        self.rounded(line, 0.0, fill);
     }
 
     /// As much of a text as fits on a line, with a sign at the end if that isn't all.
     fn cut(&mut self, text: &str, width: f32) -> Rc<str> {
-        let whole: Rc<str> = text.into();
         let spec = TextSpec {
-            text: whole.clone(),
+            text: text.into(),
             ..self.font.clone()
         };
-        let size = self.cache.shape(self.engine, &spec, None).size;
+        self.cut_spec(spec, width).text
+    }
+
+    /// The same for a text whose parts look different.
+    fn cut_spec(&mut self, whole: TextSpec, width: f32) -> TextSpec {
         // Areas are rounded to whole pixels, so text that just fits may look a bit too wide.
-        if size.width <= width + self.pixel {
+        let fitting = self.cache.fitting(self.engine, &whole, width, self.pixel);
+        let Some(shown) = fitting else {
             return whole;
+        };
+        let part = whole.part(0..shown);
+        TextSpec {
+            text: format!("{}{CUT}", part.text).into(),
+            ..part
         }
-        let room = width - self.text_size(CUT).width;
-        let page = self.cache.page(self.engine, &spec, None);
-        let shown = text.get(..page.fitting(room)).unwrap_or_default();
-        format!("{}{CUT}", shown.trim_end()).into()
     }
 
     /**
@@ -349,6 +509,8 @@ impl Painter<'_> {
             let color = state.theme.text_quiet;
             self.text_at(place, &shown.hint, color, TextPlace::Start);
         }
+        // A long line has several rows, but its colors are only asked for once.
+        let mut colors = (usize::MAX, Vec::new());
         let first = page
             .rows
             .partition_point(|row| top + row.top + row.height < room.y);
@@ -357,7 +519,11 @@ impl Painter<'_> {
             if y > room.bottom() {
                 break;
             }
-            self.row(field, state, row, Point::new(left, y));
+            if let Some(highlighter) = field.highlighter.filter(|_| colors.0 != row.number) {
+                let line = shown.text.get(row.paragraph()).unwrap_or_default();
+                colors = (row.number, highlighter.colors(row.number, line));
+            }
+            self.row(field, state, row, Point::new(left, y), &colors.1);
         }
         if field.caret_shows {
             let caret = page.caret_area(shown.caret);
@@ -372,7 +538,14 @@ impl Painter<'_> {
     }
 
     /// Writes one row of a text field, on top of what is selected in it.
-    fn row(&mut self, field: &Field, state: &State, row: &Row, at: Point) {
+    fn row(
+        &mut self,
+        field: &Field,
+        state: &State,
+        row: &Row,
+        at: Point,
+        colors: &[(Range<usize>, Color)],
+    ) {
         let shown = field.shown;
         if field.edited {
             let color = state.theme.accent.alpha(SELECTION_OPACITY);
@@ -381,9 +554,22 @@ impl Painter<'_> {
                 self.rect(part, color);
             }
         }
-        let words = shown.text.get(row.bytes.clone()).unwrap_or_default();
-        if !words.is_empty() {
-            self.words(at, words.into(), state.style.text);
+        let start = row.paragraph().start;
+        let whole = TextSpec {
+            text: shown.text.clone(),
+            pieces: colors
+                .iter()
+                .map(|(bytes, _)| Piece {
+                    bytes: start + bytes.start..start + bytes.end,
+                    ..Piece::default()
+                })
+                .collect(),
+            ..self.font.clone()
+        };
+        let words = whole.part(row.bytes.clone());
+        if !words.text.is_empty() {
+            let colors = colors.iter().map(|(_, color)| *color);
+            self.words(at, &words, state.style.text, colors);
         }
         for (from, to) in row.stretches(&shown.composing) {
             let line = Area::new(at.x + from, at.y + row.height, to - from, 1.0);
@@ -396,17 +582,21 @@ impl Painter<'_> {
         (length / self.pixel).round() * self.pixel
     }
 
-    /// Writes one line that starts at a point.
-    fn words(&mut self, origin: Point, text: Rc<str>, color: Color) {
-        let spec = TextSpec {
-            text,
-            ..self.font.clone()
-        };
-        let shaped = self.cache.shape(self.engine, &spec, None);
+    /// Writes one line that starts at a point. Its pieces have colors of their own.
+    fn words(
+        &mut self,
+        origin: Point,
+        spec: &TextSpec,
+        color: Color,
+        colors: impl Iterator<Item = Color>,
+    ) {
+        let shaped = self.cache.shape(self.engine, spec, None);
+        let faded = |color: Color| color.alpha(color.opacity * self.opacity);
         self.push(Drawing::Text {
             text: shaped,
             origin,
             fill: Fill::from(color).fade(self.opacity),
+            colors: colors.map(|color| Some(faded(color))).collect(),
         });
     }
 
@@ -602,7 +792,19 @@ impl Painter<'_> {
 /// Width of the caret in a text field, in logical pixels.
 pub(crate) const CARET_WIDTH: f32 = 1.5;
 /// How much of the theme's accent lies over selected text.
-const SELECTION_OPACITY: f32 = 0.3;
+pub(crate) const SELECTION_OPACITY: f32 = 0.3;
+/// The ring around a link among other words stays between the letters and their neighbors.
+const PART_RING_GAP: f32 = 3.0;
+const PART_RING_WIDTH: f32 = 1.5;
+/// How round the corners are of what lies behind a part of a text, in logical pixels.
+const MARK_RADIUS: f32 = 3.0;
+/**
+    The lines under and through letters: how thick they are, and how far from the line that the
+    letters stand on. All of it is for a font size of 1.
+*/
+const LINE_THICKNESS: f32 = 0.065;
+const UNDER: f32 = 0.12;
+const THROUGH: f32 = 0.3;
 
 impl Clip {
     /// Both clips at once, as far as one area can express that.

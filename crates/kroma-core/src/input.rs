@@ -231,6 +231,8 @@ pub enum Sense {
         interaction says where on the element the click was.
     */
     Rows,
+    /// Selecting words with the mouse, to copy them. Tab goes past it.
+    Read,
     /// Typing, and selecting with the mouse and the arrow keys.
     Edit,
     /// The same in a text with many lines, where the arrow keys go up and down too.
@@ -246,6 +248,11 @@ impl Sense {
     /// Whether text can be typed there.
     pub fn edits(self) -> bool {
         matches!(self, Self::Edit | Self::Write)
+    }
+
+    /// Whether text can be selected there.
+    pub fn selects(self) -> bool {
+        self.edits() || self == Self::Read
     }
 
     /// Whether it stays held when the pointer strays from it.
@@ -623,7 +630,7 @@ impl Input {
             .map_or(Sense::Nothing, |target| target.sense);
         match key {
             Key::Tab => true,
-            Key::Enter | Key::Space => !matches!(sense, Sense::Nothing | Sense::Drag),
+            Key::Enter | Key::Space => !matches!(sense, Sense::Nothing | Sense::Drag | Sense::Read),
             Key::Left | Key::Right => matches!(sense, Sense::Drag | Sense::Move) || sense.edits(),
             Key::Home | Key::End => {
                 matches!(sense, Sense::Drag | Sense::Move | Sense::Rows) || sense.edits()
@@ -864,7 +871,7 @@ impl Input {
         self.focus_visible = true;
         let targets: Vec<&Target> = targets
             .iter()
-            .filter(|target| target.sense != Sense::Window)
+            .filter(|target| !matches!(target.sense, Sense::Window | Sense::Read))
             .collect();
         if targets.is_empty() {
             self.focus = None;

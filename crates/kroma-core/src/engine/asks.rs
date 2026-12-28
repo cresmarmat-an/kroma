@@ -159,7 +159,11 @@ impl Engine {
     /// Whether the app gave these keys a meaning that counts right now.
     fn knows(&self, keys: &Keys) -> bool {
         let is_escape = &*keys.key == "escape" && self.has_popups();
-        if is_escape || (self.is_editing() && keys.belongs_to_text()) {
+        let copies = keys.command && !keys.alt && matches!(&*keys.key, "a" | "c");
+        if is_escape
+            || (self.is_editing() && keys.belongs_to_text())
+            || (self.is_reading() && copies)
+        {
             return false;
         }
         // Behind a dialog nothing works, and shortcuts are no exception.

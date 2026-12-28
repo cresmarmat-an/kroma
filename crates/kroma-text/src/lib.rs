@@ -28,9 +28,21 @@ const MISSING_GLYPH: u32 = 0;
 /// The text engine Kroma uses unless told otherwise.
 pub struct Text {
     fonts: Fonts,
-    layouts: LayoutContext<()>,
+    layouts: LayoutContext<Mark>,
     scaler: ScaleContext,
     faces: Faces,
+    /// The last text whose lines were asked for. Mostly it is asked for in two widths in a row.
+    last: Option<Shaped>,
+}
+
+/// Says which piece of a text letters are in: 0 for none, and otherwise its number plus 1.
+type Mark = usize;
+
+/// Letters that are shaped, and can be broken into lines of any width.
+struct Shaped {
+    spec: TextSpec,
+    scale: f32,
+    layout: Layout<Mark>,
 }
 
 impl Default for Text {
@@ -47,11 +59,12 @@ impl Text {
             layouts: LayoutContext::new(),
             scaler: ScaleContext::new(),
             faces: Faces::default(),
+            last: None,
         }
     }
 
-    fn layout(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Layout<()> {
-        let families = self.fonts.families(spec);
+    fn layout(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Layout<Mark> {
+        let families = Fonts::families(&spec.family);
         let mut builder =
             self.layouts
                 .ranged_builder(&mut self.fonts.context, &spec.text, scale, true);
@@ -62,8 +75,34 @@ impl Text {
             builder.push_default(StyleProperty::FontStyle(FontStyle::Italic));
         }
         builder.push_default(LineHeight::FontSizeRelative(LINE_HEIGHT));
+        for (number, piece) in spec.pieces.iter().enumerate() {
+            let bytes = piece.bytes.clone();
+            if bytes.is_empty() {
+                continue;
+            }
+            builder.push(StyleProperty::Brush(number + 1), bytes.clone());
+            if let Some(family) = &piece.family {
+                let families = Fonts::families(family).to_vec();
+                builder.push(FontFamily::List(families.into()), bytes.clone());
+            }
+            if let Some(size) = piece.size {
+                builder.push(StyleProperty::FontSize(size), bytes.clone());
+            }
+            if let Some(weight) = piece.weight {
+                let weight = StyleProperty::FontWeight(FontWeight::new(weight));
+                builder.push(weight, bytes.clone());
+            }
+            if let Some(italic) = piece.italic {
+                let style = if italic {
+                    FontStyle::Italic
+                } else {
+                    FontStyle::Normal
+                };
+                builder.push(StyleProperty::FontStyle(style), bytes);
+            }
+        }
         let mut layout = builder.build(&*spec.text);
-        layout.break_all_lines(max_width.map(|width| width * scale));
+        break_lines(&mut layout, max_width, scale);
         layout
     }
 
@@ -73,7 +112,7 @@ impl Text {
         spec: &TextSpec,
         max_width: Option<f32>,
         scale: f32,
-    ) -> Layout<()> {
+    ) -> Layout<Mark> {
         let layout = self.layout(spec, max_width, scale);
         if !self.needs_system_fonts(spec, &layout) {
             return layout;
@@ -83,22 +122,32 @@ impl Text {
     }
 
     /// Whether the fonts known so far can't do what the text asks for.
-    fn needs_system_fonts(&mut self, spec: &TextSpec, layout: &Layout<()>) -> bool {
+    fn needs_system_fonts(&mut self, spec: &TextSpec, layout: &Layout<Mark>) -> bool {
         if self.fonts.knows_system() {
             return false;
         }
-        let has_missing = |run: parley::layout::Run<()>| {
+        let families = spec.pieces.iter().filter_map(|piece| piece.family.as_ref());
+        for family in families.chain([&spec.family]) {
+            if !self.fonts.knows(family) {
+                return true;
+            }
+        }
+        let has_missing = |run: parley::layout::Run<Mark>| {
             run.clusters()
                 .flat_map(|cluster| cluster.glyphs())
                 .any(|glyph| glyph.id == MISSING_GLYPH)
         };
-        !self.fonts.knows(&spec.family)
-            || layout.lines().flat_map(|line| line.runs()).any(has_missing)
+        layout.lines().flat_map(|line| line.runs()).any(has_missing)
     }
+}
+
+fn break_lines(layout: &mut Layout<Mark>, max_width: Option<f32>, scale: f32) {
+    layout.break_all_lines(max_width.map(|width| width * scale));
 }
 
 impl TextEngine for Text {
     fn add_font(&mut self, file: Vec<u8>) -> Result<Vec<String>, FontError> {
+        self.last = None;
         self.fonts.add(file)
     }
 
@@ -117,6 +166,7 @@ impl TextEngine for Text {
             runs.push(GlyphRun {
                 font: self.faces.number(run.run()),
                 size: run.run().font_size(),
+                piece: run.style().brush.checked_sub(1),
                 glyphs: glyphs
                     .map(|glyph| Glyph {
                         id: glyph.id,
@@ -135,8 +185,15 @@ impl TextEngine for Text {
     }
 
     fn lines(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Vec<TextLine> {
-        let layout = self.layout_with_all_fonts(spec, max_width, scale);
-        let line_of = |line: parley::layout::Line<()>| {
+        let last = self.last.take();
+        let known = last.filter(|last| last.spec == *spec && last.scale == scale);
+        let layout = if let Some(Shaped { mut layout, .. }) = known {
+            break_lines(&mut layout, max_width, scale);
+            layout
+        } else {
+            self.layout_with_all_fonts(spec, max_width, scale)
+        };
+        let line_of = |line: parley::layout::Line<Mark>| {
             let mut x = 0.0;
             let clusters = line.runs().flat_map(|run| run.visual_clusters());
             let clusters = clusters.map(|cluster| {
@@ -153,9 +210,16 @@ impl TextEngine for Text {
             TextLine {
                 clusters: clusters.collect(),
                 height: line.metrics().line_height / scale,
+                baseline: (line.metrics().baseline - line.metrics().block_min_coord) / scale,
             }
         };
-        layout.lines().map(line_of).collect()
+        let lines = layout.lines().map(line_of).collect();
+        self.last = Some(Shaped {
+            spec: spec.clone(),
+            scale,
+            layout,
+        });
+        lines
     }
 
     fn draw(&mut self, font: u32, size: f32, glyph: u32, shift: f32) -> GlyphImage {
@@ -205,6 +269,7 @@ mod tests {
             size: 16.0,
             weight: 400.0,
             italic: false,
+            pieces: Rc::default(),
         }
     }
 
@@ -302,6 +367,17 @@ mod tests {
             let shaped = text.shape(&spec("Hi, e\u{301}👩‍🚀!"), None, scale);
             assert!((line.width() - shaped.size.width).abs() < 1.0);
             assert!((line.height - shaped.size.height).abs() < 1.0);
+        }
+    }
+
+    #[test]
+    fn lines_in_another_width_are_the_same_as_asked_for_first() {
+        let words = spec("several words in a row, and שלום among them");
+        let widths = [None, Some(80.0), Some(300.0), Some(31.0), None];
+        let mut text = Text::new();
+        for width in widths {
+            let fresh = Text::new().lines(&words, width, 1.25);
+            assert_eq!(text.lines(&words, width, 1.25), fresh, "{width:?}");
         }
     }
 

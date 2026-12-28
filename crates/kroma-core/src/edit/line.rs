@@ -24,6 +24,8 @@ pub struct TextLine {
     pub clusters: Vec<Cluster>,
     /// Height in logical pixels.
     pub height: f32,
+    /// How far below the top edge the letters stand.
+    pub baseline: f32,
 }
 
 /// A place between two letters.
@@ -240,6 +242,7 @@ pub(crate) mod tests {
         TextLine {
             clusters: clusters.collect(),
             height: 20.0,
+            baseline: 15.0,
         }
     }
 

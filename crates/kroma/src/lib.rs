@@ -26,7 +26,7 @@ mod window;
 pub use app::run;
 pub use app::{App, Error, Result, app};
 pub use controls::{
-    Column, Container, Custom, DropZone, Part, Response, Side, Sorted, Split, Table,
+    Column, Container, Custom, DropZone, Part, Response, Side, Sorted, Span, Split, Table,
 };
 pub use image::{ImageError, jpeg, png};
 pub use ui::Ui;

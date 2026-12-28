@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use kroma_core::text::{FontError, TextSpec};
+use kroma_core::text::FontError;
 use kroma_core::theme::BUILT_IN_FONT;
 use parley::FontContext;
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyInfo, SourceCache, SourceKind};
@@ -107,10 +107,10 @@ impl Fonts {
     }
 
     /// Where to look for the letters of a text, best first.
-    pub fn families<'a>(&self, spec: &'a TextSpec) -> [FontFamilyName<'a>; 4] {
-        let chosen = match FontFamilyName::parse(&spec.family) {
+    pub fn families(family: &str) -> [FontFamilyName<'_>; 4] {
+        let chosen = match FontFamilyName::parse(family) {
             Some(kind @ FontFamilyName::Generic(_)) => kind,
-            _ => FontFamilyName::Named(Cow::Borrowed(&*spec.family)),
+            _ => FontFamilyName::Named(Cow::Borrowed(family)),
         };
         [
             chosen,

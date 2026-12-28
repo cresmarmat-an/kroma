@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::cursor::Cursor;
-use crate::edit::{Editors, Shown};
+use crate::edit::{Editors, Manner, Shown};
 use crate::element::{Element, Tree};
 use crate::engine::{Asks, Carry, News, WINDOW_MARGIN};
 use crate::geometry::{Area, Point, Size};
@@ -20,6 +20,7 @@ use crate::layout::BoxLayout;
 use crate::look::{Look, line_look};
 use crate::path::Path;
 use crate::popup::Popups;
+use crate::rich::Highlighter;
 use crate::scroll::{Scrolling, Scrolls};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
@@ -564,7 +565,15 @@ impl Builder<'_> {
 
     /// Changes whether an element can be used.
     pub fn set_disabled(&mut self, element: ElementRef, disabled: bool) {
-        self.tree.nodes[element.0].element.disabled = disabled;
+        let node = &mut self.tree.nodes[element.0];
+        node.element.disabled = disabled;
+        let end = node.end;
+        // The links in a text are a part of it, unlike what a box holds.
+        for inside in &mut self.tree.nodes[element.0 + 1..end] {
+            if inside.element.part.is_some() {
+                inside.element.disabled = disabled;
+            }
+        }
     }
 
     /// What the user did to an element since the last frame. A disabled one reports nothing.
@@ -616,6 +625,54 @@ impl Builder<'_> {
         if self.tree.nodes[element.0].element.field.is_some() {
             self.editors.send_on_enter(id, sends);
         }
+    }
+
+    /// Lets the user read and copy what is in a text field, but not change it.
+    pub fn set_read_only(&mut self, element: ElementRef, read_only: bool) {
+        let id = self.id(element);
+        if let Some(field) = &mut self.tree.nodes[element.0].element.field {
+            field.read_only = read_only;
+            self.editors.protect(id, read_only);
+        }
+    }
+
+    /// Gives the lines of a text field colors.
+    pub fn set_highlighter(&mut self, element: ElementRef, highlighter: Highlighter) {
+        self.tree.nodes[element.0].element.highlighter = Some(highlighter);
+    }
+
+    /// Lets the user select the label of an element with the mouse, and copy it.
+    pub fn set_selectable(&mut self, element: ElementRef, selectable: bool) {
+        let node = &mut self.tree.nodes[element.0];
+        if !selectable {
+            node.element.selected = None;
+            node.element.sense = Sense::Nothing;
+            return;
+        }
+        let manner = Manner {
+            many_lines: true,
+            read_only: true,
+            ..Manner::default()
+        };
+        let font = node.text_spec();
+        let mut label = node.element.label.to_string();
+        let (cache, engine) = (&mut *self.text, &mut *self.engine);
+        let mut measure = |spec: &TextSpec, width: Option<f32>| cache.page(engine, spec, width);
+        let (_, shown) = self
+            .editors
+            .work(node.id, &mut label, manner, font, &mut measure);
+        node.element.sense = Sense::Read;
+        node.element.selected = Some(shown.selected);
+    }
+
+    /// Which part of its label the user has just clicked.
+    pub fn clicked_part(&self, element: ElementRef) -> Option<usize> {
+        self.tree.nodes[element.0].element.clicked_part
+    }
+
+    /// Notes which part of its label the user has clicked.
+    pub fn set_clicked_part(&mut self, element: ElementRef, part: usize) {
+        self.tree.nodes[element.0].element.clicked_part = Some(part);
     }
 
     /// Sets what an empty text field says about what belongs in it.

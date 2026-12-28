@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::edit::{Page, TextLine};
@@ -21,6 +22,56 @@ pub struct TextSpec {
     pub weight: f32,
     /// Whether the letters lean to the right.
     pub italic: bool,
+    /// Parts that are set in another way. Where two overlap, the later one counts.
+    pub pieces: Rc<[Piece]>,
+}
+
+/// A part of a text that is set in its own way. Whatever it doesn't say is as in the rest.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Piece {
+    /// The part, in bytes. It starts and ends between two letters.
+    pub bytes: Range<usize>,
+    /// Font family.
+    pub family: Option<Rc<str>>,
+    /// Size in logical pixels.
+    pub size: Option<f32>,
+    /// 400 is normal and 700 is bold.
+    pub weight: Option<f32>,
+    /// Whether the letters lean to the right.
+    pub italic: Option<bool>,
+}
+
+impl TextSpec {
+    /// The pieces as a part of the text sees them. Every piece keeps its number.
+    fn pieces_in(&self, bytes: &Range<usize>) -> Rc<[Piece]> {
+        if self.pieces.is_empty() {
+            return self.pieces.clone();
+        }
+        let inside = |at: usize| at.clamp(bytes.start, bytes.end) - bytes.start;
+        let pieces = self.pieces.iter().map(|piece| Piece {
+            bytes: inside(piece.bytes.start)..inside(piece.bytes.end),
+            ..piece.clone()
+        });
+        pieces.collect()
+    }
+
+    /// The pieces for one letter that stands for an empty line. Its line break has their styles.
+    fn pieces_at(&self, place: usize) -> Rc<[Piece]> {
+        let pieces = self.pieces.iter().map(|piece| Piece {
+            bytes: 0..usize::from(piece.bytes.contains(&place)),
+            ..piece.clone()
+        });
+        pieces.collect()
+    }
+
+    /// The same letters, but only a part of the text.
+    pub(crate) fn part(&self, bytes: Range<usize>) -> Self {
+        Self {
+            text: self.text.get(bytes.clone()).unwrap_or_default().into(),
+            pieces: self.pieces_in(&bytes),
+            ..self.clone()
+        }
+    }
 }
 
 /// Why a font could not be added.
@@ -66,6 +117,8 @@ pub struct GlyphRun {
     pub font: u32,
     /// Size in physical pixels.
     pub size: f32,
+    /// Which piece of the text they are in, if they are in one.
+    pub piece: Option<usize>,
     /// The letters.
     pub glyphs: Vec<Glyph>,
 }
@@ -128,13 +181,24 @@ struct Key {
 
 impl Eq for Key {}
 
+/// How many bytes at each end of a text count for finding it again.
+const HASHED_END: usize = 64;
+
 impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.spec.text.hash(state);
+        /*
+            Reading all of a long text for every lookup would take longer than drawing it. Its
+            length and its ends tell most texts apart, and the rest is found by comparing them.
+        */
+        let text = self.spec.text.as_bytes();
+        text.len().hash(state);
+        text[..text.len().min(HASHED_END)].hash(state);
+        text[text.len().saturating_sub(HASHED_END)..].hash(state);
         self.spec.family.hash(state);
         self.spec.size.to_bits().hash(state);
         self.spec.weight.to_bits().hash(state);
         self.spec.italic.hash(state);
+        self.spec.pieces.len().hash(state);
         self.max_width.map(f32::to_bits).hash(state);
     }
 }
@@ -205,18 +269,98 @@ impl TextCache {
     ) -> Rc<Page> {
         let (scale, frame) = (self.scale, self.frame);
         let lines = &mut self.lines;
-        remember(&mut self.pages, frame, spec, max_width, || {
-            Page::new(&spec.text, max_width.is_some(), &mut |paragraph| {
-                let spec = TextSpec {
-                    text: paragraph.into(),
-                    ..spec.clone()
-                };
-                remember(lines, frame, &spec, max_width, || {
-                    engine.lines(&spec, max_width, scale)
+        let mut measure = |paragraph: &str, bytes: Range<usize>| {
+            let spec = TextSpec {
+                text: paragraph.into(),
+                pieces: if bytes.is_empty() && !spec.pieces.is_empty() {
+                    spec.pieces_at(bytes.start)
+                } else {
+                    spec.pieces_in(&bytes)
+                },
+                ..spec.clone()
+            };
+            let mut measured = |width| {
+                remember(lines, frame, &spec, width, || {
+                    engine.lines(&spec, width, scale)
                 })
+            };
+            // A line with enough room is the same in any width, so another width costs nothing.
+            let whole = measured(None);
+            match max_width {
+                Some(width) if whole.iter().any(|line| line.width() > width) => measured(max_width),
+                _ => whole,
+            }
+        };
+        let older = max_width
+            .filter(|_| {
+                spec.text.len() > LONG
+                    && spec.pieces.is_empty()
+                    && !self.pages.contains_key(&key(spec, max_width))
             })
+            .and_then(|_| similar(&self.pages, spec, max_width));
+        remember(&mut self.pages, frame, spec, max_width, || match older {
+            Some((text, page)) => page.changed(&text, &spec.text, &mut measure),
+            None => Page::new(&spec.text, max_width.is_some(), &mut measure),
         })
     }
+
+    /**
+        How many bytes of a text to show before a [`CUT`], so both fit on one line. Nothing if all
+        of the text fits. `slack` is how much too wide it may be.
+    */
+    pub fn fitting(
+        &mut self,
+        engine: &mut dyn TextEngine,
+        spec: &TextSpec,
+        width: f32,
+        slack: f32,
+    ) -> Option<usize> {
+        let page = self.page(engine, spec, None);
+        if page.width() <= width + slack {
+            return None;
+        }
+        let sign = TextSpec {
+            text: CUT.into(),
+            pieces: Rc::default(),
+            ..spec.clone()
+        };
+        let room = width - self.shape(engine, &sign, None).size.width;
+        let shown = spec.text.get(..page.fitting(room)).unwrap_or_default();
+        Some(shown.trim_end().len())
+    }
+}
+
+/// Stands for the part of a text that doesn't fit.
+pub(crate) const CUT: &str = "…";
+
+/// Texts with more bytes than this are worth comparing with what they were before.
+const LONG: usize = 1024;
+
+fn key(spec: &TextSpec, max_width: Option<f32>) -> Key {
+    Key {
+        spec: spec.clone(),
+        max_width,
+    }
+}
+
+/// The page of a text that is probably an older version of this one.
+fn similar(
+    pages: &Entries<Page>,
+    spec: &TextSpec,
+    max_width: Option<f32>,
+) -> Option<(Rc<str>, Rc<Page>)> {
+    let set_alike = |other: &Key| {
+        let other = TextSpec {
+            text: spec.text.clone(),
+            ..other.spec.clone()
+        };
+        other == *spec
+    };
+    pages
+        .iter()
+        .filter(|(key, _)| key.max_width == max_width && set_alike(key))
+        .min_by_key(|(key, _)| key.spec.text.len().abs_diff(spec.text.len()))
+        .map(|(key, entry)| (key.spec.text.clone(), entry.content.clone()))
 }
 
 /// Looks something up, or makes it if it isn't there.
@@ -227,14 +371,12 @@ fn remember<T>(
     max_width: Option<f32>,
     make: impl FnOnce() -> T,
 ) -> Rc<T> {
-    let key = Key {
-        spec: spec.clone(),
-        max_width,
-    };
-    let entry = entries.entry(key).or_insert_with(|| Entry {
-        content: Rc::new(make()),
-        last_used: frame,
-    });
+    let entry = entries
+        .entry(key(spec, max_width))
+        .or_insert_with(|| Entry {
+            content: Rc::new(make()),
+            last_used: frame,
+        });
     entry.last_used = frame;
     entry.content.clone()
 }
@@ -276,6 +418,7 @@ mod tests {
             size: 14.0,
             weight: 400.0,
             italic: false,
+            pieces: Rc::default(),
         }
     }
 

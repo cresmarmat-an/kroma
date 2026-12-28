@@ -1,5 +1,6 @@
 //! Numbers the fonts that text on screen uses, so the rest of Kroma never holds a font file.
 
+use super::Mark;
 use std::collections::HashMap;
 
 use parley::FontData;
@@ -64,7 +65,7 @@ pub(crate) struct Faces {
 
 impl Faces {
     /// The number of the face a run of letters uses.
-    pub fn number(&mut self, run: &Run<()>) -> u32 {
+    pub fn number(&mut self, run: &Run<Mark>) -> u32 {
         let FontData { data, index } = run.font();
         let weights: Vec<i16> = run
             .normalized_coords()

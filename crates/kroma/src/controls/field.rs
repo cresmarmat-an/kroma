@@ -42,9 +42,9 @@ impl<'b> Ui<'_, 'b> {
 
     /**
         Adds a field for text with many lines. Long lines go on below, and it scrolls when the
-        text gets too long for it. It is made for notes and messages, not for whole books: every
-        change measures the paragraph it is in, and all the text is looked through each time.
-        Enter breaks the line, unless you ask for [`Response::submit_on_enter`].
+        text gets too long for it. Files with thousands of lines are fine: a change only measures
+        the line it is in, and only lines that show are drawn. Enter breaks the line, unless you
+        ask for [`Response::submit_on_enter`]. For code, see [`Response::highlight`].
     */
     pub fn text_area(&mut self, label: impl AsRef<str>, text: &mut String) -> Response<'_, 'b> {
         let shown = Shown {

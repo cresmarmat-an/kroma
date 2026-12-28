@@ -3,6 +3,7 @@
 use crate::edit::Shown;
 use crate::geometry::{Area, Insets, Point};
 use crate::paint::{Painter, TextPlace};
+use crate::rich::Highlighter;
 use crate::semantics::Value;
 use crate::style::Visual;
 use crate::theme::Theme;
@@ -54,6 +55,8 @@ pub struct Field<'a> {
     pub(crate) edited: bool,
     /// Whether the caret isn't blinked away right now.
     pub(crate) caret_shows: bool,
+    /// The colors of the text, if the app gives it some.
+    pub(crate) highlighter: Option<&'a Highlighter>,
 }
 
 impl<'a> Field<'a> {
@@ -116,6 +119,28 @@ pub fn text_look(paint: &mut Painter, state: &State) {
         TextPlace::Start,
     );
 }
+
+/// The look of a link among other words, which draw its letters. It only adds the line below.
+pub struct PartLook;
+
+impl Look for PartLook {
+    fn draw(&self, paint: &mut Painter, state: &State) {
+        let color = state.style.text;
+        let amount = QUIET_LINE + (1.0 - QUIET_LINE) * state.hover_amount;
+        let at = Point::new(state.area.x, state.area.y);
+        paint.part_line(at, color.alpha(color.opacity * amount));
+        if state.focused {
+            paint.part_ring(at, state.theme.accent);
+        }
+    }
+
+    fn draws_focus(&self) -> bool {
+        true
+    }
+}
+
+/// How much of the line below a link shows while the mouse isn't on it.
+const QUIET_LINE: f32 = 0.35;
 
 /// The look of words that stay on one line, and are cut off if there isn't enough room.
 pub fn line_look(paint: &mut Painter, state: &State) {

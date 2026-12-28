@@ -1,11 +1,12 @@
 //! The list of elements the app's code describes for one frame.
 
 use std::any::TypeId;
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::cursor::Cursor;
-use crate::edit::Shown;
-use crate::geometry::Insets;
+use crate::edit::{Shown, Stretch};
+use crate::geometry::{Area, Insets, Point};
 use crate::hash::FastMap;
 use crate::id::Id;
 use crate::input::{Roving, Sense};
@@ -13,6 +14,7 @@ use crate::layout::{BoxLayout, LayoutBox};
 use crate::look::{Look, panel_look};
 use crate::path::Path;
 use crate::popup::Popup;
+use crate::rich::{Highlighter, Part, Rich};
 use crate::scroll::Scrolling;
 use crate::semantics::{Role, Value};
 use crate::style::Style;
@@ -54,6 +56,16 @@ pub struct Element {
     pub on: Option<bool>,
     /// What it shows if text can be typed into it. It is then as high as one line.
     pub field: Option<Shown>,
+    /// The styles of parts of its label.
+    pub rich: Option<Rc<Rich>>,
+    /// The part of the label of the element around it that it lies on, wherever that shows.
+    pub part: Option<Part>,
+    /// Which part of its label was just clicked, counted as in `rich`.
+    pub clicked_part: Option<usize>,
+    /// Whether the user can select its label, and what of it is selected.
+    pub selected: Option<Range<usize>>,
+    /// The colors of the text in it, if it is a text field.
+    pub highlighter: Option<Highlighter>,
     /// What it says besides its name, such as what was picked in a drop-down list.
     pub text: Option<Rc<str>>,
     /// Whether what it opens or folds away shows, if it does that.
@@ -100,6 +112,11 @@ impl Element {
             value: None,
             on: None,
             field: None,
+            rich: None,
+            part: None,
+            clicked_part: None,
+            selected: None,
+            highlighter: None,
             text: None,
             expanded: None,
             changed: false,
@@ -147,6 +164,55 @@ impl Node {
         }
     }
 
+    /// The part of a label that it lies on, and the element with that label.
+    pub fn part_of(&self) -> Option<(Range<usize>, usize)> {
+        Some((self.element.part.as_ref()?.bytes.clone(), self.parent?))
+    }
+
+    /// Puts it on some words of the element around it. Returns the area that all of them need.
+    pub fn lie_on(&mut self, stretches: &[Stretch], inside: Area) -> Area {
+        let shown = |stretch: &Stretch| {
+            let area = stretch.area.across(inside.x).down(inside.y);
+            let area = area.intersect(inside);
+            (area.width > 0.0).then_some(Stretch {
+                area,
+                baseline: stretch.baseline + inside.y,
+            })
+        };
+        let shown: Vec<Stretch> = stretches.iter().filter_map(shown).collect();
+        let corners = shown.iter().flat_map(|Stretch { area, .. }| {
+            [
+                Point::new(area.x, area.y),
+                Point::new(area.right(), area.bottom()),
+            ]
+        });
+        let corners: Vec<Point> = corners.collect();
+        let whole = if corners.is_empty() {
+            Area::new(inside.x, inside.y, 0.0, 0.0)
+        } else {
+            Area::around(&corners)
+        };
+        let own = shown.iter().map(|stretch| Stretch {
+            area: stretch.area.across(-whole.x).down(-whole.y),
+            baseline: stretch.baseline - whole.y,
+        });
+        let own: Rc<[Stretch]> = own.collect();
+        // One part is as large as the area, so only several need a form of their own.
+        self.element.form = (own.len() > 1).then(|| {
+            own.iter().fold(Path::new(), |path, Stretch { area, .. }| {
+                path.move_to((area.x, area.y))
+                    .line_to((area.right(), area.y))
+                    .line_to((area.right(), area.bottom()))
+                    .line_to((area.x, area.bottom()))
+                    .close()
+            })
+        });
+        if let Some(part) = &mut self.element.part {
+            part.stretches = own;
+        }
+        whole
+    }
+
     /// The space inside its edges.
     pub fn padding(&self) -> Insets {
         self.element
@@ -177,8 +243,10 @@ impl Node {
         } else {
             label.clone()
         };
+        let rich = self.element.rich.as_ref();
         TextSpec {
             text,
+            pieces: rich.map(|rich| rich.pieces.clone()).unwrap_or_default(),
             family: style
                 .font
                 .clone()
