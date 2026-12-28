@@ -3,6 +3,9 @@
 What most apps need besides buttons. The [`seedbook` example](../crates/kroma/examples/seedbook) uses
 nearly all of it in one small app.
 
+Parts marked with **0.1.1** aren't in version 0.1.0. They are in the newest code, and come with the next
+version.
+
 ## Keep your data
 
 The function that you give to Kroma describes the window. Kroma calls it again whenever something
@@ -43,6 +46,18 @@ ui.menu_bar(|ui| {
 
 On a Mac, Ctrl means Command.
 
+**0.1.1:** `ui.modifiers()` says which keys are held, as for a click with Shift:
+
+```rust
+if ui.button(name).clicked() {
+    if ui.modifiers().shift {
+        picked.push(name);
+    } else {
+        picked = vec![name];
+    }
+}
+```
+
 ## Open and save files
 
 Kroma has no file dialogs of its own. The `rfd` package opens the ones of the system:
@@ -63,6 +78,65 @@ if ui.button("Open").clicked()
 ```
 
 People can also drop files on the window. `ui.dropped_files()` lists the ones that just landed.
+
+**0.1.1:** `ui.pasted_image()` gives you a picture that somebody pastes with Ctrl+V, such as a
+screenshot. `ui.pasted_text()` does the same for text while no field has the keyboard.
+
+## Send a message with Enter
+
+**0.1.1:**
+
+```rust
+let mut field = ui.text_area("Message", &mut message).submit_on_enter(true);
+if field.submitted() {
+    field.request_focus();
+    sent.push(std::mem::take(&mut message));
+}
+```
+
+Shift with Enter breaks the line. `request_focus` gives a control the keyboard.
+
+## Small panels and toolbars
+
+**0.1.1:** A popover belongs to the control above it. A click elsewhere and Escape close it:
+
+```rust
+let button = ui.button("Filter");
+is_filtering |= button.clicked();
+button.popover(&mut is_filtering, |ui| {
+    ui.text_field("Contains", &mut words);
+});
+```
+
+| You want | You write |
+| --- | --- |
+| A toolbar that never gets a second line | <code>ui.bar(&#124;ui&#124; { ... })</code> |
+| A row that stays on one line | `.wrap(false)` after `ui.row` |
+| Two panels that share the window | `ui.split_with(Split::share(Side::Left, 0.3), ...)` |
+| Panels that touch | `Split::new(Side::Left, 240.0).thin()` |
+| A wide dialog | `ui.dialog_sized("Export", &mut is_open, 720.0, ...)` |
+
+## Drag one thing onto another
+
+**0.1.1:** Anything can be picked up with the mouse, and anything can take it. What travels is a
+value of your own type, and only a place for that type lights up:
+
+```rust
+ui.button("Apple").drag_source(|| Fruit::Apple);
+
+let mut basket = ui.card(|ui| {
+    ui.text(format!("{} in it", inside.len()));
+});
+let zone = basket.drop_target::<Fruit>();
+if zone.over.is_some() {
+    basket.style(Style::new().border(2.0, accent));
+}
+if let Some((fruit, _)) = zone.dropped {
+    inside.push(fruit);
+}
+```
+
+Fingers and the keyboard can't do this yet, so offer another way too.
 
 ## Ask before closing
 
@@ -130,6 +204,31 @@ if ui.toggle("Dark", &mut is_dark).changed() {
 | The whole screen | `ui.set_full_screen(true)` |
 | No space at the edges | `ui.margin(0.0)` |
 | To open a web page | `ui.link("Help", "https://example.com")` |
+| To start as large as the screen (0.1.1) | `kroma::app("Notes").maximized(true)` |
+| To minimize or maximize it (0.1.1) | `ui.minimize_window()`, `ui.set_maximized(true)` |
+
+### A title bar of your own
+
+**0.1.1:** Leave the system's away, and use anything as one. People can still drag the window by it,
+click it twice, and pull the edges of the window:
+
+```rust
+kroma::app("Notes").decorations(false).run(|ui| {
+    ui.margin(0.0);
+    ui.bar(|ui| {
+        ui.text("Notes");
+        ui.spacer(); // pushes the buttons to the right
+        ui.window_buttons();
+    })
+    .moves_window();
+})
+```
+
+### Put something else into the window
+
+**0.1.1:** `ui.window_handle()` is for packages that show a web page or a video in a window that
+exists already, and for dialogs that should lie on top of it. `area()` on a control says where they
+belong. Kroma draws below what they show. No such package has been tried with it yet.
 
 ## Test it
 

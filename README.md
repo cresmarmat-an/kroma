@@ -109,7 +109,11 @@ them yet.
 lists, menus, dialogs, tabs, tables, trees, split panels, pictures, scrolling, long lists, themes,
 animation, shortcuts, dropped files and your own shaders.
 
-**Not ready:** more than one window, file dialogs, blur, 3D views and the web. [Known issues](docs/known-issues.md)
+**Coming with 0.1.1:** popovers, drag and drop, frosted glass, blend modes, text with links and
+several styles, text that can be selected, pasted pictures, colored code, and title bars of your
+own. All of it is in the newest code, and the [changelog](CHANGELOG.md) has the details.
+
+**Not ready:** more than one window, file dialogs, 3D views and the web. [Known issues](docs/known-issues.md)
 has the whole list, and what to do instead.
 
 **What you can count on:** versions that start with 0.1 only add and fix things, so your app

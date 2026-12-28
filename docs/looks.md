@@ -3,6 +3,9 @@
 You decide how a control is drawn. Clicks, touch, the keyboard and screen readers keep working,
 because they belong to the control and not to the drawing.
 
+Parts marked with **0.1.1** aren't in version 0.1.0. They are in the newest code, and come with the next
+version.
+
 There are four ways to change a look. Start with the first, and go further only when you need to.
 
 <p align="center">
@@ -47,6 +50,61 @@ You can use any font: one from the computer, or a TTF or OTF file of your own.
 
 The [`fonts` example](../crates/kroma/examples/fonts) shows every font on your computer like this.
 Drop a font file on it to add one.
+
+## Text with several looks
+
+**0.1.1:** `rich_text` takes a list of parts, and wraps as one text:
+
+```rust
+ui.rich_text([
+    Span::new("Run "),
+    Span::new("cargo run").font(MONOSPACE_FONT).fill(gray),
+    Span::new(" and read "),
+    Span::new("the guide").link("https://example.com"),
+])
+.selectable(true);
+```
+
+- A part can have its own color, background, font, size and weight. It can lean, be underlined or
+  crossed out.
+- `link` opens an address. `clickable` tells your app instead: `clicked_span()` says which part it
+  was.
+- `selectable(true)` works on any text. People select it with the mouse, and copy it with Ctrl+C.
+
+For code, `highlight` colors a text field line by line. It is only asked for lines that show:
+
+```rust
+ui.text_area("Code", &mut code)
+    .style(Style::new().font(MONOSPACE_FONT))
+    .highlight(move |_, line| match line.find("//") {
+        Some(start) => vec![(start..line.len(), quiet)],
+        None => Vec::new(),
+    });
+```
+
+`read_only(true)` turns a field into a log that can be read and copied.
+
+## Glass
+
+**0.1.1:** `backdrop_blur` blurs what is behind a control. Its background has to let some of that
+through:
+
+```rust
+let glass = Style::new().fill(theme.surface.alpha(0.5)).backdrop_blur(32.0).radius(16.0);
+ui.card(|ui| {
+    ui.text("On top of a photo");
+})
+.style(glass);
+```
+
+Give it to the theme, and all of a kind are glass: `Theme::dark().control("popover", glass)`.
+
+`blend(Blend::Multiply)` darkens like a colored film, `Blend::Screen` brightens like a second
+projector, and `Blend::Add` is for glows. In your own drawings, use `paint.backdrop_blur` and
+`paint.blended`.
+
+Glass costs more than a plain color, because everything behind it is drawn and blurred first. A few
+panels are fine. A hundred moving ones are not.
 
 ## What you can draw
 
@@ -130,6 +188,7 @@ ui.custom(Role::Image, "Glow").size(300.0, 200.0).draw(
 | --- | --- | --- |
 | A number, a point or a color | `.set("tint", color)` | `values.tint` |
 | A picture | `.image("photo", &photo)` | `photo(place)`, or `photo_soft(place, 2.0)` for a blurred one |
+| What is behind the shape (0.1.1) | nothing | `backdrop(place)`, or `backdrop_soft(place, 12.0)` for a blurred one |
 | Many numbers, as for waves | `.grid("waves", &grid)` | `waves(place)` |
 | Movement | `Shader::moving` | `spot.time` |
 
@@ -145,7 +204,5 @@ moving water, and its panels make way for a button that you can drag anywhere.
 
 ## What you can't draw yet
 
-- Blurred glass
 - Shadows under free shapes
-- Blend modes
 - Text with extra space between its letters, or bent along a curve

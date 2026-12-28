@@ -9,12 +9,13 @@ here, please [open an issue](https://github.com/cresmarmat-an/kroma/issues).
 | --- | --- |
 | An app has one window | Use dialogs, tabs or panels |
 | No dialogs of the system for opening and saving files | Add the [`rfd`](https://crates.io/crates/rfd) package. [How to](apps.md#open-and-save-files) |
-| A text area is made for notes, not for whole books. Very long texts get slow to type in | Split them into pages |
-| Text in a field has one font and one color | Draw your own with `ui.custom` |
-| Text that isn't in a field can't be selected | Offer a button that calls `ui.copy` |
+| A text area with more than about 20,000 lines takes a second or longer to open | Show a part of it, or read it line by line into a list |
+| Text in a field has one font and one size. Only its [colors](looks.md#text-with-several-looks) can differ | |
+| A selection stays in one text, and is made with a mouse, not with a finger | Put what belongs together in one text, and offer a button that calls `ui.copy` on phones |
+| Dragging one thing onto another works with a mouse, not with a finger or the keyboard | Offer a menu too |
 | Text can be shown from right to left, but the rest of the window doesn't turn around | |
 | A list taller than about 16 million pixels scrolls in small jumps | Show a part of it, or let people search |
-| No blurred glass, no blend modes, no shadows under free shapes, no 3D views | [Shaders](looks.md#bring-your-own-shader) can do some of it |
+| No shadows under free shapes, no 3D views | [Shaders](looks.md#bring-your-own-shader) can do some of it |
 | Pictures are PNG and JPEG files | Turn others into pixels yourself, and use `Image::from_rgba` |
 
 ## Windows
@@ -35,6 +36,9 @@ same for every program without a certificate, whatever it is made with.
   Every change to Kroma now draws these pictures 20 times on the same kind of computer.
 - **The title bar on GNOME with Wayland** comes from Kroma's window library, because GNOME leaves it
   to the app. It may look a little different from the ones beside it.
+- **Pictures from the clipboard on Wayland** come through the bridge that Wayland has for older
+  programs. Most desktops have it. This hasn't been tried on a real Wayland desktop yet. With X11,
+  pasting pictures works.
 - **A Linux without a desktop,** such as a server or a container, may lack a library that every
   desktop has. If an app says that `libxkbcommon-x11.so` could not be loaded, install
   `libxkbcommon-x11-0` (Debian and Ubuntu) or `libxkbcommon-x11` (Fedora and Arch).
@@ -46,11 +50,14 @@ same for every program without a certificate, whatever it is made with.
 - Intel chips aren't proven yet. Kroma builds for them, and the tests that don't draw pass. The one
   Intel Mac at hand, a virtual one from GitHub, stops answering when the drawing tests start.
 - An app isn't packed into an `.app` for you.
+- Pasting pictures and title bars of your own are built and checked, but nobody has tried them by
+  hand on a Mac yet.
 
 ## Android (preview)
 
 - A test app opens, draws and takes typed text in an emulator. It hasn't run on a real phone.
 - Screen readers can't read the window yet.
+- Text can be pasted, but no pictures yet.
 - There is no template for a new project yet. The [phone check](../lab/android) shows how one is
   built.
 - An app has to have `android:stateNotNeeded="true"` in its manifest. Without it, Android may not
