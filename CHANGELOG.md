@@ -9,6 +9,8 @@ What is new in each version of Kroma. Versions that start with 0.1 only add and 
 
 - A tab in a text was drawn as an empty box. It is now blank up to the next stop, which is after
   every fourth letter.
+- A quick click on a control that can be dragged was lost when it was over before the next frame.
+  `held_at` now always sees it.
 
 ## 0.1.1
 

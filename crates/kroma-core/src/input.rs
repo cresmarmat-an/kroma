@@ -327,6 +327,11 @@ pub struct Interaction {
     pub at: Option<Point>,
     /// How far it was dragged, in logical pixels.
     pub dragged: Point,
+    /**
+        Where in the window a pointer let go of it, if it is something to drag. A tap can begin
+        and end between two frames, and this is all that is left of it then.
+    */
+    pub let_go_at: Option<Point>,
     /// How far the arrow keys moved it, in logical pixels, if it can be moved.
     pub nudged: Point,
     /**
@@ -818,6 +823,10 @@ impl Input {
             let at = Point::new(point.x - target.area.x, point.y - target.area.y);
             self.click_at(target.id, at);
             self.interact(target.id).double |= times == 2;
+        }
+        let held = pressed.and_then(|id| targets.iter().find(|target| target.id == id));
+        if let Some(target) = held.filter(|target| target.sense.follows()) {
+            self.interact(target.id).let_go_at = Some(position);
         }
         if pointer == Pointer::Mouse {
             return None;

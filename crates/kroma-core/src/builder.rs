@@ -763,7 +763,8 @@ impl Builder<'_> {
     pub fn held_at(&mut self, element: ElementRef) -> Option<Point> {
         *self.reads_hover = true;
         let id = self.id(element);
-        self.on_element(id, self.input.holding(id)?)
+        let position = self.input.holding(id);
+        self.on_element(id, position.or(self.interaction(element).let_go_at)?)
     }
 
     /// Where the mouse is over an element, from the element's top left corner.

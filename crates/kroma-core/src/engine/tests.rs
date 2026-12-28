@@ -74,6 +74,43 @@ fn click(engine: &mut Engine, point: Point) {
     engine.handle(Event::Up(Pointer::Mouse));
 }
 
+#[test]
+fn a_press_that_is_over_before_the_next_frame_is_still_seen() {
+    for sense in [Sense::Drag, Sense::Move] {
+        let mut engine = Engine::new(Theme::dark());
+        let seen = RefCell::new(Vec::new());
+        let mut view = |ui: &mut Builder| {
+            let pad = ui.add(Element {
+                sense,
+                layout: BoxLayout {
+                    width: Length::Px(100.0),
+                    height: Length::Px(50.0),
+                    ..BoxLayout::default()
+                },
+                ..Element::new("pad", Role::Image, "Pad")
+            });
+            seen.borrow_mut().extend(ui.held_at(pad));
+        };
+        engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+        let corner = engine.semantics()[1].area;
+        let at = |x: f32| Point::new(corner.x + x, corner.y + 20.0);
+        click(&mut engine, at(30.0));
+        engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+        assert_eq!(seen.take(), [Point::new(30.0, 20.0)], "with {sense:?}");
+        engine.refresh();
+        engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+        assert!(seen.take().is_empty(), "it is over");
+
+        // What is dragged away and let go between two frames ends where it was let go.
+        engine.handle(Event::Moved(Pointer::Mouse, at(10.0)));
+        engine.handle(Event::Down(Pointer::Mouse));
+        engine.handle(Event::Moved(Pointer::Mouse, at(90.0)));
+        engine.handle(Event::Up(Pointer::Mouse));
+        engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+        assert_eq!(seen.take(), [Point::new(90.0, 20.0)]);
+    }
+}
+
 /// The middle of the first element, given the window's own padding.
 const FIRST: Point = Point::new(30.0, 30.0);
 

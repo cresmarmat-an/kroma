@@ -105,7 +105,10 @@ impl<'a, 'b> Custom<'a, 'b> {
         self.builder.interaction(self.element).dragged.x
     }
 
-    /// Where a pointer holds it down, measured from its top left corner.
+    /**
+        Where a pointer holds it down, measured from its top left corner. A quick click or tap
+        shows here too, even if it is over before your code runs.
+    */
     pub fn held_at(&mut self) -> Option<Point> {
         self.builder.held_at(self.element)
     }
