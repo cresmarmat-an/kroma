@@ -232,6 +232,11 @@ pub enum Sense {
     Edit,
     /// The same in a text with many lines, where the arrow keys go up and down too.
     Write,
+    /**
+        Moving the window, as the system's title bar does. Two clicks make it as large as the
+        screen, or put it back. The keyboard never gets there.
+    */
+    Window,
 }
 
 impl Sense {
@@ -741,6 +746,10 @@ impl Input {
             return;
         };
         let target = hit(pointer, contact.position, targets);
+        // The window system takes over from here, and what has the keyboard keeps it.
+        if target.is_some_and(|target| target.sense == Sense::Window) {
+            return;
+        }
         contact.pressed = target.map(|target| target.id);
         contact.rests_at = Some(contact.position);
         contact.times = times;
@@ -836,6 +845,10 @@ impl Input {
     fn step_focus(&mut self, backwards: bool, targets: &[Target]) {
         self.space_held = None;
         self.focus_visible = true;
+        let targets: Vec<&Target> = targets
+            .iter()
+            .filter(|target| target.sense != Sense::Window)
+            .collect();
         if targets.is_empty() {
             self.focus = None;
             return;
@@ -855,11 +868,11 @@ impl Input {
         // A window with nothing but one group still lets Tab go through it.
         let next = next.unwrap_or(if backwards { count - 1 } else { 0 });
         let entered = targets[next].group;
-        let is_way_in = |target: &&Target| target.group == entered && target.on;
+        let is_way_in = |target: &&&Target| target.group == entered && target.on;
         let on = targets.iter().find(is_way_in).filter(|_| entered.is_some());
         let first = targets.iter().find(|target| target.group == entered);
         let first = first.filter(|_| entered.is_some());
-        self.focus = Some(on.or(first).unwrap_or(&targets[next]).id);
+        self.focus = Some(on.or(first).map_or(targets[next].id, |target| target.id));
     }
 
     /**

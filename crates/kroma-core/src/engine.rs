@@ -142,6 +142,8 @@ pub struct Engine {
     waker: Waker,
     /// Whether the window fills the whole screen, as far as the window system says.
     full_screen: bool,
+    /// Whether it is as large as the screen allows, with its title bar.
+    maximized: bool,
 }
 
 /// More waiting clicks than this in one frame are dropped, so broken hardware can't hang the app.
@@ -201,6 +203,7 @@ impl Engine {
             asks: Asks::default(),
             waker: Waker::default(),
             full_screen: false,
+            maximized: false,
         }
     }
 
@@ -235,6 +238,14 @@ impl Engine {
     pub fn set_full_screen(&mut self, full: bool) {
         if self.full_screen != full {
             self.full_screen = full;
+            self.stale = true;
+        }
+    }
+
+    /// Says whether the window is as large as the screen allows.
+    pub fn set_maximized(&mut self, maximized: bool) {
+        if self.maximized != maximized {
+            self.maximized = maximized;
             self.stale = true;
         }
     }
@@ -302,6 +313,9 @@ impl Engine {
         let Some(event) = rest else {
             return scrolled;
         };
+        if self.grab_window(&event) {
+            return closed || scrolled;
+        }
         let activity = matches!(event, Event::Blurred | Event::Returned);
         if activity {
             self.active = event == Event::Returned;
@@ -510,7 +524,8 @@ impl Engine {
             on: node.element.on,
             tip: node.element.tip.clone(),
             disabled: node.element.disabled,
-            interactive: node.element.sense != Sense::Nothing && !node.element.disabled,
+            interactive: !matches!(node.element.sense, Sense::Nothing | Sense::Window)
+                && !node.element.disabled,
         };
         self.tree
             .nodes
@@ -533,6 +548,7 @@ impl Engine {
             // What came before a text field doesn't know yet what the user did in it.
             self.acted_with = None;
             let others = self.popups.finish() | self.news.finish() | self.take_theme();
+            let others = others | self.hear_close();
             if !self.input.finish_interactions() & !self.editors.take_acted() & !others {
                 return;
             }
@@ -541,6 +557,14 @@ impl Engine {
         self.run_view(view, text, viewport);
         self.popups.finish();
         self.news.finish();
+    }
+
+    /// Lets a close button of the app's own do what the system's does. Returns whether that is news.
+    fn hear_close(&mut self) -> bool {
+        std::mem::take(&mut self.asks.close_asked) && {
+            self.tell_with(Event::CloseAsked);
+            self.watched.closing
+        }
     }
 
     /// Uses the theme that the app has just asked for. Returns whether it is another one.
@@ -576,6 +600,7 @@ impl Engine {
             asks: &mut self.asks,
             waker: &self.waker,
             full_screen: self.full_screen,
+            maximized: self.maximized,
             wake_after: &mut self.wake_after,
             reads_hover: &mut self.reads_hover,
             watched: &mut self.watched,

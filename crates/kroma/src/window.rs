@@ -134,6 +134,31 @@ impl Ui<'_, '_> {
         self.builder.is_full_screen()
     }
 
+    /// Puts the window away in the task bar, or in the Dock on a Mac.
+    pub fn minimize_window(&mut self) {
+        self.builder.asks().minimize = true;
+    }
+
+    /// Makes the window as large as the screen allows, or puts it back.
+    pub fn set_maximized(&mut self, maximized: bool) {
+        self.builder.asks().maximized = Some(maximized);
+    }
+
+    /// Whether the window is as large as the screen allows.
+    pub fn is_maximized(&self) -> bool {
+        self.builder.is_maximized()
+    }
+
+    /**
+        Lets the window follow the mouse until the user lets go. Call it when the user has just
+        pressed something of your own. For a whole bar, [`Container::moves_window`] is easier.
+
+        [`Container::moves_window`]: crate::Container::moves_window
+    */
+    pub fn start_window_drag(&mut self) {
+        self.builder.asks().drag = true;
+    }
+
     /// Files that the user has just dropped on the window.
     pub fn dropped_files(&self) -> Vec<PathBuf> {
         self.builder.dropped().to_vec()

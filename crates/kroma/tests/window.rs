@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use kroma::testing::{Event, TestError, Tester};
+use kroma::testing::{Event, Key, Pointer, TestError, Tester};
 
 #[test]
 fn shortcuts_reach_the_app_and_leave_typing_alone() -> Result<(), TestError> {
@@ -104,5 +104,69 @@ fn files_the_title_and_addresses_go_through() -> Result<(), TestError> {
     let asks = app.asks();
     assert_eq!(asks.address.as_deref(), Some("https://example.com"));
     assert_eq!((asks.title, asks.full_screen), (None, Some(true)));
+    Ok(())
+}
+
+/// A window with a title bar of its own.
+fn with_own_bar() -> Tester {
+    let mut name = String::new();
+    let mut asks = false;
+    Tester::new(move |ui| {
+        ui.margin(0.0);
+        ui.bar(|ui| {
+            ui.text("Studio");
+            ui.spacer();
+            ui.window_buttons();
+        })
+        .moves_window();
+        ui.text_field("Name", &mut name);
+        ui.checkbox("Ask before closing", &mut asks);
+        if asks && ui.close_asked() {
+            ui.set_title("Really?");
+        }
+    })
+}
+
+#[test]
+fn a_bar_of_the_app_moves_the_window() -> Result<(), TestError> {
+    let mut app = with_own_bar();
+    app.click("Name")?;
+    app.hover("Studio")?;
+    app.send(&[Event::Down(Pointer::Mouse), Event::Up(Pointer::Mouse)]);
+    assert!(app.asks().drag);
+    app.type_text("Ana");
+    assert_eq!(app.text("Name")?, "Ana", "the field keeps the keyboard");
+    app.send(&[
+        Event::DownAgain(Pointer::Mouse, 2),
+        Event::Up(Pointer::Mouse),
+    ]);
+    let asks = app.asks();
+    assert_eq!((asks.maximized, asks.drag), (Some(true), false));
+    // The keyboard goes past the bar itself, and through its buttons.
+    app.key(Key::Tab);
+    app.key(Key::Tab);
+    app.key(Key::Enter);
+    assert!(app.asks().minimize);
+    Ok(())
+}
+
+#[test]
+fn window_buttons_do_what_the_system_ones_do() -> Result<(), TestError> {
+    let mut app = with_own_bar();
+    app.click("Minimize")?;
+    assert!(app.asks().minimize);
+    app.click("Maximize")?;
+    let asks = app.asks();
+    assert_eq!((asks.maximized, asks.drag), (Some(true), false));
+    app.click("Ask before closing")?;
+    app.click("Close")?;
+    let asks = app.asks();
+    assert_eq!(
+        (asks.close, asks.title.as_deref()),
+        (false, Some("Really?"))
+    );
+    app.click("Ask before closing")?;
+    app.click("Close")?;
+    assert!(app.asks().close);
     Ok(())
 }

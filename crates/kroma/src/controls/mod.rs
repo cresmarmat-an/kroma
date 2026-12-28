@@ -20,6 +20,7 @@ mod tabs;
 mod text;
 mod toggle;
 mod tree;
+mod window_buttons;
 
 pub use container::Container;
 pub use custom::Custom;

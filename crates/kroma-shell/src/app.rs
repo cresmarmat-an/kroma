@@ -5,20 +5,22 @@ use std::time::{Duration, Instant};
 
 use kroma_core::cursor::Cursor;
 use kroma_core::engine::{Asks, Engine, TIP_DELAY, View};
-use kroma_core::geometry::{Area, Size};
+use kroma_core::geometry::{Area, Point, Size};
 use kroma_core::id::Id;
 use kroma_core::image::Image;
-use kroma_core::input::Event;
+use kroma_core::input::{Event, Pointer};
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
 use kroma_render::{RenderError, Scene, Shown, WindowRenderer};
 use kroma_text::Text;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize};
-use winit::event::{StartCause, WindowEvent};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorIcon, Fullscreen, Icon, Theme as SystemTheme, Window, WindowId};
+use winit::window::{
+    CursorIcon, Fullscreen, Icon, ResizeDirection, Theme as SystemTheme, Window, WindowId,
+};
 
 use crate::clicks::Clicks;
 use crate::clipboard::Clipboard;
@@ -26,7 +28,7 @@ use crate::keyboard::{self, Asked};
 use crate::reader::{Message, Request, ScreenReader};
 use crate::report::Report;
 use crate::space::Space;
-use crate::{Options, ShellError, address, calm, events};
+use crate::{Options, ShellError, address, calm, edges, events};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
@@ -44,6 +46,8 @@ struct Open {
     clipboard: Clipboard,
     /// What the window was told last, so it only hears about changes.
     cursor: Cursor,
+    /// The edge under the mouse, if the window has no frame of the system to take instead.
+    edge: Option<ResizeDirection>,
     caret: Option<Area>,
     takes_text: bool,
     /// Whether other windows lie over all of it, as far as the system says so.
@@ -56,10 +60,50 @@ impl Open {
         self.covered || self.window.is_minimized() == Some(true)
     }
 
+    /// Notes whether the mouse is at an edge that resizes the window, and shows it.
+    fn find_edge(&mut self, mouse: PhysicalPosition<f64>) {
+        let can_resize = !self.window.is_maximized() && self.window.fullscreen().is_none();
+        let scale = self.window.scale_factor();
+        let at: LogicalPosition<f32> = mouse.to_logical(scale);
+        let size: LogicalSize<f32> = self.window.inner_size().to_logical(scale);
+        let edge = edges::direction_at(Point::new(at.x, at.y), Size::new(size.width, size.height))
+            .filter(|_| can_resize);
+        if self.edge == edge {
+            return;
+        }
+        self.edge = edge;
+        match edge {
+            Some(edge) => {
+                self.window.set_cursor_visible(true);
+                self.window.set_cursor(CursorIcon::from(edge));
+                // Whatever is under the mouse afterwards has to be shown anew.
+                self.cursor = Cursor::Hidden;
+            }
+            None => self.window.set_cursor(CursorIcon::Default),
+        }
+    }
+
+    /// Lets the user take a window without a frame by its edges. Returns whether they just did.
+    fn is_resized_by(&mut self, event: &WindowEvent) -> bool {
+        match event {
+            WindowEvent::CursorMoved { position, .. } => self.find_edge(*position),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let taken = self.edge.take();
+                return taken.is_some_and(|edge| self.window.drag_resize_window(edge).is_ok());
+            }
+            _ => {}
+        }
+        false
+    }
+
     /// Tells the window what the mouse looks like, and where letters are typed if anywhere.
     fn follow(&mut self, engine: &Engine) {
         let cursor = engine.cursor();
-        if self.cursor != cursor {
+        if self.cursor != cursor && self.edge.is_none() {
             self.cursor = cursor;
             self.window.set_cursor_visible(cursor != Cursor::Hidden);
             self.window.set_cursor(match cursor {
@@ -156,6 +200,8 @@ impl App {
         // The window stays hidden until its first frame is ready, so it never flashes white.
         let mut attributes = Window::default_attributes()
             .with_title(&self.options.title)
+            .with_maximized(self.options.maximized)
+            .with_decorations(self.options.decorations)
             .with_visible(false);
         // An app on a phone always has the whole screen. iOS would cut it to this size.
         if !cfg!(any(target_os = "ios", target_os = "android")) {
@@ -176,6 +222,7 @@ impl App {
             .say(|| format!("the window opened and draws with {}", renderer.adapter()));
         self.follow_system_theme(window.theme());
         self.engine.set_calm(calm::is_wanted(events));
+        self.engine.set_maximized(window.is_maximized());
         let clipboard = Clipboard::new(events, &window);
         self.open = Some(Open {
             window,
@@ -183,6 +230,7 @@ impl App {
             reader,
             clipboard,
             cursor: Cursor::default(),
+            edge: None,
             caret: None,
             takes_text: false,
             covered: false,
@@ -274,6 +322,9 @@ impl App {
             full_screen,
             address,
             close,
+            minimize,
+            maximized,
+            drag,
             ..
         } = self.engine.take_asks();
         let Some(open) = &self.open else { return };
@@ -285,6 +336,13 @@ impl App {
             let whole = full.then_some(Fullscreen::Borderless(None));
             open.window.set_fullscreen(whole);
         }
+        if let Some(maximized) = maximized {
+            open.window.set_maximized(maximized);
+        }
+        if minimize {
+            open.window.set_minimized(true);
+        }
+        let is_dragged = drag && open.window.drag_window().is_ok();
         if let Some(address) = address
             && let Err(error) = address::open(&address)
         {
@@ -292,6 +350,10 @@ impl App {
         }
         if close {
             events.exit();
+        }
+        if is_dragged {
+            // The window system keeps the mouse now, and won't say when it is let go.
+            self.handle(vec![Event::Left(Pointer::Mouse)]);
         }
     }
 
@@ -458,12 +520,17 @@ impl ApplicationHandler<Message> for App {
         let Some(open) = &mut self.open else { return };
         open.reader.window_changed(&open.window, &event);
         let scale = open.window.scale_factor();
+        if !self.options.decorations && open.is_resized_by(&event) {
+            self.handle(vec![Event::Left(Pointer::Mouse)]);
+            return;
+        }
         match event {
             WindowEvent::RedrawRequested => self.draw(events),
             WindowEvent::CloseRequested => self.ask_to_close(events),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 let full = open.window.fullscreen().is_some();
                 self.engine.set_full_screen(full);
+                self.engine.set_maximized(open.window.is_maximized());
                 self.redraw();
             }
             WindowEvent::ThemeChanged(theme) => {
@@ -519,7 +586,11 @@ impl ApplicationHandler<Message> for App {
                 };
                 self.handle(asked);
             }
-            event => self.handle(events::translate(&event, scale, self.modifiers.shift_key())),
+            event => {
+                self.handle(events::translate(&event, scale, self.modifiers.shift_key()));
+                // The window only follows the mouse if it is told at once.
+                self.obey(events);
+            }
         }
     }
 }

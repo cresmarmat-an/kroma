@@ -3,6 +3,7 @@
 use kroma_core::builder::{Builder, ElementRef};
 use kroma_core::element::Element;
 use kroma_core::geometry::{Insets, Point, Size};
+use kroma_core::input::Sense;
 use kroma_core::layout::{Align, BoxLayout, Direction, Justify, Length};
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
@@ -176,6 +177,16 @@ impl Container<'_, '_> {
     /// Never lets the container get larger than this.
     pub fn max_size(self, width: f32, height: f32) -> Self {
         self.change(|layout| layout.max = Size::new(width, height))
+    }
+
+    /**
+        Lets the user move the window by it, where nothing else in it reacts to the mouse. A double
+        click makes the window as large as the screen, or puts it back. This is for an app without
+        the system's title bar: see [`App::decorations`](crate::App::decorations).
+    */
+    pub fn moves_window(self) -> Self {
+        self.builder.set_sense(self.element, Sense::Window);
+        self
     }
 
     /// Cuts off what sticks out of the container, along its round corners.

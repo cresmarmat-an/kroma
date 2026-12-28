@@ -8,6 +8,7 @@ mod app;
 mod calm;
 mod clicks;
 mod clipboard;
+mod edges;
 mod events;
 mod keyboard;
 mod reader;
@@ -44,6 +45,10 @@ pub struct Options {
     pub smallest: Option<Size>,
     /// The picture in the title bar and the task bar.
     pub icon: Option<Image>,
+    /// Whether it starts as large as the screen allows.
+    pub maximized: bool,
+    /// Whether the system draws a title bar and a frame around it.
+    pub decorations: bool,
 }
 
 /// Why the window could not open or had to close.

@@ -46,6 +46,7 @@ pub struct Builder<'a> {
     pub(crate) asks: &'a mut Asks,
     pub(crate) waker: &'a Waker,
     pub(crate) full_screen: bool,
+    pub(crate) maximized: bool,
     pub(crate) wake_after: &'a mut Option<Duration>,
     pub(crate) reads_hover: &'a mut bool,
     pub(crate) watched: &'a mut Watched,
@@ -206,6 +207,11 @@ impl Builder<'_> {
         self.news.close_asked
     }
 
+    /// Closes the window as if the user had used the system's button.
+    pub fn ask_to_close(&mut self) {
+        self.asks.close_asked = true;
+    }
+
     /// What the window should do after this frame.
     pub fn asks(&mut self) -> &mut Asks {
         self.asks
@@ -229,6 +235,11 @@ impl Builder<'_> {
     /// Whether the window fills the whole screen.
     pub fn is_full_screen(&self) -> bool {
         self.full_screen
+    }
+
+    /// Whether the window is as large as the screen allows.
+    pub fn is_maximized(&self) -> bool {
+        self.maximized
     }
 
     /// Something that wakes the window from another thread.

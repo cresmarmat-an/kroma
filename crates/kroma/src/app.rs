@@ -57,6 +57,8 @@ pub fn app(title: impl Into<String>) -> App {
             theme: None,
             smallest: None,
             icon: None,
+            maximized: false,
+            decorations: true,
         },
         text: Text::new(),
         broken_font: None,
@@ -93,6 +95,37 @@ impl App {
     /// Sets the picture in the title bar and the task bar, as far as the system shows one.
     pub fn icon(mut self, icon: Image) -> Self {
         self.options.icon = Some(icon);
+        self
+    }
+
+    /// Starts with the window as large as the screen allows. [`App::size`] is what it goes back to.
+    pub fn maximized(mut self, maximized: bool) -> Self {
+        self.options.maximized = maximized;
+        self
+    }
+
+    /**
+        Leaves out the system's title bar and frame when it is `false`, for an app that draws its
+        own. The user can still resize the window at its edges. A bar like this takes the place of
+        the title bar:
+
+        ```no_run
+        # fn main() -> kroma::Result {
+        kroma::app("Studio").decorations(false).run(|ui| {
+            ui.margin(0.0);
+            ui.bar(|ui| {
+                ui.text("Studio");
+                ui.spacer();
+                ui.window_buttons();
+            })
+            .padding(6.0)
+            .moves_window();
+        })
+        # }
+        ```
+    */
+    pub fn decorations(mut self, decorations: bool) -> Self {
+        self.options.decorations = decorations;
         self
     }
 

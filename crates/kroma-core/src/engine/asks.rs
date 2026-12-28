@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::Engine;
-use crate::input::Event;
+use crate::input::{Event, Pointer, Sense};
 use crate::keys::Keys;
 use crate::theme::Theme;
 
@@ -15,10 +15,18 @@ pub struct Asks {
     pub title: Option<String>,
     /// Whether to fill the whole screen.
     pub full_screen: Option<bool>,
+    /// Whether to go down to the task bar.
+    pub minimize: bool,
+    /// Whether to be as large as the screen allows.
+    pub maximized: Option<bool>,
+    /// Whether to follow the mouse until it is let go.
+    pub drag: bool,
     /// An address to open in the browser or the mail program.
     pub address: Option<String>,
     /// Whether to close.
     pub close: bool,
+    /// Whether a button of the app's own title bar was used to close.
+    pub(crate) close_asked: bool,
     /// Another theme for the whole window. The engine takes it in by itself.
     pub(crate) theme: Option<Theme>,
 }
@@ -80,6 +88,26 @@ impl Engine {
             }
             event => (false, Some(event)),
         }
+    }
+
+    /// Lets a press on something that stands for the title bar do what a title bar does.
+    pub(super) fn grab_window(&mut self, event: &Event) -> bool {
+        let twice = match event {
+            Event::Down(Pointer::Mouse) => false,
+            Event::DownAgain(Pointer::Mouse, 2) => true,
+            _ => return false,
+        };
+        let on = self.input.target_at(Pointer::Mouse, &self.targets);
+        let target = self.targets.iter().find(|target| Some(target.id) == on);
+        if target.is_none_or(|target| target.sense != Sense::Window) {
+            return false;
+        }
+        if twice {
+            self.asks.maximized = Some(!self.maximized);
+        } else {
+            self.asks.drag = true;
+        }
+        true
     }
 
     /// Whether the app gave these keys a meaning that counts right now.
