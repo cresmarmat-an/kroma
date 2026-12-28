@@ -76,6 +76,7 @@ fn random_layout(dice: &mut Dice, leaf: bool) -> BoxLayout {
         },
         place: None,
         keeps_sizes: false,
+        keeps_width: false,
     };
     // taffy counts a size beyond its limit in full when it sizes the parent. Browsers don't.
     if let Length::Px(width) = &mut layout.width {
@@ -172,7 +173,7 @@ fn to_css(layout: &BoxLayout, parent: Option<&BoxLayout>) -> css::Style {
         style.max_size.width = css::percent(1.0);
     }
     // Kroma never squashes a column. CSS would.
-    style.flex_shrink = if along == Some(Direction::Row) {
+    style.flex_shrink = if along == Some(Direction::Row) && !layout.keeps_width {
         1.0
     } else {
         0.0
@@ -281,6 +282,9 @@ fn random_windows_match_taffy() {
         let mut boxes = Vec::new();
         grow_tree(&mut dice, 3, None, &mut boxes);
         let window = Size::new(100.0 + dice.pixels(700), 100.0 + dice.pixels(500));
+        for item in &mut boxes {
+            item.layout.keeps_width = dice.roll(4) == 0;
+        }
         let ours = solver.solve(&boxes, window, &mut |_, _| Size::default());
         let theirs = judge(&boxes, window);
         if theirs
