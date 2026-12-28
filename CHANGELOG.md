@@ -3,54 +3,54 @@
 What is new in each version of Kroma. Versions that start with 0.1 only add and fix things. Version
 0.2 may rename some, and this page will say how to follow.
 
-## 0.1.1 (not released yet)
+## 0.1.1
 
-To try it before it is out, leave `--tag v0.1.0` away when you add Kroma. The numbers belong to
-[issues](https://github.com/cresmarmat-an/kroma/issues?q=is%3Aissue).
+December 28, 2026. One bug fixed, and a lot of things that were missing. Apps made with 0.1.0
+keep building. The number after each change leads to its issue on GitHub.
 
 ### Fixed
 
 - The edge between two panels could be dragged past the window and then not be caught again. It now
   stays where both panels have room, also when the window gets smaller. Two clicks put it back, and
-  Home and End move it all the way (#1).
+  Home and End move it all the way ([#1](https://github.com/cresmarmat-an/kroma/issues/1)).
 - Long texts are fast. With 5,000 lines in a `text_area`, typing takes about a fifth of the time it
-  took, and scrolling less than a tenth. Undo keeps only what changed (#3).
+  took, and scrolling less than a tenth. Undo keeps only what changed ([#3](https://github.com/cresmarmat-an/kroma/issues/3)).
 
 ### New for layouts
 
 - `split_with` shares the window by a number of pixels or by a part of it. `Split::thin` leaves no
-  gap, and `Split::smallest` says how narrow each side may get (#1).
+  gap, and `Split::smallest` says how narrow each side may get ([#1](https://github.com/cresmarmat-an/kroma/issues/1)).
 - `wrap(false)` keeps a row on one line, `min_size` works on containers, and `bar` is a toolbar that
-  shortens its words before its buttons (#2).
+  shortens its words before its buttons ([#2](https://github.com/cresmarmat-an/kroma/issues/2)).
 - `dialog_sized` makes a dialog as wide as you like, and `branch_open` lets your app fold a branch
-  of a tree (#8).
-- `popover` shows a small panel beside a control, with anything in it (#6).
+  of a tree ([#8](https://github.com/cresmarmat-an/kroma/issues/8)).
+- `popover` shows a small panel beside a control, with anything in it ([#6](https://github.com/cresmarmat-an/kroma/issues/6)).
 
 ### New for text
 
-- `rich_text` mixes colors, weights, sizes, fonts, lines and links in one text (#3).
-- `selectable` lets people select and copy text that isn't in a field (#3).
-- `highlight` colors the lines of a `text_area`, as for code, and `read_only` keeps it as it is (#3).
-- `submit_on_enter` makes Enter send a message, and Shift with Enter break the line (#8).
+- `rich_text` mixes colors, weights, sizes, fonts, lines and links in one text ([#3](https://github.com/cresmarmat-an/kroma/issues/3)).
+- `selectable` lets people select and copy text that isn't in a field ([#3](https://github.com/cresmarmat-an/kroma/issues/3)).
+- `highlight` colors the lines of a `text_area`, as for code, and `read_only` keeps it as it is ([#3](https://github.com/cresmarmat-an/kroma/issues/3)).
+- `submit_on_enter` makes Enter send a message, and Shift with Enter break the line ([#8](https://github.com/cresmarmat-an/kroma/issues/8)).
 
 ### New for input
 
 - `request_focus` gives a control the keyboard, `ui.modifiers()` says which keys are held, and your
-  own controls can hear sideways scrolling and the middle mouse button (#7).
-- `drag_source` and `drop_target` let people drag something onto something else (#6).
-- `pasted_text` and `pasted_image` hear Ctrl+V outside a text field, and pictures anywhere (#9).
+  own controls can hear sideways scrolling and the middle mouse button ([#7](https://github.com/cresmarmat-an/kroma/issues/7)).
+- `drag_source` and `drop_target` let people drag something onto something else ([#6](https://github.com/cresmarmat-an/kroma/issues/6)).
+- `pasted_text` and `pasted_image` hear Ctrl+V outside a text field, and pictures anywhere ([#9](https://github.com/cresmarmat-an/kroma/issues/9)).
 
 ### New for the window
 
 - `decorations(false)` leaves the system's title bar out. `window_buttons` and `moves_window` make
-  your own. Apps can also start maximized, and minimize or maximize their window (#5).
-- `window_handle` lets other packages put something into the window, such as a web page (#6).
+  your own. Apps can also start maximized, and minimize or maximize their window ([#5](https://github.com/cresmarmat-an/kroma/issues/5)).
+- `window_handle` lets other packages put something into the window, such as a web page ([#6](https://github.com/cresmarmat-an/kroma/issues/6)).
 
 ### New for looks
 
 - `backdrop_blur` makes frosted glass. Shaders can look at what is behind them, for glass that bends
-  the light (#4).
-- `Blend::Multiply`, `Screen` and `Add` mix colors with what is behind them (#4).
+  the light ([#4](https://github.com/cresmarmat-an/kroma/issues/4)).
+- `Blend::Multiply`, `Screen` and `Add` mix colors with what is behind them ([#4](https://github.com/cresmarmat-an/kroma/issues/4)).
 
 ## 0.1.0
 

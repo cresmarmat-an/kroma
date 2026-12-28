@@ -3,8 +3,7 @@
 You decide how a control is drawn. Clicks, touch, the keyboard and screen readers keep working,
 because they belong to the control and not to the drawing.
 
-Parts marked with **0.1.1** aren't in version 0.1.0. They are in the newest code, and come with the next
-version.
+Parts marked with **0.1.1** are new in that version.
 
 There are four ways to change a look. Start with the first, and go further only when you need to.
 

@@ -3,8 +3,7 @@
 What most apps need besides buttons. The [`seedbook` example](../crates/kroma/examples/seedbook) uses
 nearly all of it in one small app.
 
-Parts marked with **0.1.1** aren't in version 0.1.0. They are in the newest code, and come with the next
-version.
+Parts marked with **0.1.1** are new in that version.
 
 ## Keep your data
 
