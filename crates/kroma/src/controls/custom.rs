@@ -123,7 +123,25 @@ impl<'a, 'b> Custom<'a, 'b> {
         Down is positive. Whatever it is in doesn't scroll then.
     */
     pub fn scrolled(&mut self) -> f32 {
+        self.scrolled_2d().y
+    }
+
+    /**
+        The same with the way across, as for a drawing that two fingers on a touchpad move in any
+        direction. Down and right are positive. To zoom while Ctrl is held, ask
+        [`Ui::modifiers`](crate::Ui::modifiers) too.
+    */
+    pub fn scrolled_2d(&mut self) -> Point {
         self.builder.scrolled(self.element)
+    }
+
+    /**
+        How far it was dragged with the middle mouse button since the last frame, in logical
+        pixels, as to look at another part of a drawing. It has to react to something, so make it
+        [`Custom::draggable`] if its role isn't one that does.
+    */
+    pub fn middle_dragged(&self) -> Point {
+        self.builder.interaction(self.element).middle_dragged
     }
 
     /// Lets it be dragged, whatever its role is, as for a map or a drawing.

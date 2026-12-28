@@ -19,7 +19,7 @@ use crate::element::{Element, Node, Tree};
 use crate::geometry::{Area, Insets, Point, Size};
 use crate::hash::FastMap;
 use crate::id::Id;
-use crate::input::{Changes, Event, Held, Input, Key, Pointer, Sense, Target};
+use crate::input::{Changes, Event, Held, Input, Key, Modifiers, Pointer, Sense, Target};
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
 use crate::look::{Field, State};
 use crate::motion::Spring;
@@ -116,6 +116,11 @@ pub struct Engine {
     last_touch: Option<Point>,
     /// The keys that are held now, for clicks.
     held: Held,
+    modifiers: Modifiers,
+    /// The ones that were held when the user did what the app's code hasn't seen yet.
+    acted_with: Option<Modifiers>,
+    /// What the app wants to give the keyboard to.
+    wants_focus: Option<Id>,
     /// The parts of long lists that the app's code described.
     stretches: Vec<Stretch>,
     primitives: Vec<Primitive>,
@@ -177,6 +182,9 @@ impl Engine {
             caret: None,
             last_touch: None,
             held: Held::default(),
+            modifiers: Modifiers::NONE,
+            acted_with: None,
+            wants_focus: None,
             stretches: Vec::new(),
             primitives: Vec::new(),
             viewport: None,
@@ -243,6 +251,9 @@ impl Engine {
         let had_tip = self.tip_with(&event);
         let moved = matches!(event, Event::Moved(Pointer::Mouse, _));
         let changed = self.react(event);
+        if self.input.has_news() {
+            self.acted_with = Some(self.modifiers);
+        }
         if moved {
             self.follow_mouse(before);
         }
@@ -283,7 +294,7 @@ impl Engine {
         if let Event::Scrolled { distance, .. } = &event
             && let Some(id) = self.watching(&self.watched.wheel)
         {
-            self.input.scroll_on(id, distance.y);
+            self.input.scroll_on(id, *distance);
             self.stale = true;
             return true;
         }
@@ -298,7 +309,10 @@ impl Engine {
         }
         match event {
             Event::Held(held) => self.held = held,
-            Event::Blurred => self.held = Held::default(),
+            Event::Blurred => {
+                self.held = Held::default();
+                self.hold(Modifiers::NONE);
+            }
             Event::Up(pointer) => self.last_touch = self.input.position(pointer),
             _ => {}
         }
@@ -327,6 +341,14 @@ impl Engine {
             || appearance
             || refocused
             || activity
+    }
+
+    /// Notes which keys are held. Returns whether the app's code wants to know.
+    fn hold(&mut self, modifiers: Modifiers) -> bool {
+        let differs = std::mem::replace(&mut self.modifiers, modifiers) != modifiers;
+        let is_news = differs && self.watched.modifiers;
+        self.stale |= is_news;
+        is_news
     }
 
     /// Clicks one row of something that is clicked as a whole. Returns whether it was one.
@@ -388,22 +410,12 @@ impl Engine {
         self.stale |= self.viewport != Some(viewport) || self.is_past_a_stretch();
         if self.stale {
             self.viewport = Some(viewport);
-            self.stale = false;
-            self.describe(view, text, viewport);
-            self.arrange(text, viewport);
-            // The new layout may show another part of a list than the old one did, or give
-            // something another size than its code counted on.
-            for _ in 0..MOST_LAYOUTS {
-                if !(self.is_past_a_stretch() | self.note_sizes()) {
-                    break;
-                }
-                self.describe(view, text, viewport);
-                self.arrange(text, viewport);
+            self.renew(view, text, viewport);
+            if self.give_focus() {
+                // The code that asked who has the keyboard saw the old answer.
+                self.renew(view, text, viewport);
+                self.wants_focus = None;
             }
-            self.scrolls.forget_missing();
-            self.editors.forget_missing();
-            self.find_targets(viewport);
-            self.settle_popups();
         } else if self.scrolls.take_moved() {
             self.find_targets(viewport);
             self.settle_popups();
@@ -427,6 +439,44 @@ impl Engine {
             blink_after: self.caret.and_then(|_| self.blink.next()),
             tip,
         }
+    }
+
+    /// Runs the app's code and works out where everything goes.
+    fn renew(&mut self, view: &mut View, text: &mut dyn TextEngine, viewport: Viewport) {
+        self.stale = false;
+        self.describe(view, text, viewport);
+        self.arrange(text, viewport);
+        /*
+            The new layout may show another part of a list than the old one did, or give something
+            another size than its code counted on.
+        */
+        for _ in 0..MOST_LAYOUTS {
+            if !(self.is_past_a_stretch() | self.note_sizes()) {
+                break;
+            }
+            self.describe(view, text, viewport);
+            self.arrange(text, viewport);
+        }
+        self.scrolls.forget_missing();
+        self.editors.forget_missing();
+        self.find_targets(viewport);
+        self.settle_popups();
+    }
+
+    /// Gives the keyboard to what the app asked for. Returns whether it was somewhere else.
+    fn give_focus(&mut self) -> bool {
+        let Some(id) = self.wants_focus.take() else {
+            return false;
+        };
+        let is_there = self.targets.iter().any(|target| target.id == id);
+        if !is_there || self.input.focus() == Some(id) {
+            return false;
+        }
+        let field = self.focused_field();
+        self.input.focus_on(id, self.input.shows_focus());
+        self.change_field(field, true);
+        self.follow_focus();
+        true
     }
 
     /// Describes the window to a screen reader, in physical pixels.
@@ -481,6 +531,7 @@ impl Engine {
         for _ in 0..MOST_PASSES {
             self.run_view(view, text, viewport);
             // What came before a text field doesn't know yet what the user did in it.
+            self.acted_with = None;
             let others = self.popups.finish() | self.news.finish() | self.take_theme();
             if !self.input.finish_interactions() & !self.editors.take_acted() & !others {
                 return;
@@ -512,6 +563,8 @@ impl Engine {
         let mut builder = Builder {
             tree: &mut self.tree,
             input: &self.input,
+            modifiers: self.acted_with.unwrap_or(self.modifiers),
+            wants_focus: &mut self.wants_focus,
             targets: &self.targets,
             behind: &self.behind,
             popups: &mut self.popups,

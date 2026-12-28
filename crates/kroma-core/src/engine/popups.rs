@@ -59,6 +59,10 @@ impl Engine {
                 (true, Some(event))
             }
             _ if top.popup.kind == PopupKind::Dialog => (false, Some(event)),
+            Event::MiddleDown if self.is_outside(Pointer::Mouse) => {
+                self.dismiss_menus();
+                (true, None)
+            }
             Event::Down(pointer) | Event::DownAgain(pointer, _) if self.is_outside(pointer) => {
                 self.dismiss_menus();
                 (true, None)

@@ -1,6 +1,6 @@
 //! What keys mean: movement, typed letters and shortcuts.
 
-use kroma_core::input::{Event, Held, Key, Shortcut};
+use kroma_core::input::{Event, Held, Key, Modifiers, Shortcut};
 use kroma_core::keys::Keys;
 use winit::event::{ElementState, Ime, KeyEvent};
 use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
@@ -23,6 +23,16 @@ pub(crate) fn held(modifiers: ModifiersState) -> Held {
             modifiers.control_key()
         },
     }
+}
+
+/// The same keys for an app that gives them a meaning of its own.
+pub(crate) fn modifiers(held: ModifiersState) -> Modifiers {
+    let mut modifiers = Modifiers::NONE;
+    modifiers.command = is_command(held);
+    modifiers.shift = held.shift_key();
+    // The right Alt key of many keyboards comes as Ctrl and Alt together, and types letters.
+    modifiers.alt = held.alt_key() && (cfg!(target_vendor = "apple") || !held.control_key());
+    modifiers
 }
 
 pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState) -> Asked {
@@ -231,6 +241,7 @@ mod tests {
     fn the_right_alt_key_types_letters_instead_of_giving_commands() {
         let both = ModifiersState::CONTROL | ModifiersState::ALT;
         assert!(!is_command(both));
+        assert_eq!(modifiers(both).alt, cfg!(target_vendor = "apple"));
     }
 
     #[test]

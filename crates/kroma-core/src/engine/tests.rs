@@ -295,7 +295,7 @@ fn an_element_can_follow_the_mouse_and_use_the_wheel() {
         let pad = button(ui, "Pad");
         let place = ui.hovered_at(pad);
         noted.borrow_mut().0 = place;
-        noted.borrow_mut().1 += ui.scrolled(pad);
+        noted.borrow_mut().1 += ui.scrolled(pad).y;
     };
     let mut engine = Engine::new(Theme::dark());
     frame(&mut engine, &mut view);

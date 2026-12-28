@@ -63,6 +63,42 @@ pub struct Held {
     pub word: bool,
 }
 
+/// The keys that are held to give clicks, drags and the wheel another meaning.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct Modifiers {
+    /// Ctrl, or Command on a Mac.
+    pub command: bool,
+    /// Shift.
+    pub shift: bool,
+    /// Alt, or Option on a Mac.
+    pub alt: bool,
+}
+
+impl Modifiers {
+    /// None of them.
+    pub const NONE: Self = Self {
+        command: false,
+        shift: false,
+        alt: false,
+    };
+    /// Only Ctrl, or Command on a Mac.
+    pub const COMMAND: Self = Self {
+        command: true,
+        ..Self::NONE
+    };
+    /// Only Shift.
+    pub const SHIFT: Self = Self {
+        shift: true,
+        ..Self::NONE
+    };
+    /// Only Alt, or Option on a Mac.
+    pub const ALT: Self = Self {
+        alt: true,
+        ..Self::NONE
+    };
+}
+
 /// What a key combination asks a text field to do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -105,6 +141,10 @@ pub enum Event {
     DownAgain(Pointer, u32),
     /// It was let go.
     Up(Pointer),
+    /// The middle mouse button went down where the mouse is.
+    MiddleDown,
+    /// It was let go.
+    MiddleUp,
     /// The pointer left the window, or the system took the touch away.
     Left(Pointer),
     /**
@@ -139,6 +179,8 @@ pub enum Event {
     Dropped(PathBuf),
     /// Other keys are held now than before.
     Held(Held),
+    /// The same for an app that gives them a meaning of its own.
+    Modifiers(Modifiers),
     /// Letters were typed, or put together from several keys.
     Typed(Rc<str>),
     /**
@@ -272,8 +314,15 @@ pub struct Interaction {
     pub dragged: Point,
     /// How far the arrow keys moved it, in logical pixels, if it can be moved.
     pub nudged: Point,
-    /// How far the wheel or a touchpad scrolled over it, if it asks for that. Down is positive.
-    pub scrolled: f32,
+    /**
+        How far the wheel or a touchpad scrolled over it, if it asks for that. Down and right are
+        positive.
+    */
+    pub scrolled: Point,
+    /// How far it was dragged with the middle mouse button, in logical pixels.
+    pub middle_dragged: Point,
+    /// Clicks with the middle mouse button.
+    pub middle_clicks: u32,
     /// How many steps up, or down when negative, the arrow keys asked for.
     pub steps: f32,
     /// A number the keyboard or a screen reader asked for. Infinite means the end of the range.
@@ -316,10 +365,19 @@ impl Contact {
     }
 }
 
+/// What the middle mouse button holds.
+#[derive(Clone, Copy, Debug)]
+struct Middle {
+    id: Id,
+    /// Where it went down, until it leaves that place.
+    rests_at: Option<Point>,
+}
+
 /// Follows every pointer, the keyboard focus and the elements they touch.
 #[derive(Default)]
 pub(crate) struct Input {
     contacts: HashMap<Pointer, Contact>,
+    middle: Option<Middle>,
     interactions: HashMap<Id, Interaction>,
     focus: Option<Id>,
     focus_visible: bool,
@@ -348,12 +406,23 @@ impl Input {
             Event::Down(pointer) => self.down(pointer, 1, targets),
             Event::DownAgain(pointer, times) => self.down(pointer, times, targets),
             Event::Up(pointer) => tapped = self.up(pointer, targets),
+            Event::MiddleDown => {
+                self.middle = self.target_at(Pointer::Mouse, targets).map(|id| Middle {
+                    id,
+                    rests_at: self.position(Pointer::Mouse),
+                });
+            }
+            Event::MiddleUp => self.middle_up(targets),
             Event::Left(pointer) => {
                 self.contacts.remove(&pointer);
+                if pointer == Pointer::Mouse {
+                    self.middle = None;
+                }
             }
             Event::Key { key, down, held } => self.key(key, down, held.shift, targets),
             Event::Blurred => {
                 self.space_held = None;
+                self.middle = None;
                 self.contacts
                     .retain(|pointer, _| *pointer == Pointer::Mouse);
                 for contact in self.contacts.values_mut() {
@@ -380,6 +449,7 @@ impl Input {
             | Event::Dropped(_)
             | Event::Reveal(_)
             | Event::Held(_)
+            | Event::Modifiers(_)
             | Event::Returned
             | Event::Typed(_)
             | Event::Composing(..)
@@ -569,14 +639,22 @@ impl Input {
         let exists = |id: &Id| targets.iter().any(|target| target.id == *id);
         self.focus = self.focus.filter(exists);
         self.space_held = self.space_held.filter(exists);
+        self.middle = self.middle.filter(|middle| exists(&middle.id));
         for contact in self.contacts.values_mut() {
             contact.pressed = contact.pressed.filter(exists);
         }
     }
 
     /// Hands scrolling to an element that uses it for something of its own.
-    pub fn scroll_on(&mut self, id: Id, distance: f32) {
-        self.interact(id).scrolled += distance;
+    pub fn scroll_on(&mut self, id: Id, distance: Point) {
+        let scrolled = &mut self.interact(id).scrolled;
+        scrolled.x += distance.x;
+        scrolled.y += distance.y;
+    }
+
+    /// Whether the user did something that the app's code hasn't seen yet.
+    pub fn has_news(&self) -> bool {
+        !self.interactions.is_empty()
     }
 
     fn interact(&mut self, id: Id) -> &mut Interaction {
@@ -595,7 +673,11 @@ impl Input {
     }
 
     fn moved(&mut self, pointer: Pointer, position: Point, targets: &[Target]) {
-        self.mouse_rests &= pointer != Pointer::Mouse || self.position(pointer) == Some(position);
+        let was_at = self.position(pointer);
+        self.mouse_rests &= pointer != Pointer::Mouse || was_at == Some(position);
+        if let Some(before) = was_at.filter(|_| pointer == Pointer::Mouse) {
+            self.pull_middle(before, position, targets);
+        }
         let contact = self
             .contacts
             .entry(pointer)
@@ -621,6 +703,37 @@ impl Input {
         let dragged = &mut self.interact(id).dragged;
         dragged.x += to.x - from.x;
         dragged.y += to.y - from.y;
+    }
+
+    /// Drags what the middle mouse button holds.
+    fn pull_middle(&mut self, mut before: Point, position: Point, targets: &[Target]) {
+        let Some(middle) = self.middle.as_mut().filter(|_| before != position) else {
+            return;
+        };
+        if let Some(start) = middle.rests_at {
+            if (position.x - start.x).hypot(position.y - start.y) < SHAKE {
+                return;
+            }
+            middle.rests_at = None;
+            before = start;
+        }
+        let id = middle.id;
+        let target = targets.iter().find(|target| target.id == id);
+        let transform = target.map_or(STILL, |target| target.transform);
+        let (from, to) = (transform.undo(before), transform.undo(position));
+        let dragged = &mut self.interact(id).middle_dragged;
+        dragged.x += to.x - from.x;
+        dragged.y += to.y - from.y;
+    }
+
+    fn middle_up(&mut self, targets: &[Target]) {
+        let Some(middle) = self.middle.take() else {
+            return;
+        };
+        let is_on_it = self.target_at(Pointer::Mouse, targets) == Some(middle.id);
+        if is_on_it && middle.rests_at.is_some() {
+            self.interact(middle.id).middle_clicks += 1;
+        }
     }
 
     fn down(&mut self, pointer: Pointer, times: u32, targets: &[Target]) {

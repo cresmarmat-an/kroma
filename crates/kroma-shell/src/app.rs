@@ -489,7 +489,10 @@ impl ApplicationHandler<Message> for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                self.handle(vec![Event::Held(keyboard::held(self.modifiers))]);
+                self.handle(vec![
+                    Event::Held(keyboard::held(self.modifiers)),
+                    Event::Modifiers(keyboard::modifiers(self.modifiers)),
+                ]);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if keyboard::asks_for_menu(&event, self.modifiers) {

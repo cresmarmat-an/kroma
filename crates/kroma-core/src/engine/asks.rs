@@ -68,6 +68,7 @@ impl Engine {
                 self.stale = true;
                 (true, None)
             }
+            Event::Modifiers(modifiers) => (self.hold(modifiers), None),
             Event::CloseAsked if self.watched.closing => {
                 self.news.close_asked = true;
                 self.stale = true;

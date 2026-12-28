@@ -23,6 +23,14 @@ pub(crate) fn translate(event: &WindowEvent, scale: f64, shift: bool) -> Vec<Eve
             ElementState::Released => Event::Up(Pointer::Mouse),
         }],
         WindowEvent::MouseInput {
+            state,
+            button: MouseButton::Middle,
+            ..
+        } => vec![match state {
+            ElementState::Pressed => Event::MiddleDown,
+            ElementState::Released => Event::MiddleUp,
+        }],
+        WindowEvent::MouseInput {
             state: ElementState::Released,
             button: MouseButton::Right,
             ..
@@ -105,6 +113,18 @@ mod tests {
                 Event::Down(finger)
             ]
         );
+    }
+
+    #[test]
+    fn the_middle_button_arrives() {
+        let pressed = |state| WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state,
+            button: MouseButton::Middle,
+        };
+        let translated = |state| translate(&pressed(state), 1.0, false);
+        assert_eq!(translated(ElementState::Pressed), [Event::MiddleDown]);
+        assert_eq!(translated(ElementState::Released), [Event::MiddleUp]);
     }
 
     #[test]

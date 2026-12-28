@@ -79,6 +79,11 @@ impl Response<'_, '_> {
         self.builder.interaction(self.element).double
     }
 
+    /// Whether it was clicked with the middle mouse button, as to close a tab.
+    pub fn middle_clicked(&self) -> bool {
+        self.builder.interaction(self.element).middle_clicks > 0
+    }
+
     /// Shows a few words beside it after the mouse has rested on it. Screen readers say them too.
     pub fn tooltip(self, words: impl AsRef<str>) -> Self {
         self.builder.set_tip(self.element, words.as_ref());
@@ -104,6 +109,28 @@ impl Response<'_, '_> {
     /// Whether it has the keyboard.
     pub fn focused(&self) -> bool {
         self.builder.is_focused(self.element)
+    }
+
+    /**
+        Gives it the keyboard. What a text field holds is selected then, so typing replaces it. Ask
+        for it once, when something opens, and not every time your code runs:
+
+        ```no_run
+        # let (mut searching, mut words) = (false, String::new());
+        # kroma::run("Search", move |ui| {
+        let opens = ui.shortcut("Ctrl+F");
+        searching |= opens;
+        if searching {
+            let mut field = ui.text_field("Search", &mut words);
+            if opens {
+                field.request_focus();
+            }
+        }
+        # });
+        ```
+    */
+    pub fn request_focus(&mut self) {
+        self.builder.request_focus(self.element);
     }
 
     /// Whether the mouse is over it.

@@ -12,7 +12,7 @@ use crate::engine::{Asks, News, WINDOW_MARGIN};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
-use crate::input::{Input, Interaction, Pointer, Roving, Sense, Target};
+use crate::input::{Input, Interaction, Modifiers, Pointer, Roving, Sense, Target};
 use crate::keys::Keys;
 use crate::layout::BoxLayout;
 use crate::look::{Look, line_look};
@@ -29,6 +29,9 @@ use crate::wake::Waker;
 pub struct Builder<'a> {
     pub(crate) tree: &'a mut Tree,
     pub(crate) input: &'a Input,
+    pub(crate) modifiers: Modifiers,
+    /// What the app wants to give the keyboard to.
+    pub(crate) wants_focus: &'a mut Option<Id>,
     pub(crate) targets: &'a [Target],
     /// What popups cover, which can't be hit.
     pub(crate) behind: &'a [Target],
@@ -84,6 +87,8 @@ pub(crate) struct Watched {
     pub closing: bool,
     /// They depend on how large the layout makes them.
     pub sizes: Vec<Id>,
+    /// Whether it matters which keys are held.
+    pub modifiers: bool,
 }
 
 impl Watched {
@@ -93,6 +98,7 @@ impl Watched {
         self.keys.clear();
         self.closing = false;
         self.sizes.clear();
+        self.modifiers = false;
     }
 }
 
@@ -508,6 +514,20 @@ impl Builder<'_> {
         }
     }
 
+    /**
+        Which keys are held, or were held when the user did what the code hears about now. While
+        this is asked, the code runs again whenever they change.
+    */
+    pub fn modifiers(&mut self) -> Modifiers {
+        self.watched.modifiers = true;
+        self.modifiers
+    }
+
+    /// Gives the keyboard to an element, if it takes one and nothing lies over it.
+    pub fn request_focus(&mut self, element: ElementRef) {
+        *self.wants_focus = Some(self.id(element));
+    }
+
     /// Whether an element has the keyboard.
     pub fn is_focused(&self, element: ElementRef) -> bool {
         self.input.focus() == Some(self.id(element))
@@ -547,9 +567,9 @@ impl Builder<'_> {
 
     /**
         How far the wheel or a touchpad scrolled over an element since the last frame, in logical
-        pixels. Down is positive. Nothing around the element scrolls then.
+        pixels. Down and right are positive. Nothing around the element scrolls then.
     */
-    pub fn scrolled(&mut self, element: ElementRef) -> f32 {
+    pub fn scrolled(&mut self, element: ElementRef) -> Point {
         self.watched.wheel.push(self.id(element));
         self.interaction(element).scrolled
     }

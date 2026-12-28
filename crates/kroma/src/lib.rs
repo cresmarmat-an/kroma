@@ -34,6 +34,7 @@ pub use kroma_core::cursor::Cursor;
 pub use kroma_core::fill::Fill;
 pub use kroma_core::geometry::{Area, Insets, Point, Size};
 pub use kroma_core::image::{Image, WrongPixelCount};
+pub use kroma_core::input::Modifiers;
 pub use kroma_core::layout::{Align, Justify, Length};
 pub use kroma_core::look::{Field, Look, State};
 pub use kroma_core::paint::{Painter, TextPlace};

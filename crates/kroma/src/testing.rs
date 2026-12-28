@@ -25,6 +25,7 @@ pub use kroma_core::engine::Asks;
 use kroma_core::engine::{Engine, TIP_DELAY, View, Viewport};
 use kroma_core::geometry::{Area, Insets, Point, Size};
 use kroma_core::id::Id;
+use kroma_core::input::Modifiers;
 /// What the mouse, the keyboard and a finger do.
 pub use kroma_core::input::{Event, Held, Key, Pointer, Shortcut};
 use kroma_core::keys::Keys;
@@ -247,6 +248,27 @@ impl Tester {
             Point::new(start.x + x, start.y + y),
         )]);
         self.release();
+        Ok(())
+    }
+
+    /// Holds keys such as Shift down until the next call. [`Modifiers::NONE`] lets go of them.
+    pub fn hold(&mut self, modifiers: Modifiers) {
+        let held = Held {
+            shift: modifiers.shift,
+            word: modifiers.command,
+        };
+        self.send(&[Event::Held(held), Event::Modifiers(modifiers)]);
+    }
+
+    /// Drags something with the middle mouse button, in logical pixels.
+    pub fn middle_drag(&mut self, label: &str, x: f32, y: f32) -> Result<(), TestError> {
+        let start = self.area(label)?.center();
+        self.hover(label)?;
+        self.send(&[
+            Event::MiddleDown,
+            Event::Moved(Pointer::Mouse, Point::new(start.x + x, start.y + y)),
+            Event::MiddleUp,
+        ]);
         Ok(())
     }
 

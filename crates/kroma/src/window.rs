@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use kroma_core::input::Modifiers;
 use kroma_core::keys::Keys;
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
@@ -25,6 +26,28 @@ impl Ui<'_, '_> {
             Ok(keys) => self.builder.pressed_keys(keys),
             Err(error) => panic!("{error}"),
         }
+    }
+
+    /**
+        Which of Ctrl, Shift and Alt the user holds, for a click, a drag or the wheel that means
+        something else then. On a Mac, `command` is the Command key.
+
+        ```no_run
+        # let mut picked = std::collections::BTreeSet::new();
+        # kroma::run("Files", move |ui| {
+        for name in ["Letter", "Photo"] {
+            if ui.leaf(name).selected(picked.contains(name)).clicked() {
+                if !ui.modifiers().command {
+                    picked.clear();
+                }
+                picked.insert(name);
+            }
+        }
+        # });
+        ```
+    */
+    pub fn modifiers(&mut self) -> Modifiers {
+        self.builder.modifiers()
     }
 
     /**
