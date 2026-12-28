@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use kroma_core::image::Image;
 use kroma_core::paint::{Drawing, Primitive};
 use kroma_core::shader::Texture;
+use kroma_core::style::Blend;
 
 use crate::gpu::{Gpu, wait};
 use crate::pipeline::{Pipeline, Stage, binding, create, texture};
@@ -41,7 +42,7 @@ impl TextureId {
 pub(crate) struct Shades {
     parts: Option<Parts>,
     /// Each program, or what is wrong with it.
-    programs: HashMap<u64, Result<wgpu::RenderPipeline, String>>,
+    programs: HashMap<(u64, Blend), Result<wgpu::RenderPipeline, String>>,
     grids: Grids,
     complaints: Vec<String>,
 }
@@ -72,6 +73,7 @@ impl Shades {
             let Drawing::Shade { shader, inputs, .. } = &primitive.drawing else {
                 continue;
             };
+            let blend = primitive.blend;
             let parts = self.parts.get_or_insert_with(|| Parts::new(gpu, pipeline));
             for (name, texture) in inputs.textures() {
                 match texture {
@@ -85,10 +87,10 @@ impl Shades {
             }
             let made = self
                 .programs
-                .entry(program_of(shader, inputs))
+                .entry((program_of(shader, inputs), blend))
                 .or_insert_with(|| {
-                    source::write(shader.code(), inputs)
-                        .and_then(|code| compile(gpu, pipeline, parts, shader.code(), &code))
+                    source::write(shader, inputs)
+                        .and_then(|code| compile(gpu, pipeline, parts, shader.code(), &code, blend))
                 });
             if let Err(complaint) = made {
                 self.complaints
@@ -98,12 +100,12 @@ impl Shades {
     }
 
     /// Whether a program of this frame has a mistake in it.
-    pub fn is_broken(&self, program: u64) -> bool {
-        !matches!(self.programs.get(&program), Some(Ok(_)))
+    pub fn is_broken(&self, program: u64, blend: Blend) -> bool {
+        !matches!(self.programs.get(&(program, blend)), Some(Ok(_)))
     }
 
-    pub fn program(&self, program: u64) -> Option<&wgpu::RenderPipeline> {
-        self.programs.get(&program)?.as_ref().ok()
+    pub fn program(&self, program: u64, blend: Blend) -> Option<&wgpu::RenderPipeline> {
+        self.programs.get(&(program, blend))?.as_ref().ok()
     }
 
     /// What is wrong with the programs of this frame.
@@ -123,12 +125,16 @@ impl Shades {
         gpu.queue.write_buffer(&parts.blocks, 0, &blocks.bytes);
     }
 
-    /// Everything one program reads, besides what Kroma's own reads.
+    /**
+        Everything one program reads, besides what Kroma's own reads. `backdrop` is what was drawn
+        behind it, if anything looks at that.
+    */
     pub fn bind<'a>(
         &'a self,
         gpu: &Gpu,
         block: &Block,
         picture: impl Fn(u64) -> Option<&'a wgpu::TextureView>,
+        backdrop: Option<&'a wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
         let parts = self.parts.as_ref()?;
         let part = |(offset, size): (u64, u64)| {
@@ -148,7 +154,10 @@ impl Shades {
         });
         let resources = [part(block.frame), part(block.values)]
             .into_iter()
-            .chain(views);
+            .chain(views)
+            .chain([wgpu::BindingResource::TextureView(
+                backdrop.unwrap_or(&parts.nothing),
+            )]);
         let entries: Vec<wgpu::BindGroupEntry> = (0..)
             .zip(resources)
             .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
@@ -172,7 +181,7 @@ impl Parts {
         };
         let types = [numbers; 2]
             .into_iter()
-            .chain([texture(true); MOST_TEXTURES]);
+            .chain([texture(true); MOST_TEXTURES + 1]);
         let entries: Vec<wgpu::BindGroupLayoutEntry> = (0..)
             .zip(types)
             .map(|(index, ty)| wgpu::BindGroupLayoutEntry {
@@ -214,6 +223,7 @@ fn compile(
     parts: &Parts,
     own: &str,
     whole: &str,
+    blend: Blend,
 ) -> Result<wgpu::RenderPipeline, String> {
     let device = &gpu.device;
     let mistakes = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -233,7 +243,7 @@ fn compile(
         place: "kroma_place",
         paint: "kroma_paint",
     };
-    let program = create(device, &stage, &parts.layout, pipeline.format);
+    let program = create(device, &stage, &parts.layout, pipeline.format, blend);
     let refused = wait(refusals.pop());
     match wait(mistakes.pop()).or(refused) {
         Some(error) => Err(error.to_string()),

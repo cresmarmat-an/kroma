@@ -8,6 +8,7 @@ use kroma_core::geometry::{Area, Point};
 use kroma_core::paint::{Drawing, Primitive, Shape};
 use kroma_core::path::{Path, Stroke};
 use kroma_core::shader::{Inputs, Shader};
+use kroma_core::style::Blend;
 use kroma_core::text::{ShapedText, TextEngine};
 
 use crate::atlas::{Atlas, Full, GlyphKey, SHIFTS, Spot};
@@ -33,6 +34,9 @@ enum Kind {
     Shade = 6,
 }
 
+/// Physical pixels around what a program looks at that are kept too, for smooth edges.
+const CAPTURE_MARGIN: f32 = 4.0;
+
 /// The shader gets the kind and the course of the gradient in one number, this far apart.
 const COURSE_STEP: f32 = 8.0;
 
@@ -43,6 +47,8 @@ pub(crate) struct Batch {
     pub picture: Option<u64>,
     /// Whether it needs the full version of the GPU program.
     pub rich: bool,
+    /// How it mixes with what is behind it.
+    pub blend: Blend,
     /// Which block a program of the app reads, if it is one that draws.
     pub shade: Option<usize>,
     pub instances: Range<u32>,
@@ -55,6 +61,12 @@ pub(crate) struct Batches {
     pub batches: Vec<Batch>,
     pub gradients: Gradients,
     pub blocks: Blocks,
+    /// Before which batches the picture so far is kept, for programs that look behind them.
+    pub captures: Vec<usize>,
+    /// The part of the window that those look at.
+    pub looked_at: Option<Area>,
+    /// What was drawn since it was last kept, or nothing if it never was.
+    fresh: Option<Vec<Area>>,
 }
 
 /// One thing to draw. Lengths are physical pixels, before it is turned.
@@ -118,6 +130,7 @@ struct Place {
     clip_space: Space,
     window: Area,
     scale: f32,
+    blend: Blend,
 }
 
 impl Place {
@@ -131,6 +144,7 @@ impl Place {
             clip_space,
             window,
             scale,
+            blend: primitive.blend,
         }
     }
 
@@ -169,6 +183,9 @@ impl Batches {
         self.batches.clear();
         self.gradients.clear();
         self.blocks.clear();
+        self.captures.clear();
+        self.fresh = None;
+        self.looked_at = None;
         for (done, primitive) in primitives.iter().enumerate() {
             let (bytes, batches) = (self.bytes.len(), self.batches.len());
             let last = self.batches.last().cloned();
@@ -176,6 +193,7 @@ impl Batches {
                 // Half of a text may be in the lists already.
                 self.bytes.truncate(bytes);
                 self.batches.truncate(batches);
+                self.captures.retain(|&capture| capture <= batches);
                 if let (Some(batch), Some(before)) = (self.batches.last_mut(), last) {
                     *batch = before;
                 }
@@ -228,6 +246,7 @@ impl Batches {
                 let paint = Paint::picture(place.space.area(*area), *opacity);
                 self.mask(path, None, Ink::Picture(paint, image.id()), &place, tools)?;
             }
+            Drawing::Capture { area, reach } => self.capture(*area, *reach, &place),
             Drawing::Shade {
                 path,
                 shader,
@@ -236,7 +255,10 @@ impl Batches {
                 opacity,
             } => {
                 let area = inputs.area().unwrap_or_else(|| path.bounds());
-                let ink = if tools.shades.is_broken(program_of(shader, inputs)) {
+                let ink = if tools
+                    .shades
+                    .is_broken(program_of(shader, inputs), place.blend)
+                {
                     Ink::Paint(self.gradients.paint(&BROKEN.into(), || area, &place.space))
                 } else {
                     let block = self.shade(shader, inputs, area, &place, *time);
@@ -247,6 +269,36 @@ impl Batches {
             }
         }
         Ok(())
+    }
+
+    /// Keeps the picture so far, unless nothing changed since the last time where it matters.
+    fn capture(&mut self, area: Area, reach: f32, place: &Place) {
+        let around = place.space.on_screen(place.space.area(area));
+        // A look into the distance ends at the edge of the window.
+        let most = place.window.width.max(place.window.height);
+        let around = around.grow((reach * place.space.zoom).min(most) + CAPTURE_MARGIN);
+        let around = around.intersect(place.window);
+        if around.width <= 0.0 || around.height <= 0.0 {
+            return;
+        }
+        let is_there = |areas: &Vec<Area>| {
+            !areas.iter().any(|area| {
+                let both = area.intersect(around);
+                both.width > 0.0 && both.height > 0.0
+            })
+        };
+        let before = self.looked_at.unwrap_or(around);
+        let ends = |area: Area| {
+            [
+                Point::new(area.x, area.y),
+                Point::new(area.right(), area.bottom()),
+            ]
+        };
+        self.looked_at = Some(Area::around([ends(before), ends(around)].as_flattened()));
+        if !self.fresh.as_ref().is_some_and(is_there) {
+            self.captures.push(self.batches.len());
+            self.fresh = Some(Vec::new());
+        }
     }
 
     fn shade(
@@ -373,6 +425,11 @@ impl Batches {
         if area.width <= 0.0 || area.height <= 0.0 || clip.width <= 0.0 || clip.height <= 0.0 {
             return;
         }
+        if let Some(fresh) = &mut self.fresh {
+            let reach = instance.blur * 1.5 + 1.0;
+            let shown = place.space.on_screen(area.grow(reach));
+            fresh.push(shown.intersect(place.clip_space.on_screen(clip)));
+        }
         let index = (self.bytes.len() as u64 / INSTANCE_BYTES) as u32;
         let [a, b, c] = paint.details;
         let frame = paint.frame;
@@ -408,8 +465,11 @@ impl Batches {
             Reads::Block(block) => (None, Some(block)),
         };
         // Whatever reads no picture fits in any batch, and the full version draws plain things too.
+        let was_kept = self.captures.last() == Some(&self.batches.len());
         let fits = |last: &Batch| {
-            last.shade == shade
+            !was_kept
+                && last.blend == place.blend
+                && last.shade == shade
                 && (reads == Reads::Nothing || last.picture == picture)
                 && (!rich || last.rich)
         };
@@ -418,6 +478,7 @@ impl Batches {
             _ => self.batches.push(Batch {
                 picture,
                 rich,
+                blend: place.blend,
                 shade,
                 instances: index..index + 1,
             }),
@@ -517,6 +578,7 @@ mod tests {
                 radius: 0.0,
                 transform: STILL,
             },
+            blend: Blend::Normal,
         };
         Place::new(&primitive, SCREEN)
     }
@@ -542,6 +604,7 @@ mod tests {
         let batch = |picture, rich, instances| Batch {
             picture,
             rich,
+            blend: Blend::Normal,
             shade: None,
             instances,
         };
@@ -590,6 +653,35 @@ mod tests {
             Reads::Nothing,
         );
         assert!(batches.batches.is_empty());
+    }
+
+    #[test]
+    fn glass_beside_glass_shares_one_picture_of_what_is_behind() {
+        let screen = Screen {
+            scale: 1.0,
+            window: Area::new(0.0, 0.0, 200.0, 100.0),
+        };
+        let place = Place {
+            window: screen.window,
+            clip: screen.window,
+            ..place(AREA)
+        };
+        let mut batches = Batches::default();
+        let (left, right) = (
+            Area::new(10.0, 10.0, 60.0, 60.0),
+            Area::new(120.0, 10.0, 60.0, 60.0),
+        );
+        for area in [left, right, left] {
+            batches.capture(area, 10.0, &place);
+            batches.push(&instance(Kind::Shape, area), &place, Reads::Nothing);
+        }
+        // What is drawn on the left only matters to what looks at the left again.
+        assert_eq!(batches.captures, [0, 1]);
+        assert_eq!(batches.batches.len(), 2);
+        let seen = batches.looked_at.expect("something looks behind");
+        assert!(seen.x <= 0.1 && seen.right() >= 190.0);
+        batches.capture(Area::new(500.0, 0.0, 10.0, 10.0), 0.0, &place);
+        assert_eq!(batches.captures.len(), 2, "that is outside the window");
     }
 
     #[test]

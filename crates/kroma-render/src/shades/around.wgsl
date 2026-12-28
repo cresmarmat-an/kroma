@@ -56,7 +56,14 @@ struct kroma_Corner {
     @location(2) place: vec2f,
     @location(3) mask_place: vec2f,
     @location(4) clip_pixel: vec2f,
+    // What the shape is stretched over, and how it is turned.
+    @location(5) @interpolate(flat) frame: vec4f,
+    @location(6) @interpolate(flat) turn: vec4f,
 }
+
+// The same for whatever the app's program calls.
+var<private> kroma_onto: vec4f;
+var<private> kroma_turn: vec4f;
 
 @vertex
 fn kroma_place(@builtin(vertex_index) index: u32, instance: kroma_Instance) -> kroma_Corner {
@@ -76,6 +83,8 @@ fn kroma_place(@builtin(vertex_index) index: u32, instance: kroma_Instance) -> k
     out.clip = instance.clip;
     out.details = vec2f(instance.course.w, instance.fill_from.a);
     out.place = (pixel - instance.frame.xy) / max(instance.frame.zw, vec2f(0.001));
+    out.frame = instance.frame;
+    out.turn = instance.turn;
     out.mask_place = mix(instance.source.xy, instance.source.zw, share);
     out.clip_pixel =
         vec2f(moved.x * back.x + moved.y * back.y, moved.y * back.x - moved.x * back.y);
@@ -99,6 +108,8 @@ fn kroma_paint(in: kroma_Corner) -> @location(0) vec4f {
     if covered <= 0.0 {
         return vec4f(0.0);
     }
+    kroma_onto = in.frame;
+    kroma_turn = in.turn;
     let basics = kroma_frame.basics;
     var spot: Spot;
     spot.place = in.place;

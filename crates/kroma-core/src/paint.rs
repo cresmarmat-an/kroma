@@ -12,7 +12,7 @@ use crate::look::{Field, State};
 use crate::path::{Path, Stroke};
 use crate::rich::{Paint, Part, Rich};
 use crate::shader::{Inputs, Shader};
-use crate::style::{Border, Shadow, Visual};
+use crate::style::{Blend, Border, Shadow, Visual};
 use crate::text::{CUT, Piece, ShapedText, TextCache, TextEngine, TextSpec};
 use crate::transform::{STILL, Transform};
 
@@ -78,6 +78,16 @@ pub enum Drawing {
         /// 0 is invisible and 1 is solid.
         opacity: f32,
     },
+    /**
+        Nothing to see. What was drawn so far is kept, for programs after this that look at what is
+        behind them.
+    */
+    Capture {
+        /// The part they look at.
+        area: Area,
+        /// How far around it they look, in logical pixels.
+        reach: f32,
+    },
     /// A shape of any form that a program of the app fills.
     Shade {
         /// The form.
@@ -120,6 +130,8 @@ pub struct Primitive {
     pub transform: Transform,
     /// Where it may show.
     pub clip: Clip,
+    /// How it mixes with what is behind it.
+    pub blend: Blend,
 }
 
 /// Where text sits in an area that is larger than it.
@@ -149,6 +161,9 @@ pub struct Painter<'a> {
     pub(crate) part: Option<&'a Part>,
     pub(crate) clip: Clip,
     pub(crate) opacity: f32,
+    pub(crate) blend: Blend,
+    /// The control's own style, and how much it blurs what is behind it.
+    pub(crate) glass: Option<(&'a Visual, f32)>,
     pub(crate) transform: Transform,
     pub(crate) pixel: f32,
     /// Seconds since the app started.
@@ -242,8 +257,23 @@ impl Painter<'_> {
         }
     }
 
-    /// Draws the shadow, background and border of a finished style.
+    /**
+        Draws the shadow, background and border of a finished style. For the control's own one, it
+        also blurs what is behind it, if [`Style::backdrop_blur`](crate::style::Style::backdrop_blur)
+        asks for that.
+    */
     pub fn panel(&mut self, area: Area, visual: &Visual) {
+        let glass = self
+            .glass
+            .filter(|(own, blur)| std::ptr::eq(*own, visual) && *blur > 0.0);
+        if let Some((_, blur)) = glass {
+            // Glass doesn't show its own shadow, so what is behind is kept before that is drawn.
+            self.capture(area, blur * BLUR_REACH);
+            self.shadow(area, visual.radius, visual.shadow);
+            self.frost(area, visual.radius, blur);
+            self.shape(area, visual.radius, &visual.fill, visual.border, 0.0);
+            return;
+        }
         self.shadow(area, visual.radius, visual.shadow);
         self.shape(area, visual.radius, &visual.fill, visual.border, 0.0);
     }
@@ -694,6 +724,14 @@ impl Painter<'_> {
         ```
     */
     pub fn shade(&mut self, path: &Path, shader: &Shader, inputs: Inputs) {
+        if shader.looks_behind() {
+            // It may look anywhere, so all of the window is kept.
+            self.capture(path.bounds(), f32::INFINITY);
+        }
+        self.push_shade(path, shader, inputs);
+    }
+
+    fn push_shade(&mut self, path: &Path, shader: &Shader, inputs: Inputs) {
         self.push(Drawing::Shade {
             path: path.clone(),
             shader: shader.clone(),
@@ -701,6 +739,29 @@ impl Painter<'_> {
             time: if shader.is_moving() { self.time } else { 0.0 },
             opacity: self.opacity,
         });
+    }
+
+    /**
+        Fills an area with round corners with what is behind it, blurred like frosted glass. `blur`
+        is how wide a sharp edge gets, in logical pixels. Draw a see-through color over it to tint
+        the glass. For glass of any form, or glass that bends the light, use [`Painter::shade`].
+    */
+    pub fn backdrop_blur(&mut self, area: Area, radius: f32, blur: f32) {
+        self.capture(area, blur * BLUR_REACH);
+        self.frost(area, radius, blur);
+    }
+
+    fn frost(&mut self, area: Area, radius: f32, blur: f32) {
+        thread_local! {
+            static FROST: Shader = Shader::new(FROST_CODE);
+        }
+        let path = Path::rounded(area, [radius; 4]);
+        let shader = FROST.with(Clone::clone);
+        self.push_shade(&path, &shader, Inputs::new().set("blur", blur));
+    }
+
+    fn capture(&mut self, area: Area, reach: f32) {
+        self.push(Drawing::Capture { area, reach });
     }
 
     /// Turns everything `draw` draws clockwise around a point.
@@ -728,6 +789,13 @@ impl Painter<'_> {
         self.opacity *= opacity;
         draw(self);
         self.opacity = outside;
+    }
+
+    /// Mixes everything `draw` draws with what is behind it in another way than lying on top.
+    pub fn blended(&mut self, blend: Blend, draw: impl FnOnce(&mut Self)) {
+        let outside = std::mem::replace(&mut self.blend, blend);
+        draw(self);
+        self.blend = outside;
     }
 
     /**
@@ -785,9 +853,17 @@ impl Painter<'_> {
             drawing,
             transform: self.transform,
             clip: self.clip,
+            blend: self.blend,
         });
     }
 }
+
+/// What fills an area with what is behind it.
+const FROST_CODE: &str = "fn shade(spot: Spot) -> vec4f {
+    return backdrop_soft(spot.place, values.blur);
+}";
+/// How far around itself a blurred spot is mixed from, for a blur of 1.
+const BLUR_REACH: f32 = 2.0;
 
 /// Width of the caret in a text field, in logical pixels.
 pub(crate) const CARET_WIDTH: f32 = 1.5;

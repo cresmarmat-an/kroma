@@ -1,5 +1,9 @@
 //! The GPU program that draws everything, in a small and a full version.
 
+use std::collections::HashMap;
+
+use kroma_core::style::Blend;
+
 use crate::batch::INSTANCE_BYTES;
 
 /// The program, and the shape of what it reads.
@@ -7,11 +11,14 @@ pub(crate) struct Pipeline {
     layout: wgpu::PipelineLayout,
     pub format: wgpu::TextureFormat,
     plain: wgpu::RenderPipeline,
-    /// The version that can draw everything. It is only made once something asks for it.
-    rich: Option<wgpu::RenderPipeline>,
+    /// The other versions, which are only made once something asks for them.
+    others: HashMap<Version, wgpu::RenderPipeline>,
     pub bindings: wgpu::BindGroupLayout,
     pub sampler: wgpu::Sampler,
 }
+
+/// Whether a version can draw everything, and how it mixes that with what is there.
+pub(crate) type Version = (bool, Blend);
 
 const PLAIN: &str = concat!(
     include_str!("shader/shared.wgsl"),
@@ -59,7 +66,7 @@ impl Pipeline {
             bind_group_layouts: &[Some(&bindings)],
             immediate_size: 0,
         });
-        let plain = own(device, PLAIN, &layout, format);
+        let plain = own(device, PLAIN, &layout, format, Blend::Normal);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("kroma"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -71,23 +78,26 @@ impl Pipeline {
             layout,
             format,
             plain,
-            rich: None,
+            others: HashMap::new(),
             bindings,
             sampler,
         }
     }
 
-    /// Gets the version that draws everything ready.
-    pub fn prepare_rich(&mut self, device: &wgpu::Device) {
-        if self.rich.is_none() {
-            let rich = own(device, RICH, &self.layout, self.format);
-            self.rich = Some(rich);
+    /// Gets a version ready.
+    pub fn prepare(&mut self, device: &wgpu::Device, version: Version) {
+        let (rich, blend) = version;
+        if version == Version::default() || self.others.contains_key(&version) {
+            return;
         }
+        let source = if rich { RICH } else { PLAIN };
+        let made = own(device, source, &self.layout, self.format, blend);
+        self.others.insert(version, made);
     }
 
-    /// The version for a batch. A rich one has to be prepared first.
-    pub fn version(&self, rich: bool) -> &wgpu::RenderPipeline {
-        self.rich.as_ref().filter(|_| rich).unwrap_or(&self.plain)
+    /// The version for a batch. All but the first have to be prepared.
+    pub fn version(&self, version: Version) -> &wgpu::RenderPipeline {
+        self.others.get(&version).unwrap_or(&self.plain)
     }
 }
 
@@ -97,6 +107,7 @@ fn own(
     source: &'static str,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    blend: Blend,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("kroma"),
@@ -107,7 +118,7 @@ fn own(
         place: "place",
         paint: "paint",
     };
-    create(device, &stage, layout, format)
+    create(device, &stage, layout, format, blend)
 }
 
 /// Code for the GPU, and which of its functions do the work.
@@ -125,6 +136,7 @@ pub(crate) fn create(
     stage: &Stage,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    blend: Blend,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("kroma"),
@@ -151,13 +163,32 @@ pub(crate) fn create(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                blend: Some(mixing(blend)),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
         cache: None,
     })
+}
+
+/// How the GPU mixes a color with the one that is there. Both are multiplied by their opacity.
+fn mixing(blend: Blend) -> wgpu::BlendState {
+    use wgpu::BlendFactor::{Dst, One, OneMinusSrc, OneMinusSrcAlpha};
+    let add = |src_factor, dst_factor| wgpu::BlendComponent {
+        src_factor,
+        dst_factor,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: match blend {
+            Blend::Multiply => add(Dst, OneMinusSrcAlpha),
+            Blend::Screen => add(One, OneMinusSrc),
+            Blend::Add => add(One, One),
+            _ => add(One, OneMinusSrcAlpha),
+        },
+        alpha: add(One, OneMinusSrcAlpha),
+    }
 }
 
 /// A picture is read with smoothing between its pixels. A list of numbers is not.

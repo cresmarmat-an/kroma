@@ -29,7 +29,7 @@ use crate::paint::{CARET_WIDTH, Clip, Own, Painter, Primitive, SELECTION_OPACITY
 use crate::popup::Popups;
 use crate::scroll::Scrolls;
 use crate::semantics::{Role, SemanticNode};
-use crate::style::Visual;
+use crate::style::{Behind, Blend, Visual};
 use crate::text::{TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 use crate::transform::STILL;
@@ -1043,6 +1043,9 @@ impl Engine {
             }
             painter.own = own_label(node, focused && *active);
             painter.part = element.part.as_ref();
+            let behind = Behind::of(&element.style, hover_amount, press_amount, element.disabled);
+            painter.blend = behind.blend;
+            painter.glass = Some((&visual, behind.blur));
             element.look.draw(&mut painter, &state);
             if state.focused && !element.look.draws_focus() && element.sense != Sense::Read {
                 painter.clip = place.clip.unwrap_or(window);
@@ -1095,6 +1098,8 @@ impl Brush<'_> {
             part: None,
             clip: place.clip.unwrap_or(window),
             opacity: place.opacity,
+            blend: Blend::Normal,
+            glass: None,
             transform: place.transform,
             pixel: self.pixel,
             time: self.time,

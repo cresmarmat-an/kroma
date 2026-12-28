@@ -29,6 +29,12 @@ use crate::image::Image;
     - `pixel`: the size of one physical pixel, in logical ones.
     - `time`: seconds since the app started, for a [`Shader::moving`] one.
 
+    A program can also look at what was drawn behind its shape, for glass that bends the light:
+
+    - `backdrop(spot.place)` is the color behind that place, as a `vec4f`.
+    - `backdrop_soft(spot.place, 12.0)` is the same, blurred. The number is how wide a sharp edge
+      gets, in logical pixels.
+
     Everything else comes from [`Inputs`]. A mistake in the program never ends the app: it is
     printed with its line, and the shape is filled with a loud pink until it is gone.
 */
@@ -37,6 +43,7 @@ pub struct Shader {
     code: Arc<str>,
     key: u64,
     moves: bool,
+    looks_behind: bool,
 }
 
 impl Shader {
@@ -47,6 +54,7 @@ impl Shader {
         code.hash(&mut hasher);
         Self {
             key: hasher.finish(),
+            looks_behind: looks_behind(&code),
             code,
             moves: false,
         }
@@ -74,10 +82,37 @@ impl Shader {
         self.key
     }
 
+    /// Whether it uses what was drawn behind its shape.
+    pub fn looks_behind(&self) -> bool {
+        self.looks_behind
+    }
+
     /// Whether it uses the time.
     pub fn is_moving(&self) -> bool {
         self.moves
     }
+}
+
+/// The names a program calls to see what is behind it.
+const BACKDROP: [&str; 2] = ["backdrop", "backdrop_soft"];
+
+/// Whether a program calls one of those, and hasn't got one of its own.
+fn looks_behind(code: &str) -> bool {
+    let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
+    let calls = |name: &str| {
+        code.match_indices(name).any(|(at, _)| {
+            let is_whole = !code[..at].ends_with(is_letter);
+            is_whole && code[at + name.len()..].trim_start().starts_with('(')
+        })
+    };
+    let makes = |name: &str| {
+        let mut functions = code.match_indices("fn ");
+        functions.any(|(at, _)| {
+            let rest = code[at + 3..].trim_start().strip_prefix(name);
+            rest.is_some_and(|rest| !rest.starts_with(is_letter))
+        })
+    };
+    BACKDROP.iter().any(|name| calls(name)) && !BACKDROP.iter().any(|name| makes(name))
 }
 
 /**

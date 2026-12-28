@@ -1,12 +1,15 @@
 //! Draws a scene into any texture.
 
+use std::ops::Range;
+
 use kroma_core::geometry::Area;
 use kroma_core::paint::{Drawing, Primitive};
 use kroma_core::text::TextEngine;
 
 use crate::Scene;
 use crate::atlas::{Atlas, Full};
-use crate::batch::{Batches, INSTANCE_BYTES, Screen, Stuck, Tools};
+use crate::backdrop::Backdrop;
+use crate::batch::{Batch, Batches, INSTANCE_BYTES, Screen, Stuck, Tools};
 use crate::gpu::Gpu;
 use crate::pictures::Pictures;
 use crate::pipeline::{Pipeline, UNIFORM_BYTES};
@@ -24,6 +27,7 @@ pub(crate) struct Renderer {
     pictures: Pictures,
     shades: Shades,
     batches: Batches,
+    backdrop: Backdrop,
 }
 
 /// Room for this many things before the buffer has to grow.
@@ -47,6 +51,7 @@ impl Renderer {
             pictures: Pictures::default(),
             shades: Shades::default(),
             batches: Batches::default(),
+            backdrop: Backdrop::default(),
             gpu,
         }
     }
@@ -63,7 +68,20 @@ impl Renderer {
             scale: scene.scale,
             window: Area::new(0.0, 0.0, width as f32, height as f32),
         };
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let window = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let looks_behind = scene
+            .primitives
+            .iter()
+            .any(|primitive| matches!(primitive.drawing, Drawing::Capture { .. }));
+        // A window can't be looked at while it is drawn, so such a frame is made beside it.
+        let view = if looks_behind {
+            let (device, pipeline) = (&self.gpu.device, &self.pipeline);
+            self.backdrop
+                .begin(device, &pipeline.sampler, pipeline.format, target.size())
+        } else {
+            self.backdrop.rest();
+            window.clone()
+        };
         let mut rest = scene.primitives;
         let mut load = wgpu::LoadOp::Clear(clear_color(scene));
         loop {
@@ -76,6 +94,19 @@ impl Renderer {
                 break;
             }
         }
+        if looks_behind {
+            let mut encoder = self.encoder();
+            self.backdrop.show(&mut encoder, &window);
+            self.gpu.queue.submit([encoder.finish()]);
+        }
+    }
+
+    fn encoder(&self) -> wgpu::CommandEncoder {
+        self.gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("kroma"),
+            })
     }
 
     /// What is wrong with the app's own programs in the last frame.
@@ -83,51 +114,68 @@ impl Renderer {
         self.shades.complaints()
     }
 
-    /// Draws the lists as they are.
+    /// Draws the lists as they are, and keeps the picture so far wherever they say so.
     fn round(&mut self, view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) {
-        if self.batches.batches.iter().any(|batch| batch.rich) {
-            self.pipeline.prepare_rich(&self.gpu.device);
+        for batch in &self.batches.batches {
+            self.pipeline
+                .prepare(&self.gpu.device, (batch.rich, batch.blend));
         }
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("kroma"),
-            });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kroma"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..wgpu::RenderPassDescriptor::default()
-            });
-            pass.set_vertex_buffer(0, self.instances.slice(..));
-            for batch in &self.batches.batches {
-                pass.set_pipeline(self.pipeline.version(batch.rich));
-                pass.set_bind_group(0, &self.bind(batch.picture), &[]);
-                if let Some(index) = batch.shade {
-                    let block = &self.batches.blocks.list[index];
-                    let group = self
-                        .shades
-                        .bind(&self.gpu, block, |id| self.pictures.view(id));
-                    let Some((program, group)) = self.shades.program(block.program).zip(group)
-                    else {
-                        continue;
-                    };
-                    pass.set_pipeline(program);
-                    pass.set_bind_group(1, &group, &[]);
-                }
-                pass.draw(0..4, batch.instances.clone());
-            }
+        let mut encoder = self.encoder();
+        let (mut start, mut load) = (0, load);
+        let part = self.batches.looked_at.unwrap_or_default();
+        for &end in &self.batches.captures {
+            self.pass(&mut encoder, view, load, start..end);
+            self.backdrop.capture(&mut encoder, part);
+            (start, load) = (end, wgpu::LoadOp::Load);
         }
+        self.pass(&mut encoder, view, load, start..self.batches.batches.len());
         self.gpu.queue.submit([encoder.finish()]);
+    }
+
+    /// Draws some of the batches.
+    fn pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+        batches: Range<usize>,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("kroma"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..wgpu::RenderPassDescriptor::default()
+        });
+        pass.set_vertex_buffer(0, self.instances.slice(..));
+        for batch in &self.batches.batches[batches] {
+            self.draw_batch(&mut pass, batch);
+        }
+    }
+
+    fn draw_batch(&self, pass: &mut wgpu::RenderPass, batch: &Batch) {
+        pass.set_pipeline(self.pipeline.version((batch.rich, batch.blend)));
+        pass.set_bind_group(0, &self.bind(batch.picture), &[]);
+        if let Some(index) = batch.shade {
+            let block = &self.batches.blocks.list[index];
+            let picture = |id| self.pictures.view(id);
+            let group = self
+                .shades
+                .bind(&self.gpu, block, picture, self.backdrop.view());
+            let program = self.shades.program(block.program, batch.blend);
+            let Some((program, group)) = program.zip(group) else {
+                return;
+            };
+            pass.set_pipeline(program);
+            pass.set_bind_group(1, &group, &[]);
+        }
+        pass.draw(0..4, batch.instances.clone());
     }
 
     fn load_pictures(&mut self, primitives: &[Primitive]) {

@@ -8,6 +8,8 @@ use kroma_core::shader::{Inputs, Number, Shader, Texture};
 use super::MOST_TEXTURES;
 
 const AROUND: &str = include_str!("around.wgsl");
+/// What a program can use to see what is behind it. Only one that does gets this.
+const BEHIND: &str = include_str!("behind.wgsl");
 /// The first place in the bindings that a picture has.
 const FIRST_TEXTURE: usize = 2;
 
@@ -33,9 +35,17 @@ fn kind(value: &Number) -> &'static str {
 }
 
 /// The whole program. The app's code comes first, so its lines keep their numbers.
-pub(super) fn write(own: &str, inputs: &Inputs) -> Result<String, String> {
+pub(super) fn write(shader: &Shader, inputs: &Inputs) -> Result<String, String> {
     check_names(inputs)?;
-    let mut code = format!("{own}\n{AROUND}");
+    let mut code = format!("{}\n{AROUND}", shader.code());
+    // A picture of the app may have the same name, and then that is what the program means.
+    let textures = inputs.textures().iter();
+    let is_free = !textures
+        .map(|(name, _)| *name)
+        .any(|name| name == "backdrop");
+    if shader.looks_behind() && is_free {
+        code.push_str(BEHIND);
+    }
     // Writing into a text never fails.
     let _ = write_inputs(&mut code, inputs);
     Ok(code)
@@ -167,15 +177,18 @@ mod tests {
     #[test]
     fn names_that_can_not_be_used_are_refused() {
         for name in ["", "two words", "1st", "kroma_window", "a-b"] {
-            assert!(write("", &Inputs::new().set(name, 1.0)).is_err(), "{name}");
+            assert!(
+                write(&Shader::new(""), &Inputs::new().set(name, 1.0)).is_err(),
+                "{name}"
+            );
         }
         let twice = Inputs::new().set("one", 1.0).set("one", 2.0);
-        assert!(write("", &twice).is_err());
+        assert!(write(&Shader::new(""), &twice).is_err());
         let grid = Grid::from_fn(1, 1, |_, _| [0.0; 4]);
         let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
         let many = names
             .iter()
             .fold(Inputs::new(), |inputs, name| inputs.grid(name, &grid));
-        assert!(write("", &many).is_err());
+        assert!(write(&Shader::new(""), &many).is_err());
     }
 }

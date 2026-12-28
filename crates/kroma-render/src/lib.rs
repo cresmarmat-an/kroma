@@ -1,6 +1,7 @@
 //! Draws Kroma's frames with the GPU. wgpu is only named in here.
 
 mod atlas;
+mod backdrop;
 mod batch;
 mod gpu;
 mod gradient;

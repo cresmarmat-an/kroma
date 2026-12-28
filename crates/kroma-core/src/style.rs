@@ -37,6 +37,21 @@ impl Shadow {
     }
 }
 
+/// How something mixes with what is already drawn where it goes.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum Blend {
+    /// It lies on top.
+    #[default]
+    Normal,
+    /// It darkens, like a colored film over a photo. White changes nothing.
+    Multiply,
+    /// It brightens, like a second projector on the same wall. Black changes nothing.
+    Screen,
+    /// It adds its light, which gets to white sooner. Good for glows and sparks.
+    Add,
+}
+
 /// The options that can be set on a control. Anything left out keeps its default.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Style {
@@ -57,6 +72,8 @@ pub struct Style {
     pub(crate) hovered: Option<Box<Style>>,
     pub(crate) pressed: Option<Box<Style>>,
     pub(crate) disabled: Option<Box<Style>>,
+    pub(crate) backdrop_blur: Option<f32>,
+    pub(crate) blend: Option<Blend>,
 }
 
 impl Style {
@@ -92,6 +109,22 @@ impl Style {
     /// Draws a soft shadow below.
     pub fn shadow(mut self, color: Color, drop: f32, blur: f32) -> Self {
         self.shadow = Some(Shadow { color, drop, blur });
+        self
+    }
+
+    /**
+        Blurs whatever lies behind the control, like frosted glass. `blur` is how wide a sharp edge
+        gets, in logical pixels, as in a shadow. It only shows through a background that isn't
+        solid, so give it one, such as `theme.surface.alpha(0.6)`.
+    */
+    pub fn backdrop_blur(mut self, blur: f32) -> Self {
+        self.backdrop_blur = Some(blur);
+        self
+    }
+
+    /// Sets how the control itself mixes with what is behind it. What is inside it stays normal.
+    pub fn blend(mut self, blend: Blend) -> Self {
+        self.blend = Some(blend);
         self
     }
 
@@ -191,6 +224,8 @@ impl Style {
             hovered: state(self.hovered, below.hovered),
             pressed: state(self.pressed, below.pressed),
             disabled: state(self.disabled, below.disabled),
+            backdrop_blur: self.backdrop_blur.or(below.backdrop_blur),
+            blend: self.blend.or(below.blend),
         }
     }
 
@@ -207,6 +242,47 @@ impl Style {
         // A press happens on top of a hover, so options a press leaves out stay hovered.
         let pressed = hovered.clone().with_state(self.pressed.as_deref());
         resting.mix(&hovered, hover).mix(&pressed, press)
+    }
+}
+
+/// How a control deals with what is behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Behind {
+    pub blur: f32,
+    pub blend: Blend,
+}
+
+impl Behind {
+    /// The values for a control that is this far into being hovered and pressed.
+    pub fn of(style: &Style, hover: f32, press: f32, disabled: bool) -> Self {
+        let resting = Self::default().with(Some(style));
+        if disabled {
+            return resting.with(style.disabled.as_deref());
+        }
+        let hovered = resting.with(style.hovered.as_deref());
+        let pressed = hovered.with(style.pressed.as_deref());
+        resting.mix(hovered, hover).mix(pressed, press)
+    }
+
+    fn with(self, style: Option<&Style>) -> Self {
+        Self {
+            blur: style
+                .and_then(|style| style.backdrop_blur)
+                .unwrap_or(self.blur),
+            blend: style.and_then(|style| style.blend).unwrap_or(self.blend),
+        }
+    }
+
+    /// A blur can change step by step. A way of mixing can't, so it changes halfway.
+    fn mix(self, other: Self, amount: f32) -> Self {
+        Self {
+            blur: blend(self.blur, other.blur, amount),
+            blend: if amount < 0.5 {
+                self.blend
+            } else {
+                other.blend
+            },
+        }
     }
 }
 
@@ -326,6 +402,21 @@ mod tests {
         assert_eq!(style.resolve(0.5, 0.0, false).scale, 1.5);
         let pressed = style.resolve(1.0, 1.0, false);
         assert_eq!((pressed.scale, pressed.radius), (2.0, 8.0));
+    }
+
+    #[test]
+    fn what_is_behind_changes_with_the_states_too() {
+        let style = Style::new()
+            .backdrop_blur(10.0)
+            .hovered(|s| s.backdrop_blur(20.0))
+            .pressed(|s| s.blend(Blend::Add))
+            .disabled(|s| s.backdrop_blur(0.0));
+        let behind = |hover, press, disabled| Behind::of(&style, hover, press, disabled);
+        assert_eq!(behind(0.5, 0.0, false).blur, 15.0);
+        let pressed = behind(1.0, 1.0, false);
+        assert_eq!((pressed.blur, pressed.blend), (20.0, Blend::Add));
+        assert_eq!(behind(1.0, 0.2, false).blend, Blend::Normal);
+        assert_eq!(behind(1.0, 1.0, true).blur, 0.0);
     }
 
     #[test]
