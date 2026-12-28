@@ -213,7 +213,7 @@ fn a_text_the_app_changed_keeps_a_valid_caret() {
 #[test]
 fn enter_only_reports_and_a_reader_can_replace_everything() {
     let mut field = Field::with("old");
-    let outcome = field.work(&[Edit::Submit]);
+    let outcome = field.work(&[Edit::Submit { shift: false }]);
     assert!(outcome.submitted && !outcome.changed);
     field.work(&[Edit::Replace("new text".into())]);
     assert_eq!(field.text, "new text");
@@ -237,7 +237,10 @@ fn page(text: &str) -> Field {
 #[test]
 fn enter_and_pasting_make_lines_where_there_can_be_several() {
     let mut field = page("one");
-    field.work(&[Edit::Submit, Edit::Paste("two\r\n\tthree".into())]);
+    field.work(&[
+        Edit::Submit { shift: false },
+        Edit::Paste("two\r\n\tthree".into()),
+    ]);
     assert_eq!(field.text, "one\ntwo\n    three");
     field.work(&[Edit::Undo, Edit::Undo]);
     assert_eq!(field.text, "one");

@@ -29,6 +29,8 @@ pub(crate) struct Manner {
     pub secret: bool,
     /// Whether it can have line breaks, and long lines go on below.
     pub many_lines: bool,
+    /// Whether Enter sends a text with many lines, so only Shift and Enter break a line.
+    pub enter_sends: bool,
 }
 
 /// Something the user did to a text. It waits until the app's code hands over the text.
@@ -63,7 +65,10 @@ pub(crate) enum Edit {
     Cut,
     Undo,
     Redo,
-    Submit,
+    /// Enter, and whether Shift was held.
+    Submit {
+        shift: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -147,6 +152,7 @@ impl Shown {
         Manner {
             secret: self.secret,
             many_lines: self.many_lines,
+            enter_sends: false,
         }
     }
 }
@@ -218,11 +224,11 @@ impl Editor {
                     outcome.copied = Some(self.selected(text).to_owned());
                     self.insert(text, "", Kind::Single);
                 }
-                Edit::Submit if manner.many_lines => {
+                Edit::Submit { shift } if manner.many_lines && (shift || !manner.enter_sends) => {
                     self.history.pause();
                     self.insert(text, "\n", Kind::Typing);
                 }
-                Edit::Submit => outcome.submitted = true,
+                Edit::Submit { .. } => outcome.submitted = true,
                 edit => {
                     let reading = Reading::new(text, manner, measure);
                     self.apply(edit, text, &reading);
@@ -328,7 +334,7 @@ impl Editor {
                 self.return_to(text, |history| history.redo(|| now));
             }
             // These need no letters, so they are done before anything is measured.
-            Edit::Copy | Edit::Cut | Edit::Submit => {}
+            Edit::Copy | Edit::Cut | Edit::Submit { .. } => {}
         }
     }
 

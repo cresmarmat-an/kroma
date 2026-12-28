@@ -16,6 +16,7 @@ use kroma_core::semantics::Role;
 use super::menu::menu_style;
 use crate::Ui;
 
+/// How wide a dialog gets if the app says nothing else.
 const WIDEST: f32 = 440.0;
 const WINDOW_MARGIN: f32 = 24.0;
 /// How dark the window behind it gets.
@@ -48,6 +49,21 @@ impl Ui<'_, '_> {
         &mut self,
         title: impl AsRef<str>,
         open: &mut bool,
+        content: impl FnOnce(&mut Ui),
+    ) {
+        self.dialog_sized(title, open, WIDEST, content);
+    }
+
+    /**
+        Shows a dialog that may be this wide, in logical pixels, as for settings or two columns.
+        It is only as wide as what is in it needs, and never wider than the window. Something with
+        `Length::Fill(1.0)` as its width uses all of it.
+    */
+    pub fn dialog_sized(
+        &mut self,
+        title: impl AsRef<str>,
+        open: &mut bool,
+        widest: f32,
         content: impl FnOnce(&mut Ui),
     ) {
         if !*open {
@@ -84,7 +100,7 @@ impl Ui<'_, '_> {
         self.builder.key(("dialog", owner));
         self.builder.nest(behind, |builder| {
             let ui = &mut Ui { builder };
-            ui.dialog_card(title.as_ref(), window, content);
+            ui.dialog_card(title.as_ref(), window, widest, content);
         });
     }
 
@@ -92,6 +108,7 @@ impl Ui<'_, '_> {
         &mut self,
         title: &str,
         window: Size,
+        widest: f32,
         content: impl FnOnce(&mut Ui),
     ) -> ElementRef {
         let theme = self.theme();
@@ -101,7 +118,7 @@ impl Ui<'_, '_> {
             keeps_sizes: true,
             width: Length::Auto,
             max: Size::new(
-                WIDEST.min(window.width - WINDOW_MARGIN).max(0.0),
+                widest.min(window.width - WINDOW_MARGIN).max(0.0),
                 (window.height - WINDOW_MARGIN).max(0.0),
             ),
             ..BoxLayout::default()

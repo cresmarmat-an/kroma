@@ -215,3 +215,46 @@ fn a_table_sorts_picks_and_opens_any_number_of_rows() -> Result<(), TestError> {
     assert_eq!(state().0.picked(), None);
     Ok(())
 }
+
+#[test]
+fn the_app_decides_which_branches_are_open() -> Result<(), TestError> {
+    let (mut app, state) = app_with((false, 0), |ui, (open, changes)| {
+        if ui.button("Open all").clicked() {
+            *open = true;
+        }
+        ui.tree(|ui| {
+            let folder = ui.branch_open("Folder", open, |ui| {
+                ui.leaf("File");
+            });
+            *changes += u32::from(folder.changed());
+        });
+    });
+    assert!(!app.has("File"), "it starts folded");
+    app.click("Open all")?;
+    assert!(app.has("File"));
+    // Left and right fold it, and the app's own variable follows.
+    app.click("Folder")?;
+    app.key(Key::Left);
+    assert_eq!((app.has("File"), state()), (false, (false, 1)));
+    app.key(Key::Right);
+    assert_eq!((app.has("File"), state()), (true, (true, 2)));
+    Ok(())
+}
+
+#[test]
+fn a_dialog_can_be_wider() -> Result<(), TestError> {
+    let app = |widest, window| {
+        Tester::new(move |ui| {
+            ui.dialog_sized("Settings", &mut true, widest, |ui| {
+                ui.custom(kroma::Role::Image, "Wide")
+                    .size(kroma::Length::Fill(1.0), 20.0)
+                    .draw(|_: &mut kroma::Painter, _: &kroma::State| ());
+                ui.text("words ".repeat(100));
+            });
+        })
+        .window(window, 600.0, 1.0)
+    };
+    assert_eq!(app(700.0, 1000.0).area("Settings")?.width, 700.0);
+    assert!(app(700.0, 500.0).area("Settings")?.width < 500.0);
+    Ok(())
+}

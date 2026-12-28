@@ -313,3 +313,43 @@ fn a_link_opens_its_address() -> Result<(), TestError> {
     );
     Ok(())
 }
+
+#[test]
+fn enter_sends_a_message_and_shift_breaks_its_line() -> Result<(), TestError> {
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let (keep, mut message) = (sent.clone(), String::new());
+    let mut sends = true;
+    let mut app = Tester::new(move |ui| {
+        ui.checkbox("Enter sends", &mut sends);
+        let field = ui.text_area("Message", &mut message).submit_on_enter(sends);
+        if field.submitted() {
+            keep.borrow_mut().push(std::mem::take(&mut message));
+        }
+    });
+    let shift = Held {
+        shift: true,
+        ..Held::default()
+    };
+    app.click("Message")?;
+    app.type_text("one");
+    app.send(&[Event::Key {
+        key: Key::Enter,
+        down: true,
+        held: shift,
+    }]);
+    app.type_text("two");
+    app.key(Key::Enter);
+    assert_eq!(sent.take(), ["one\ntwo"]);
+    assert_eq!(app.text("Message")?, "");
+    app.type_text("three");
+    app.key(Key::Enter);
+    assert_eq!(sent.take(), ["three"], "the next one starts empty");
+
+    app.click("Enter sends")?;
+    app.click("Message")?;
+    app.type_text("four");
+    app.key(Key::Enter);
+    assert_eq!(app.text("Message")?, "four\n");
+    assert!(sent.take().is_empty());
+    Ok(())
+}

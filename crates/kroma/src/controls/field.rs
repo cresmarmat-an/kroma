@@ -44,6 +44,7 @@ impl<'b> Ui<'_, 'b> {
         Adds a field for text with many lines. Long lines go on below, and it scrolls when the
         text gets too long for it. It is made for notes and messages, not for whole books: every
         change measures the paragraph it is in, and all the text is looked through each time.
+        Enter breaks the line, unless you ask for [`Response::submit_on_enter`].
     */
     pub fn text_area(&mut self, label: impl AsRef<str>, text: &mut String) -> Response<'_, 'b> {
         let shown = Shown {
@@ -150,5 +151,26 @@ impl<'b> Ui<'_, 'b> {
             look: Rc::new(FieldLook),
             ..field
         })
+    }
+}
+
+impl Response<'_, '_> {
+    /**
+        Makes Enter send the text of a [`Ui::text_area`], as in a chat. [`Response::submitted`] says
+        when that happens, and Shift with Enter breaks the line:
+
+        ```no_run
+        # let (mut message, mut sent) = (String::new(), Vec::new());
+        # kroma::run("Chat", move |ui| {
+        let field = ui.text_area("Message", &mut message).submit_on_enter(true);
+        if field.submitted() {
+            sent.push(std::mem::take(&mut message));
+        }
+        # });
+        ```
+    */
+    pub fn submit_on_enter(self, sends: bool) -> Self {
+        self.builder.set_enter_sends(self.element, sends);
+        self
     }
 }

@@ -62,7 +62,10 @@ impl<'b> Ui<'_, 'b> {
         }
     }
 
-    /// Adds something to a tree that holds other things. It starts open.
+    /**
+        Adds something to a tree that holds other things. It starts open, and Kroma remembers what
+        the user folds. To decide that yourself, use [`Ui::branch_open`].
+    */
     pub fn branch(
         &mut self,
         label: impl AsRef<str>,
@@ -71,18 +74,71 @@ impl<'b> Ui<'_, 'b> {
         let depth = self.builder.depth("branch_content");
         let element = self.tree_item(label.as_ref(), depth);
         let id = self.builder.id(element);
-        let interaction = self.builder.interaction(element);
         let mut is_open = self.builder.recall(id) != Some(FOLDED);
+        self.fold(element, depth, &mut is_open, content);
+        self.builder
+            .remember(id, if is_open { UNFOLDED } else { FOLDED });
+        Response {
+            builder: self.builder,
+            element,
+        }
+    }
+
+    /**
+        Adds something to a tree that shows what it holds while `open` is true. The user changes
+        that, and so can your code. What is folded isn't even asked for, so a tree may stand for
+        very many things:
+
+        ```no_run
+        # let mut open = std::collections::HashMap::new();
+        # kroma::run("Files", move |ui| {
+        ui.tree(|ui| {
+            for folder in ["Pictures", "Music"] {
+                let is_open = open.entry(folder).or_insert(false);
+                ui.branch_open(folder, is_open, |ui| {
+                    ui.leaf("One file");
+                });
+            }
+        });
+        # });
+        ```
+    */
+    pub fn branch_open(
+        &mut self,
+        label: impl AsRef<str>,
+        open: &mut bool,
+        content: impl FnOnce(&mut Ui),
+    ) -> Response<'_, 'b> {
+        let depth = self.builder.depth("branch_content");
+        let element = self.tree_item(label.as_ref(), depth);
+        let before = *open;
+        self.fold(element, depth, open, content);
+        self.builder.set_changed(element, *open != before);
+        Response {
+            builder: self.builder,
+            element,
+        }
+    }
+
+    /// Lets the user fold a branch, and adds what is in it while it is open.
+    fn fold(
+        &mut self,
+        element: ElementRef,
+        depth: usize,
+        open: &mut bool,
+        content: impl FnOnce(&mut Ui),
+    ) {
+        let id = self.builder.id(element);
+        let interaction = self.builder.interaction(element);
         let on_arrow = interaction
             .at
             .is_some_and(|at| at.x < arrow_middle(depth) + ARROW / 2.0);
         if on_arrow || interaction.double {
-            is_open = !is_open;
+            *open = !*open;
         } else if interaction.steps != 0.0 {
-            is_open = interaction.steps > 0.0;
+            *open = interaction.steps > 0.0;
         }
-        self.builder
-            .remember(id, if is_open { UNFOLDED } else { FOLDED });
+        let is_open = *open;
         self.builder.set_expanded(element, is_open);
         let look = move |paint: &mut Painter, state: &State| {
             item_look(paint, state);
@@ -98,10 +154,6 @@ impl<'b> Ui<'_, 'b> {
             };
             self.builder.key(("content", id));
             self.container("branch_content", layout, Style::new(), content);
-        }
-        Response {
-            builder: self.builder,
-            element,
         }
     }
 

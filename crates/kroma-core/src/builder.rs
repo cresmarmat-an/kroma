@@ -507,6 +507,14 @@ impl Builder<'_> {
         node.element.submitted = outcome.submitted;
     }
 
+    /// Sets whether Enter sends a text with many lines, so that only Shift and Enter break a line.
+    pub fn set_enter_sends(&mut self, element: ElementRef, sends: bool) {
+        let id = self.id(element);
+        if self.tree.nodes[element.0].element.field.is_some() {
+            self.editors.send_on_enter(id, sends);
+        }
+    }
+
     /// Sets what an empty text field says about what belongs in it.
     pub fn set_hint(&mut self, element: ElementRef, hint: &str) {
         if let Some(field) = &mut self.tree.nodes[element.0].element.field {

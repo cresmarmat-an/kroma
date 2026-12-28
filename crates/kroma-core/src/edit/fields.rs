@@ -23,6 +23,8 @@ struct Field {
     moved: f32,
     /// Whether the caret has to be scrolled into view.
     follows: bool,
+    /// Whether the app wants Enter to send the text, as long as it keeps saying so.
+    enter_sends: bool,
     /// Whether this frame describes the field.
     described: bool,
 }
@@ -50,6 +52,11 @@ impl Editors {
         if let Some(field) = self.fields.get_mut(&id) {
             field.draft = draft;
         }
+    }
+
+    /// Lets Enter send a text with many lines, until the app's code runs again.
+    pub fn send_on_enter(&mut self, id: Id, sends: bool) {
+        self.fields.entry(id).or_default().enter_sends = sends;
     }
 
     pub fn rest(&mut self, id: Id) {
@@ -94,6 +101,10 @@ impl Editors {
     ) -> (Outcome, Shown) {
         let field = self.fields.entry(id).or_default();
         field.described = true;
+        let manner = Manner {
+            enter_sends: std::mem::take(&mut field.enter_sends),
+            ..manner
+        };
         let font = field.font.clone().unwrap_or(font);
         let width = field.width;
         let mut outcome = field.editor.work(text, manner, &mut |text| {

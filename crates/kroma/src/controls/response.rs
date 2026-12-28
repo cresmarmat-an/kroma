@@ -101,7 +101,10 @@ impl Response<'_, '_> {
         self.builder.is_changed(self.element)
     }
 
-    /// Whether the user has just pressed Enter in a text field.
+    /**
+        Whether the user has just pressed Enter in a text field. In a text area, that needs
+        [`Response::submit_on_enter`].
+    */
     pub fn submitted(&self) -> bool {
         self.builder.is_submitted(self.element)
     }

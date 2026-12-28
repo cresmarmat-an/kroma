@@ -200,7 +200,7 @@ fn edit_of(key: Key, held: Held) -> Option<Edit> {
                 word: held.word,
             });
         }
-        Key::Enter => return Some(Edit::Submit),
+        Key::Enter => return Some(Edit::Submit { shift: held.shift }),
         // A space arrives as typed text too.
         _ => return None,
     };
