@@ -31,10 +31,12 @@ impl ScreenReader {
     }
 
     /// What a message asks for.
-    pub fn read(message: &ReaderMessage) -> Option<Request> {
+    pub fn read(message: &ReaderMessage, engine: &Engine) -> Option<Request> {
         match &message.window_event {
             ReaderEvent::InitialTreeRequested => Some(Request::Describe),
-            ReaderEvent::ActionRequested(request) => describe::translate(request).map(Request::Act),
+            ReaderEvent::ActionRequested(request) => {
+                describe::translate(request, engine).map(Request::Act)
+            }
             ReaderEvent::AccessibilityDeactivated => None,
         }
     }

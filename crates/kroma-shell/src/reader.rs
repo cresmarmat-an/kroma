@@ -6,6 +6,8 @@ mod describe;
 mod desktop;
 #[cfg(target_os = "android")]
 mod none;
+#[cfg(not(target_os = "android"))]
+mod runs;
 
 #[cfg(not(target_os = "android"))]
 pub(crate) use desktop::{ReaderMessage, ScreenReader};

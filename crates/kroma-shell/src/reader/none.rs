@@ -22,7 +22,7 @@ impl ScreenReader {
 
     pub fn update(&mut self, _: &Engine, _: &str) {}
 
-    pub fn read(message: &ReaderMessage) -> Option<Request> {
+    pub fn read(message: &ReaderMessage, _: &Engine) -> Option<Request> {
         match *message {}
     }
 }

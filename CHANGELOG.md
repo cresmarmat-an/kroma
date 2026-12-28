@@ -13,9 +13,13 @@ Apps made with 0.1.1 keep building.
   being composed, and the keys for undo and copying. `takes_tab` gives it the Tab key too, and
   Escape and then Tab still leaves it. See
   [Let people type into it](docs/looks.md#let-people-type-into-it).
+- `Custom::written` tells screen readers what a control says, what is selected and where the caret
+  is, so they read along as the caret moves.
 
 ### New for text
 
+- Screen readers now follow the caret and the selection in text fields and text areas, and can move
+  them.
 - Enter goes on breaking lines in a `text_area` while it is held.
 
 ### Fixed

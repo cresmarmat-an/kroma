@@ -26,7 +26,7 @@ use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::{FontError, TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
-use crate::typing::Typing;
+use crate::typing::{Selection, Typing};
 use crate::wake::Waker;
 use crate::window::Screen;
 
@@ -681,6 +681,13 @@ impl Builder<'_> {
     /// Says where the caret is that an element draws by itself, from its top left corner.
     pub fn set_caret(&mut self, element: ElementRef, caret: Area) {
         self.tree.nodes[element.0].element.caret = Some(caret);
+    }
+
+    /// Tells screen readers what an element says and what of it is selected.
+    pub fn set_written(&mut self, element: ElementRef, text: Rc<str>, selection: Selection) {
+        let element = &mut self.tree.nodes[element.0].element;
+        element.selection = Some(selection.within(&text));
+        element.text = Some(text);
     }
 
     /// Sets whether Enter sends a text with many lines, so that only Shift and Enter break a line.

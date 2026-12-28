@@ -18,6 +18,10 @@ winit.workspace = true
 accesskit.workspace = true
 accesskit_winit.workspace = true
 
+# What a screen reader makes of the window. The system links above use it too.
+[target.'cfg(not(target_os = "android"))'.dev-dependencies]
+accesskit_consumer.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 smithay-clipboard.workspace = true
 x11rb.workspace = true

@@ -18,6 +18,7 @@ kroma-text = { version = "0.1.1", path = "crates/kroma-text" }
 
 # Every outside crate is listed here and used by exactly one Kroma crate.
 accesskit = "0.25.2"
+accesskit_consumer = "0.39.3"
 accesskit_winit = "0.34.3"
 fontique = "0.14.0"
 jni = "0.22.5"

@@ -179,7 +179,7 @@ for typing in page.typed() {
     }
 }
 let page = page.takes_tab(true).caret(self.caret_area());
-page.draw(self.look());
+page.written(self.text.clone(), self.selection).draw(self.look());
 ```
 
 - A held key comes again and again, as the system repeats it.
@@ -191,6 +191,8 @@ page.draw(self.look());
 - With `takes_tab`, the Tab key belongs to your control. Someone without a mouse still gets out:
   **Escape, then Tab** goes on to the next control, and Escape, then Shift and Tab goes back. Say so
   in your app, as few people know.
+- `written` tells screen readers the text, the selection and the caret, so they read letters, words
+  and lines as the caret moves. A screen reader can move the caret too: that is `Typing::Select`.
 
 ## Bring your own shader
 

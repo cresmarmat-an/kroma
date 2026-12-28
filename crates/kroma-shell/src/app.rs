@@ -526,7 +526,7 @@ impl ApplicationHandler<Message> for App {
                 return;
             }
         };
-        let Some(request) = ScreenReader::read(&message) else {
+        let Some(request) = ScreenReader::read(&message, &self.engine) else {
             return;
         };
         let changed = match request {

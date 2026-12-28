@@ -1,6 +1,7 @@
 //! A control that an app makes up itself.
 
 use std::ops::RangeInclusive;
+use std::rc::Rc;
 
 use kroma_core::builder::{Builder, ElementRef};
 use kroma_core::element::Element;
@@ -9,7 +10,7 @@ use kroma_core::input::Sense;
 use kroma_core::layout::Length;
 use kroma_core::look::Look;
 use kroma_core::semantics::{Role, Value};
-use kroma_core::typing::Typing;
+use kroma_core::typing::{Selection, Typing};
 
 use super::Response;
 use super::slider::{KEY_STEP, adjust};
@@ -197,7 +198,8 @@ impl<'a, 'b> Custom<'a, 'b> {
                 }
             }
             let words = name.clone();
-            control.draw(move |paint: &mut Painter, state: &State| {
+            let end = name.len();
+            control.written(name.as_str(), end..end).draw(move |paint: &mut Painter, state: &State| {
                 paint.text_at(state.area, &words, state.theme.text, TextPlace::Start);
             });
         })
@@ -227,6 +229,19 @@ impl<'a, 'b> Custom<'a, 'b> {
     */
     pub fn caret(self, caret: Area) -> Self {
         self.builder.set_caret(self.element, caret);
+        self
+    }
+
+    /**
+        Tells screen readers what is written in the control, what is selected and where the caret
+        is. They then read letters, words and lines as the caret moves. Leave out what is still
+        being composed. They can also move the caret, which comes as [`Typing::Select`] and only
+        if you ask for [`Custom::typed`]. The role has to be [`Role::TextField`] or
+        [`Role::TextArea`], as other controls have no caret.
+    */
+    pub fn written(self, text: impl Into<Rc<str>>, selection: impl Into<Selection>) -> Self {
+        self.builder
+            .set_written(self.element, text.into(), selection.into());
         self
     }
 

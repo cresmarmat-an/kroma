@@ -1265,6 +1265,7 @@ name = "kroma-shell"
 version = "0.1.1"
 dependencies = [
  "accesskit",
+ "accesskit_consumer",
  "accesskit_winit",
  "jni",
  "kroma-core",
