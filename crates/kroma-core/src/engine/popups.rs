@@ -60,14 +60,15 @@ impl Engine {
             }
             _ if top.popup.kind == PopupKind::Dialog => (false, Some(event)),
             Event::MiddleDown if self.is_outside(Pointer::Mouse) => {
-                self.dismiss_menus();
+                self.dismiss_around(Pointer::Mouse);
                 (true, None)
             }
             Event::Down(pointer) | Event::DownAgain(pointer, _) if self.is_outside(pointer) => {
-                self.dismiss_menus();
+                self.dismiss_around(pointer);
                 (true, None)
             }
             Event::Scrolled { .. } if self.is_outside(Pointer::Mouse) => (false, None),
+            _ if top.popup.kind == PopupKind::Panel => (false, Some(event)),
             Event::Key { key, down, .. } => self.menu_key(top, key, down, event),
             Event::Typed(ref text) if self.focused_field().is_none() => {
                 let found = self.go_to_letter(top, &text.to_lowercase());
@@ -129,19 +130,39 @@ impl Engine {
         }
     }
 
+    /// Closes the open menus, and the panels below them that a pointer isn't on.
+    fn dismiss_around(&mut self, pointer: Pointer) {
+        self.dismiss_menus();
+        let position = self.input.position(pointer);
+        for index in (0..self.menus().start).rev() {
+            let Layer { popup, from, .. } = self.layers[index];
+            let is_on_it = position.is_some_and(|at| self.areas[from].contains(at));
+            if popup.kind != PopupKind::Panel || is_on_it {
+                return;
+            }
+            self.dismiss(popup.owner);
+        }
+    }
+
     /// The open menus that nothing covers, from the first to the one opened last.
     fn menus(&self) -> std::ops::Range<usize> {
-        let is_dialog = |layer: &Layer| layer.popup.kind == PopupKind::Dialog;
-        let first = self.layers.iter().rposition(is_dialog);
+        let is_below = |layer: &Layer| layer.popup.kind != PopupKind::Menu;
+        let first = self.layers.iter().rposition(is_below);
         first.map_or(0, |index| index + 1)..self.layers.len()
     }
 
-    /// Whether a pointer is on nothing that open menus leave to be used.
+    /// Whether a pointer is on nothing that an open menu or panel leaves to be used.
     fn is_outside(&self, pointer: Pointer) -> bool {
         let Some(position) = self.input.position(pointer) else {
             return true;
         };
-        let inside = self.menus().any(|index| {
+        let menus = self.menus();
+        let layers = if menus.is_empty() {
+            self.layers.len().saturating_sub(1)..self.layers.len()
+        } else {
+            menus
+        };
+        let inside = layers.into_iter().any(|index| {
             let node = self.layers[index].from;
             self.areas[node].contains(position)
         });
@@ -374,7 +395,7 @@ impl Engine {
         let is_on = |target: &&&Target| self.tree.nodes[target.node].element.on == Some(true);
         let shows = self.input.shows_focus();
         let first = match layer.popup.kind {
-            PopupKind::Dialog => items.first(),
+            PopupKind::Dialog | PopupKind::Panel => items.first(),
             PopupKind::Menu => {
                 let on = items.iter().find(is_on);
                 on.or(items.first().filter(|_| shows))

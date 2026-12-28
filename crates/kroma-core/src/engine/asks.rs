@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::Engine;
+use super::carry::Landed;
 use crate::builder::Listeners;
 use crate::image::Image;
 use crate::input::{Event, Pointer, Sense};
@@ -42,6 +43,7 @@ pub(crate) struct News {
     pub close_asked: bool,
     pub pasted_text: Option<Rc<str>>,
     pub pasted_image: Option<Image>,
+    pub landed: Option<Landed>,
 }
 
 impl News {
@@ -53,12 +55,14 @@ impl News {
             close_asked,
             pasted_text,
             pasted_image,
+            landed,
         } = std::mem::take(self);
         close_asked
             || !keys.is_empty()
             || !dropped.is_empty()
             || pasted_text.is_some()
             || pasted_image.is_some()
+            || landed.is_some()
     }
 }
 

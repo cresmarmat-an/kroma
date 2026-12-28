@@ -1,5 +1,6 @@
 //! The list of elements the app's code describes for one frame.
 
+use std::any::TypeId;
 use std::rc::Rc;
 
 use crate::cursor::Cursor;
@@ -73,6 +74,10 @@ pub struct Element {
     pub tip: Option<Rc<str>>,
     /// What the mouse looks like over it. Without one, what it reacts to decides.
     pub cursor: Option<Cursor>,
+    /// Whether the mouse can take what it stands for somewhere else.
+    pub carries: bool,
+    /// The kind of thing that can be dropped on it.
+    pub accepts: Option<TypeId>,
 }
 
 impl Element {
@@ -105,6 +110,8 @@ impl Element {
             roves: None,
             tip: None,
             cursor: None,
+            carries: false,
+            accepts: None,
         }
     }
 }

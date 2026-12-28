@@ -7,6 +7,7 @@ use kroma_core::input::Modifiers;
 use kroma_core::keys::Keys;
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
+use kroma_shell::WindowHandle;
 
 use crate::Ui;
 
@@ -158,6 +159,19 @@ impl Ui<'_, '_> {
     */
     pub fn start_window_drag(&mut self) {
         self.builder.asks().drag = true;
+    }
+
+    /**
+        The window itself, for libraries that open something in it or in front of it, such as a
+        file dialog, a view of a web page or a video. They find what they need through the traits
+        in [`raw_window_handle`](crate::raw_window_handle). There is none while the app is tested
+        without a window.
+
+        Kroma draws below whatever such a library puts into the window. Where that belongs, say
+        [`Response::area`](crate::Response::area) and [`Container::area`](crate::Container::area).
+    */
+    pub fn window_handle(&self) -> Option<WindowHandle> {
+        self.builder.window_handle()?.downcast_ref().cloned()
     }
 
     /// Files that the user has just dropped on the window.

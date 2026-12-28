@@ -1,5 +1,6 @@
 //! What controls are built with. Kroma's own controls use nothing else.
 
+use std::any::{Any, TypeId};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -8,7 +9,7 @@ use std::time::Duration;
 use crate::cursor::Cursor;
 use crate::edit::{Editors, Shown};
 use crate::element::{Element, Tree};
-use crate::engine::{Asks, News, WINDOW_MARGIN};
+use crate::engine::{Asks, Carry, News, WINDOW_MARGIN};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
@@ -31,6 +32,10 @@ pub struct Builder<'a> {
     pub(crate) tree: &'a mut Tree,
     pub(crate) input: &'a Input,
     pub(crate) modifiers: Modifiers,
+    pub(crate) carry: &'a mut Option<Carry>,
+    /// Where in the window the last frame showed the elements that wanted to know.
+    pub(crate) places: &'a FastMap<Id, Area>,
+    pub(crate) window_handle: Option<&'a Rc<dyn Any>>,
     /// What the app wants to give the keyboard to.
     pub(crate) wants_focus: &'a mut Option<Id>,
     pub(crate) targets: &'a [Target],
@@ -89,6 +94,8 @@ pub(crate) struct Watched {
     pub closing: bool,
     /// They depend on how large the layout makes them.
     pub sizes: Vec<Id>,
+    /// They depend on where in the window they are.
+    pub places: Vec<Id>,
     /// Whether it matters which keys are held.
     pub modifiers: bool,
     /// Who wants to know what the user pastes outside a text field.
@@ -120,6 +127,7 @@ impl Watched {
         self.keys.clear();
         self.closing = false;
         self.sizes.clear();
+        self.places.clear();
         self.modifiers = false;
         self.text = Listeners::default();
         self.images = Listeners::default();
@@ -375,6 +383,52 @@ impl Builder<'_> {
         self.sizes.get(&id).copied()
     }
 
+    /**
+        Where in the window an element is, as far as the last frame knew. While this is asked, the
+        app's code runs again whenever that changes, also by scrolling.
+    */
+    pub fn place(&mut self, element: ElementRef) -> Option<Area> {
+        let id = self.id(element);
+        self.watched.places.push(id);
+        self.places.get(&id).copied()
+    }
+
+    /// What the window layer knows the window by, if there is a window.
+    pub fn window_handle(&self) -> Option<&Rc<dyn Any>> {
+        self.window_handle
+    }
+
+    /**
+        Lets the mouse take what an element stands for to another one. `payload` is only called
+        when that begins. An element that reacts to nothing can then be clicked too.
+    */
+    pub fn set_carries<T: 'static>(&mut self, element: ElementRef, payload: impl FnOnce() -> T) {
+        let id = self.id(element);
+        let own = &mut self.tree.nodes[element.0].element;
+        own.carries = true;
+        if own.sense == Sense::Nothing {
+            own.sense = Sense::Click;
+        }
+        if let Some(carry) = self.carry.as_mut().filter(|carry| carry.from == id) {
+            carry.payload.get_or_insert_with(|| Rc::new(payload()));
+        }
+    }
+
+    /// Lets things of one type be dropped on an element. Returns where one is over it right now.
+    pub fn set_accepts<T: 'static>(&mut self, element: ElementRef) -> Option<Point> {
+        self.tree.nodes[element.0].element.accepts = Some(TypeId::of::<T>());
+        let id = self.id(element);
+        let (over, at) = self.carry.as_ref()?.over?;
+        (over == id).then_some(at)
+    }
+
+    /// What the user has just dropped on an element, and where on it.
+    pub fn landed<T: Clone + 'static>(&self, element: ElementRef) -> Option<(T, Point)> {
+        let landed = self.news.landed.as_ref()?;
+        let payload = landed.payload.downcast_ref::<T>()?;
+        (landed.on == self.id(element)).then(|| (payload.clone(), landed.at))
+    }
+
     /// Makes the arrow keys go through what is inside an element.
     pub fn set_roves(&mut self, element: ElementRef, roving: Roving) {
         self.tree.nodes[element.0].element.roves = Some(roving);
@@ -603,6 +657,11 @@ impl Builder<'_> {
     /// Whether the user has just pressed Enter in a text field.
     pub fn is_submitted(&self, element: ElementRef) -> bool {
         self.tree.nodes[element.0].element.submitted
+    }
+
+    /// What an element is called.
+    pub fn label(&self, element: ElementRef) -> Rc<str> {
+        self.tree.nodes[element.0].element.label.clone()
     }
 
     /// Where a pointer holds an element down, from the element's top left corner.

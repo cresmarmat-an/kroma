@@ -1,12 +1,14 @@
 //! Runs the app's code, works out the frame and remembers what has to last until the next one.
 
 mod asks;
+mod carry;
 mod editing;
 mod place;
 mod popups;
 mod scrolling;
 mod tips;
 
+use std::any::Any;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
@@ -34,6 +36,7 @@ use crate::transform::STILL;
 use crate::wake::Waker;
 pub use asks::Asks;
 pub(crate) use asks::News;
+pub(crate) use carry::Carry;
 use editing::Blink;
 use place::Place;
 use popups::Layer;
@@ -135,6 +138,12 @@ pub struct Engine {
     memory: FastMap<Id, f32>,
     /// How large the last layout made the elements that want to know.
     sizes: FastMap<Id, Size>,
+    /// Where in the window the elements are that want to know.
+    shown_at: FastMap<Id, Area>,
+    /// What the mouse takes from one element to another.
+    carry: Option<Carry>,
+    /// What the window layer knows the window by.
+    window_handle: Option<Rc<dyn Any>>,
     /// Stretches of scrolling content that the app wants to be seen.
     wanted: Vec<(Id, f32, f32)>,
     news: News,
@@ -198,6 +207,9 @@ impl Engine {
             warned: HashSet::new(),
             memory: FastMap::default(),
             sizes: FastMap::default(),
+            shown_at: FastMap::default(),
+            carry: None,
+            window_handle: None,
             wanted: Vec::new(),
             news: News::default(),
             asks: Asks::default(),
@@ -232,6 +244,12 @@ impl Engine {
     /// Sets what wakes the window when something changes on another thread.
     pub fn set_waker(&mut self, waker: Waker) {
         self.waker = waker;
+    }
+
+    /// Sets what an app gets that asks for the window itself.
+    pub fn set_window_handle(&mut self, handle: Option<Rc<dyn Any>>) {
+        self.window_handle = handle;
+        self.stale = true;
     }
 
     /// Says whether the window fills the whole screen.
@@ -285,6 +303,10 @@ impl Engine {
         let Some(event) = rest else {
             return told;
         };
+        let (carried, rest) = self.carry_with(event);
+        let Some(event) = rest else {
+            return carried;
+        };
         let (closed, rest) = self.popup_with(event);
         let Some(event) = rest else {
             return closed;
@@ -314,7 +336,7 @@ impl Engine {
             return scrolled;
         };
         if self.grab_window(&event) {
-            return closed || scrolled;
+            return closed || carried || scrolled;
         }
         let activity = matches!(event, Event::Blurred | Event::Returned);
         if activity {
@@ -348,6 +370,7 @@ impl Engine {
         self.point_with(&event, tapped);
         let followed = by_keyboard && self.follow_focus();
         closed
+            || carried
             || scrolled
             || followed
             || followed_mouse
@@ -391,6 +414,9 @@ impl Engine {
 
     /// What the mouse should look like now.
     pub fn cursor(&self) -> Cursor {
+        if self.carry.is_some() {
+            return Cursor::Grabbing;
+        }
         let under = self.input.hovered(&self.targets);
         let target = self.targets.iter().find(|target| Some(target.id) == under);
         target.map_or(Cursor::Arrow, |target| self.cursor_of(target))
@@ -430,9 +456,15 @@ impl Engine {
                 self.renew(view, text, viewport);
                 self.wants_focus = None;
             }
+            if self.settle_carry() | self.note_places() {
+                self.renew(view, text, viewport);
+            }
         } else if self.scrolls.take_moved() {
             self.find_targets(viewport);
             self.settle_popups();
+            if self.settle_carry() | self.note_places() {
+                self.renew(view, text, viewport);
+            }
         }
         let duration = if self.clock.is_calm {
             0.0
@@ -595,6 +627,9 @@ impl Engine {
             within: Vec::new(),
             memory: &mut self.memory,
             sizes: &self.sizes,
+            places: &self.shown_at,
+            carry: &mut self.carry,
+            window_handle: self.window_handle.as_ref(),
             wanted: &mut self.wanted,
             news: &self.news,
             asks: &mut self.asks,
@@ -642,6 +677,20 @@ impl Engine {
         }
         let is_news = sizes != self.sizes;
         self.sizes = sizes;
+        is_news
+    }
+
+    /// Notes where in the window things are that want to know. Returns whether that is news.
+    fn note_places(&mut self) -> bool {
+        let mut shown_at = FastMap::default();
+        for id in &self.watched.places {
+            if let Some(index) = self.tree.nodes.iter().position(|node| node.id == *id) {
+                let area = self.resting[index].transform.bounds(self.areas[index]);
+                shown_at.insert(*id, area);
+            }
+        }
+        let is_news = shown_at != self.shown_at;
+        self.shown_at = shown_at;
         is_news
     }
 
@@ -813,6 +862,7 @@ impl Engine {
 
     fn paint(&mut self, engine: &mut dyn TextEngine, viewport: Viewport) {
         let tip = self.shown_tip();
+        let carried = self.carried_node();
         let picked = self.picked();
         let Self {
             tree,
@@ -977,6 +1027,9 @@ impl Engine {
         if let Some(index) = tip {
             let at = places[index].transform.bounds(areas[index]);
             tips.paint(&mut brush, &tree.nodes[index], at, viewport);
+        }
+        if let Some((index, mouse)) = carried {
+            carry::paint(&mut brush, &tree.nodes[index], mouse, viewport);
         }
     }
 }

@@ -345,7 +345,7 @@ const FINGER_REACH: f32 = 12.0;
 const COMFORTABLE_TARGET: f32 = 44.0;
 
 /// A hand is never quite still. Something is only moved once the pointer went further than this.
-const SHAKE: f32 = 4.0;
+pub(crate) const SHAKE: f32 = 4.0;
 /// How far one press of an arrow key moves something, in logical pixels, and with Shift held.
 const NUDGE: f32 = 10.0;
 const SMALL_NUDGE: f32 = 1.0;
@@ -390,6 +390,8 @@ pub(crate) struct Input {
     focus: Option<Id>,
     focus_visible: bool,
     space_held: Option<Id>,
+    /// Whether the mouse carries something, so nothing else lights up on the way.
+    carrying: bool,
     /// Whether the keyboard took over, so what lies under a mouse that rests doesn't light up.
     mouse_rests: bool,
 }
@@ -492,7 +494,7 @@ impl Input {
 
     /// The element under the mouse. Fingers don't hover.
     pub fn hovered(&self, targets: &[Target]) -> Option<Id> {
-        if self.mouse_rests {
+        if self.mouse_rests || self.carrying {
             return None;
         }
         let contact = self.contacts.get(&Pointer::Mouse)?;
@@ -542,6 +544,17 @@ impl Input {
     /// Ignores the mouse until it moves again.
     pub fn rest_mouse(&mut self) {
         self.mouse_rests = true;
+    }
+
+    /// Says whether the mouse carries something from one place to another.
+    pub fn set_carrying(&mut self, carrying: bool) {
+        self.carrying = carrying;
+    }
+
+    /// What a pointer holds down, and where it went down, unless it has moved something since.
+    pub fn pressed_at(&self, pointer: Pointer) -> Option<(Id, Point)> {
+        let contact = self.contacts.get(&pointer)?;
+        contact.pressed.zip(contact.rests_at)
     }
 
     /// Clicks something without a pointer.

@@ -25,7 +25,9 @@ mod window;
 #[cfg(not(target_os = "android"))]
 pub use app::run;
 pub use app::{App, Error, Result, app};
-pub use controls::{Column, Container, Custom, Part, Response, Side, Sorted, Split, Table};
+pub use controls::{
+    Column, Container, Custom, DropZone, Part, Response, Side, Sorted, Split, Table,
+};
 pub use image::{ImageError, jpeg, png};
 pub use ui::Ui;
 
@@ -45,6 +47,8 @@ pub use kroma_core::style::{Border, Shadow, Style, Visual};
 pub use kroma_core::text::FontError;
 pub use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT, SERIF_FONT, SYSTEM_FONT, Theme};
 pub use kroma_core::wake::Waker;
+
+pub use kroma_shell::{WindowHandle, raw_window_handle};
 
 /// What Android hands to an app when it starts.
 #[cfg(target_os = "android")]

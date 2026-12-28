@@ -8,6 +8,8 @@ use crate::id::Id;
 pub enum PopupKind {
     /// A press outside closes it, and the arrow keys go through it.
     Menu,
+    /// A press outside closes it too, but otherwise it works like a small window of its own.
+    Panel,
     /// Nothing else in the window works until it is closed.
     Dialog,
 }

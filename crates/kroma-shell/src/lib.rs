@@ -14,6 +14,7 @@ mod keyboard;
 mod reader;
 mod report;
 mod space;
+mod window;
 
 use std::fmt;
 
@@ -27,6 +28,9 @@ use winit::event_loop::{ControlFlow, EventLoop};
 
 use app::App;
 use reader::Message;
+pub use window::WindowHandle;
+/// How other libraries know a window.
+pub use winit::raw_window_handle;
 
 /// What Android hands to an app when it starts.
 #[cfg(target_os = "android")]

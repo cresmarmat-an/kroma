@@ -104,47 +104,64 @@ impl Engine {
 impl Tips {
     /// Draws the words of an element close to it.
     pub fn paint(&self, brush: &mut Brush, node: &Node, at: Area, viewport: Viewport) {
-        let Some(words) = &node.element.tip else {
-            return;
-        };
-        let style = node.theme.style_of("tooltip").over(tip_style(&node.theme));
-        let visual = style.resolve(0.0, 0.0, false);
-        let spec = TextSpec {
-            text: Rc::clone(words),
-            family: style
-                .font
-                .clone()
-                .unwrap_or_else(|| node.theme.font.clone()),
-            size: style.font_size.unwrap_or(node.theme.font_size),
-            weight: style.font_weight.unwrap_or(500.0),
-            italic: style.italic.unwrap_or(false),
-        };
-        let padding = style.padding.unwrap_or_default();
-        let text = brush.cache.shape(brush.engine, &spec, Some(WIDEST)).size;
-        let size = Size::new(
-            text.width.ceil() + padding.horizontal(),
-            text.height + padding.vertical(),
-        );
-        // Centered under the element, as far as the window has room.
-        let from = Area::new(
-            at.center().x - size.width / 2.0,
-            at.y,
-            size.width,
-            at.height,
-        );
-        let corner = place(Anchor::Below(node.id), Some(from), size, viewport.size);
-        let area = Area::new(corner.x, corner.y, size.width, size.height);
-        let window = Clip {
-            area: Area::new(0.0, 0.0, viewport.size.width, viewport.size.height),
-            radius: 0.0,
-            transform: STILL,
-        };
-        let mut paint = brush.painter(node, &Place::window(), window);
-        paint.font = spec;
-        paint.opacity = self.opacity.value();
-        paint.panel(area, &visual);
-        paint.text(area.inset(padding), words, visual.text);
+        if let Some(text) = &node.element.tip {
+            let words = Words {
+                text,
+                at,
+                opacity: self.opacity.value(),
+            };
+            paint_words(brush, node, words, viewport);
+        }
     }
+}
+
+/// A few words over the window.
+pub(super) struct Words<'a> {
+    pub text: &'a Rc<str>,
+    /// What they belong to. They go below it if there is room.
+    pub at: Area,
+    pub opacity: f32,
+}
+
+pub(super) fn paint_words(brush: &mut Brush, node: &Node, words: Words, viewport: Viewport) {
+    let Words { text, at, opacity } = words;
+    let style = node.theme.style_of("tooltip").over(tip_style(&node.theme));
+    let visual = style.resolve(0.0, 0.0, false);
+    let spec = TextSpec {
+        text: Rc::clone(text),
+        family: style
+            .font
+            .clone()
+            .unwrap_or_else(|| node.theme.font.clone()),
+        size: style.font_size.unwrap_or(node.theme.font_size),
+        weight: style.font_weight.unwrap_or(500.0),
+        italic: style.italic.unwrap_or(false),
+    };
+    let padding = style.padding.unwrap_or_default();
+    let room = brush.cache.shape(brush.engine, &spec, Some(WIDEST)).size;
+    let size = Size::new(
+        room.width.ceil() + padding.horizontal(),
+        room.height + padding.vertical(),
+    );
+    // Centered under what they belong to, as far as the window has room.
+    let from = Area::new(
+        at.center().x - size.width / 2.0,
+        at.y,
+        size.width,
+        at.height,
+    );
+    let corner = place(Anchor::Below(node.id), Some(from), size, viewport.size);
+    let area = Area::new(corner.x, corner.y, size.width, size.height);
+    let window = Clip {
+        area: Area::new(0.0, 0.0, viewport.size.width, viewport.size.height),
+        radius: 0.0,
+        transform: STILL,
+    };
+    let mut paint = brush.painter(node, &Place::window(), window);
+    paint.font = spec;
+    paint.opacity = opacity;
+    paint.panel(area, &visual);
+    paint.text(area.inset(padding), text, visual.text);
 }
 
 /// Words on the opposite of the theme's background, so they stand out from any control.

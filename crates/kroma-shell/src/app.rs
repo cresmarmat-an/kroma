@@ -1,5 +1,6 @@
 //! The running window: events come in, frames go out, and nothing happens in between.
 
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,7 +29,7 @@ use crate::keyboard::{self, Asked};
 use crate::reader::{Message, Request, ScreenReader};
 use crate::report::Report;
 use crate::space::Space;
-use crate::{Options, ShellError, address, calm, edges, events};
+use crate::{Options, ShellError, WindowHandle, address, calm, edges, events};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
@@ -244,6 +245,8 @@ impl App {
         self.follow_system_theme(window.theme());
         self.engine.set_calm(calm::is_wanted(events));
         self.engine.set_maximized(window.is_maximized());
+        self.engine
+            .set_window_handle(Some(Rc::new(WindowHandle(window.clone()))));
         let clipboard = Clipboard::new(events, &window);
         self.open = Some(Open {
             window,
@@ -484,6 +487,7 @@ impl ApplicationHandler<Message> for App {
 
     /// Phones take the screen away from an app in the background.
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.engine.set_window_handle(None);
         self.open = None;
         self.last_frame = None;
     }
