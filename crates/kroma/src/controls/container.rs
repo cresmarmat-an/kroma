@@ -28,6 +28,29 @@ impl<'b> Ui<'_, 'b> {
         self.container("row", layout, Style::new(), content)
     }
 
+    /**
+        Puts things side by side on one line that never wraps, for a toolbar, a title bar or a
+        status bar. It is as wide as what it is in. Where that is too narrow, texts are cut off with
+        "…", and buttons keep their size:
+
+        ```no_run
+        # kroma::run("Bar", |ui| {
+        ui.bar(|ui| {
+            ui.button("New");
+            ui.spacer();
+            ui.quiet_text("3 files");
+        });
+        # });
+        ```
+    */
+    pub fn bar(&mut self, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
+        let on_one_line = |ui: &mut Ui| {
+            ui.builder
+                .on_one_line(|builder| content(&mut Ui { builder }))
+        };
+        self.row(on_one_line).wrap(false).width(Length::Fill(1.0))
+    }
+
     /// Puts things below each other.
     pub fn column(&mut self, content: impl FnOnce(&mut Ui)) -> Container<'_, 'b> {
         let layout = BoxLayout {
@@ -135,6 +158,19 @@ impl Container<'_, '_> {
     /// Sets the height. A plain number is in logical pixels.
     pub fn height(self, height: impl Into<Length>) -> Self {
         self.change(|layout| layout.height = height.into())
+    }
+
+    /**
+        Sets whether what doesn't fit in a row goes on in a new line. A row that doesn't wrap makes
+        what is in it narrower instead.
+    */
+    pub fn wrap(self, wrap: bool) -> Self {
+        self.change(|layout| layout.wrap = wrap)
+    }
+
+    /// Never lets the container get smaller than this, however little is in it.
+    pub fn min_size(self, width: f32, height: f32) -> Self {
+        self.change(|layout| layout.min = Size::new(width, height))
     }
 
     /// Never lets the container get larger than this.

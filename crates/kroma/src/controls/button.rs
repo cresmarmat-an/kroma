@@ -5,6 +5,7 @@ use std::rc::Rc;
 use kroma_core::color::{BLACK, WHITE};
 use kroma_core::element::Element;
 use kroma_core::input::Sense;
+use kroma_core::layout::BoxLayout;
 use kroma_core::look::label_look;
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
@@ -33,7 +34,13 @@ impl<'b> Ui<'_, 'b> {
     }
 
     fn any_button(&mut self, name: &'static str, label: &str, style: Style) -> Response<'_, 'b> {
+        let layout = BoxLayout {
+            // Half a word on a button says nothing, so the texts beside it give way first.
+            keeps_width: self.builder.is_on_one_line(),
+            ..BoxLayout::default()
+        };
         let element = self.builder.add(Element {
+            layout,
             style,
             look: Rc::new(label_look),
             fits_label: true,

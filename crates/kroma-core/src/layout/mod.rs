@@ -72,6 +72,8 @@ pub struct BoxLayout {
     pub wrap: bool,
     /// Whether children stay as wide as they want when a row is too short, as in one that scrolls.
     pub keeps_sizes: bool,
+    /// Whether it stays as wide as it wants itself when the row it is in is too short.
+    pub keeps_width: bool,
     /// Space between children, and between lines when wrapping.
     pub gap: f32,
     /// Space between the edge and the content.
@@ -101,6 +103,7 @@ impl Default for BoxLayout {
             direction: Direction::default(),
             wrap: false,
             keeps_sizes: false,
+            keeps_width: false,
             gap: 0.0,
             padding: Insets::default(),
             align: Align::default(),

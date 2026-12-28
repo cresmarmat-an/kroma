@@ -250,10 +250,15 @@ impl<'a> Pass<'a, '_> {
             Length::Px(width) => (width, 0.0),
             Length::Auto | Length::Fill(_) => (self.size(child, None).width, 0.0),
         };
+        let spare = if layout.keeps_width {
+            0.0
+        } else {
+            (base - layout.padding.horizontal()).max(0.0)
+        };
         Item {
             base: base.max(layout.padding.horizontal()),
             grow,
-            spare: (base - layout.padding.horizontal()).max(0.0),
+            spare,
             min: layout.min.width.max(layout.padding.horizontal()),
             max: layout.max.width,
             length: 0.0,
