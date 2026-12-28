@@ -128,6 +128,8 @@ pub struct Engine {
     warned: HashSet<String>,
     /// What controls remember by themselves, such as whether part of a tree is open.
     memory: FastMap<Id, f32>,
+    /// How large the last layout made the elements that want to know.
+    sizes: FastMap<Id, Size>,
     /// Stretches of scrolling content that the app wants to be seen.
     wanted: Vec<(Id, f32, f32)>,
     news: News,
@@ -139,6 +141,9 @@ pub struct Engine {
 
 /// More waiting clicks than this in one frame are dropped, so broken hardware can't hang the app.
 const MOST_PASSES: usize = 32;
+
+/// Code that depends on sizes can change them again. After this many tries, that has to do.
+const MOST_LAYOUTS: usize = 8;
 
 /// Longer gaps count as this many seconds, so nothing jumps when a window wakes up.
 const LONGEST_STEP: f32 = 0.1;
@@ -182,6 +187,7 @@ impl Engine {
             stale: true,
             warned: HashSet::new(),
             memory: FastMap::default(),
+            sizes: FastMap::default(),
             wanted: Vec::new(),
             news: News::default(),
             asks: Asks::default(),
@@ -385,8 +391,12 @@ impl Engine {
             self.stale = false;
             self.describe(view, text, viewport);
             self.arrange(text, viewport);
-            // The new layout may show another part of a list than the old one did.
-            if self.is_past_a_stretch() {
+            // The new layout may show another part of a list than the old one did, or give
+            // something another size than its code counted on.
+            for _ in 0..MOST_LAYOUTS {
+                if !(self.is_past_a_stretch() | self.note_sizes()) {
+                    break;
+                }
                 self.describe(view, text, viewport);
                 self.arrange(text, viewport);
             }
@@ -507,6 +517,7 @@ impl Engine {
             popups: &mut self.popups,
             within: Vec::new(),
             memory: &mut self.memory,
+            sizes: &self.sizes,
             wanted: &mut self.wanted,
             news: &self.news,
             asks: &mut self.asks,
@@ -541,6 +552,19 @@ impl Engine {
         self.popups
             .forget_missing(|owner| nodes.iter().any(|node| node.id == owner));
         self.tree.raise_popups();
+    }
+
+    /// Notes how large the layout made what wants to know. Returns whether that is news.
+    fn note_sizes(&mut self) -> bool {
+        let mut sizes = FastMap::default();
+        for id in &self.watched.sizes {
+            if let Some(index) = self.tree.nodes.iter().position(|node| node.id == *id) {
+                sizes.insert(*id, self.areas[index].size());
+            }
+        }
+        let is_news = sizes != self.sizes;
+        self.sizes = sizes;
+        is_news
     }
 
     fn arrange(&mut self, engine: &mut dyn TextEngine, viewport: Viewport) {

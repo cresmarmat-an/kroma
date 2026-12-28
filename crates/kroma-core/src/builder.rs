@@ -36,6 +36,8 @@ pub struct Builder<'a> {
     /// The owners of the popups that are being described, from the outside in.
     pub(crate) within: Vec<Id>,
     pub(crate) memory: &'a mut FastMap<Id, f32>,
+    /// How large the last layout made the elements that wanted to know.
+    pub(crate) sizes: &'a FastMap<Id, Size>,
     pub(crate) wanted: &'a mut Vec<(Id, f32, f32)>,
     pub(crate) news: &'a News,
     pub(crate) asks: &'a mut Asks,
@@ -80,6 +82,8 @@ pub(crate) struct Watched {
     pub keys: Vec<(Keys, bool)>,
     /// Whether the app wants to know before the window closes.
     pub closing: bool,
+    /// They depend on how large the layout makes them.
+    pub sizes: Vec<Id>,
 }
 
 impl Watched {
@@ -88,6 +92,7 @@ impl Watched {
         self.wheel.clear();
         self.keys.clear();
         self.closing = false;
+        self.sizes.clear();
     }
 }
 
@@ -299,6 +304,20 @@ impl Builder<'_> {
     /// Notes something about an element, for as long as the window is open.
     pub fn remember(&mut self, id: Id, noted: f32) {
         self.memory.insert(id, noted);
+    }
+
+    /// Forgets what was noted about an element.
+    pub fn forget(&mut self, id: Id) {
+        self.memory.remove(&id);
+    }
+
+    /**
+        How large the last layout made an element, or nothing if there hasn't been one yet. When a
+        layout turns out otherwise, the app's code runs again before anything is drawn.
+    */
+    pub fn laid_out_size(&mut self, id: Id) -> Option<Size> {
+        self.watched.sizes.push(id);
+        self.sizes.get(&id).copied()
     }
 
     /// Makes the arrow keys go through what is inside an element.

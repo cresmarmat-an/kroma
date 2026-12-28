@@ -261,7 +261,10 @@ impl Target {
 pub struct Interaction {
     /// Clicks, taps and activations by keyboard or screen reader that are still waiting.
     pub clicks: u32,
-    /// Whether the last click was the second in a row, or Enter was pressed on a row.
+    /**
+        Whether the last click was the second in a row, or Enter was pressed on a row. Something
+        to drag hears about it as soon as it is pressed the second time.
+    */
     pub double: bool,
     /// Where the last click with a pointer was, from its top left corner.
     pub at: Option<Point>,
@@ -633,6 +636,12 @@ impl Input {
         if !waits {
             self.focus = contact.pressed;
             self.focus_visible = false;
+        }
+        // What is dragged is never clicked, so this is where its double click shows.
+        if times == 2
+            && let Some(target) = target.filter(|target| target.sense == Sense::Drag)
+        {
+            self.interact(target.id).double = true;
         }
     }
 

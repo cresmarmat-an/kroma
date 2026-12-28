@@ -24,5 +24,5 @@ mod tree;
 pub use container::Container;
 pub use custom::Custom;
 pub use response::Response;
-pub use split::{Part, Side};
+pub use split::{Part, Side, Split};
 pub use table::{Column, Sorted, Table};
