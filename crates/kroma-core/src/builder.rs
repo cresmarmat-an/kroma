@@ -12,6 +12,7 @@ use crate::engine::{Asks, News, WINDOW_MARGIN};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
+use crate::image::Image;
 use crate::input::{Input, Interaction, Modifiers, Pointer, Roving, Sense, Target};
 use crate::keys::Keys;
 use crate::layout::BoxLayout;
@@ -90,6 +91,26 @@ pub(crate) struct Watched {
     pub sizes: Vec<Id>,
     /// Whether it matters which keys are held.
     pub modifiers: bool,
+    /// Who wants to know what the user pastes outside a text field.
+    pub text: Listeners,
+    pub images: Listeners,
+}
+
+/// Which parts of the window ask for something. What is behind a dialog isn't heard.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Listeners {
+    pub in_popup: bool,
+    pub elsewhere: bool,
+}
+
+impl Listeners {
+    fn add(&mut self, in_popup: bool) {
+        if in_popup {
+            self.in_popup = true;
+        } else {
+            self.elsewhere = true;
+        }
+    }
 }
 
 impl Watched {
@@ -100,6 +121,8 @@ impl Watched {
         self.closing = false;
         self.sizes.clear();
         self.modifiers = false;
+        self.text = Listeners::default();
+        self.images = Listeners::default();
     }
 }
 
@@ -194,6 +217,21 @@ impl Builder<'_> {
         let pressed = self.news.keys.iter().any(|now| keys.match_with(now));
         self.watched.keys.push((keys, !self.within.is_empty()));
         pressed
+    }
+
+    /**
+        Text that the user has just pasted while no text field has the keyboard. It is only read
+        from the clipboard while this is asked.
+    */
+    pub fn pasted_text(&mut self) -> Option<Rc<str>> {
+        self.watched.text.add(!self.within.is_empty());
+        self.news.pasted_text.clone()
+    }
+
+    /// A picture that the user has just pasted. It is only looked for while this is asked.
+    pub fn pasted_image(&mut self) -> Option<Image> {
+        self.watched.images.add(!self.within.is_empty());
+        self.news.pasted_image.clone()
     }
 
     /// Files that the user has just dropped on the window.

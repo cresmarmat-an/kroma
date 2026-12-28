@@ -17,7 +17,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{CURRENT_TIME, NONE};
 
-/// How long another program may take to hand over its text.
+/// How long another program may take to hand over what it holds.
 const PATIENCE: Duration = Duration::from_millis(500);
 /// Bytes that a request needs besides the text in it.
 const REQUEST_HEAD: usize = 64;
@@ -31,6 +31,8 @@ x11rb::atom_manager! {
         TARGETS,
         INCR,
         KROMA_PASTE,
+        PNG: b"image/png",
+        JPEG: b"image/jpeg",
     }
 }
 
@@ -46,7 +48,7 @@ struct Shared {
 
 pub(super) struct X11 {
     shared: Arc<Shared>,
-    pasted: Receiver<Option<String>>,
+    pasted: Receiver<Option<Vec<u8>>>,
 }
 
 impl X11 {
@@ -100,9 +102,24 @@ impl X11 {
         if let Some(own) = &*self.shared.own() {
             return Some(own.clone());
         }
+        let bytes = self.ask(self.shared.atoms.UTF8_STRING)?;
+        String::from_utf8(bytes).ok()
+    }
+
+    /// The bytes of a picture's file.
+    pub fn read_image(&mut self) -> Option<Vec<u8>> {
+        if self.shared.own().is_some() {
+            return None;
+        }
+        let atoms = self.shared.atoms;
+        self.ask(atoms.PNG).or_else(|| self.ask(atoms.JPEG))
+    }
+
+    /// Asks the program that has the clipboard for one kind of what it holds.
+    fn ask(&mut self, kind: Atom) -> Option<Vec<u8>> {
         // An answer that came too late belongs to a question from before.
         while self.pasted.try_recv().is_ok() {}
-        self.shared.ask().ok()?;
+        self.shared.ask(kind).ok()?;
         self.pasted.recv_timeout(PATIENCE).ok().flatten()
     }
 }
@@ -112,11 +129,11 @@ impl Shared {
         self.own.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn ask(&self) -> Result<(), Box<dyn Error>> {
+    fn ask(&self, kind: Atom) -> Result<(), Box<dyn Error>> {
         self.connection.convert_selection(
             self.window,
             self.atoms.CLIPBOARD,
-            self.atoms.UTF8_STRING,
+            kind,
             self.atoms.KROMA_PASTE,
             CURRENT_TIME,
         )?;
@@ -125,8 +142,8 @@ impl Shared {
     }
 
     /// Answers other programs, and passes on their answers, until the connection ends.
-    fn serve(&self, pasted: &Sender<Option<String>>) {
-        // A long text arrives piece by piece.
+    fn serve(&self, pasted: &Sender<Option<Vec<u8>>>) {
+        // Something long arrives piece by piece.
         let mut pieces: Option<Vec<u8>> = None;
         while let Ok(event) = self.connection.wait_for_event() {
             let done = match event {
@@ -145,7 +162,7 @@ impl Shared {
                         pieces = Some(Vec::new());
                         None
                     }
-                    found => Some(found.and_then(|(_, bytes)| String::from_utf8(bytes).ok())),
+                    found => Some(found.map(|(_, bytes)| bytes)),
                 },
                 Event::PropertyNotify(change)
                     if change.atom == self.atoms.KROMA_PASTE
@@ -158,17 +175,13 @@ impl Shared {
                             None
                         }
                         // An empty piece is the last one.
-                        _ => Some(
-                            pieces
-                                .take()
-                                .and_then(|whole| String::from_utf8(whole).ok()),
-                        ),
+                        _ => Some(pieces.take()),
                     }
                 }
                 _ => None,
             };
-            if let Some(text) = done
-                && pasted.send(text).is_err()
+            if let Some(bytes) = done
+                && pasted.send(bytes).is_err()
             {
                 return;
             }

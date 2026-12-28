@@ -8,6 +8,7 @@ use winit::platform::android::ActiveEventLoopExtAndroid;
 use winit::platform::android::activity::AndroidApp;
 use winit::window::Window;
 
+use super::Picture;
 use crate::android::with_screen;
 
 /// What Android calls its clipboard, and what the copied text is called there.
@@ -66,6 +67,11 @@ impl System {
             eprintln!("kroma: the clipboard could not be read: {error}");
             None
         })
+    }
+
+    /// Android hands out pictures as addresses of other apps, which Kroma can't open yet.
+    pub fn read_image(&mut self) -> Option<Picture> {
+        None
     }
 
     pub fn write(&mut self, text: &str) -> Result<(), String> {

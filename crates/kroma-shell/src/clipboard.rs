@@ -4,6 +4,7 @@
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+mod dib;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -18,8 +19,18 @@ use linux::System;
 #[cfg(target_os = "windows")]
 use windows::System;
 
+use kroma_core::image::Image;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
+
+/// How a picture lies on a clipboard.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) enum Picture {
+    /// As a whole PNG or JPEG file.
+    File(Vec<u8>),
+    /// As Windows keeps pictures: a header, and the rows of pixels.
+    Bitmap(Vec<u8>),
+}
 
 /// The system's clipboard. Where there is none, copied text stays inside the app.
 pub(crate) struct Clipboard {
@@ -43,6 +54,14 @@ impl Clipboard {
         }
     }
 
+    /// The picture on the clipboard, if there is one that can be read.
+    pub fn read_image(&mut self, decode: fn(&[u8]) -> Option<Image>) -> Option<Image> {
+        match self.system.as_mut()?.read_image()? {
+            Picture::File(bytes) => decode(&bytes),
+            Picture::Bitmap(bytes) => dib::read(&bytes),
+        }
+    }
+
     pub fn write(&mut self, text: String) {
         match &mut self.system {
             Some(system) => {
@@ -63,6 +82,7 @@ mod linux {
     use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
     use winit::window::Window;
 
+    use super::Picture;
     use super::x11::X11;
 
     pub(super) enum System {
@@ -94,6 +114,16 @@ mod linux {
                 Self::Wayland(wayland) => wayland.load().ok(),
                 Self::X11(x11) => x11.read(),
             }
+        }
+
+        pub fn read_image(&mut self) -> Option<Picture> {
+            let bytes = match self {
+                // The library for Wayland's clipboard only knows text. Most desktops also show
+                // the clipboard to programs made for X11, and there it can be read.
+                Self::Wayland(_) => X11::connect().ok()?.read_image(),
+                Self::X11(x11) => x11.read_image(),
+            };
+            bytes.map(Picture::File)
         }
 
         pub fn write(&mut self, text: &str) -> Result<(), String> {
@@ -129,6 +159,10 @@ impl System {
     }
 
     fn read(&mut self) -> Option<String> {
+        match *self {}
+    }
+
+    fn read_image(&mut self) -> Option<Picture> {
         match *self {}
     }
 

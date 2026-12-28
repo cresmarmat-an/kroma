@@ -49,6 +49,8 @@ pub struct Options {
     pub maximized: bool,
     /// Whether the system draws a title bar and a frame around it.
     pub decorations: bool,
+    /// Turns the bytes of a PNG or JPEG file from the clipboard into a picture.
+    pub read_image: fn(&[u8]) -> Option<Image>,
 }
 
 /// Why the window could not open or had to close.

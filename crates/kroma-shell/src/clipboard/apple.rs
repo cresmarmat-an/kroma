@@ -1,5 +1,7 @@
 //! The clipboards of macOS and iOS, which Apple calls pasteboards.
 
+use std::ffi::c_void;
+
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
@@ -7,9 +9,15 @@ use objc2_foundation::NSString;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
+use super::Picture;
+
 /// What Apple calls plain text.
 #[cfg(target_os = "macos")]
 const PLAIN_TEXT: &str = "public.utf8-plain-text";
+
+/// What Apple calls the two kinds of picture that Kroma reads.
+const PNG: &str = "public.png";
+const JPEG: &str = "public.jpeg";
 
 pub(super) struct System(Retained<AnyObject>);
 
@@ -34,6 +42,32 @@ impl System {
         // SAFETY: the method returns a string or nothing.
         let text: Option<Retained<NSString>> = unsafe { msg_send![&*self.0, string] };
         text.map(|text| text.to_string())
+    }
+
+    /// The bytes of a PNG or JPEG file.
+    pub fn read_image(&mut self) -> Option<Picture> {
+        [PNG, JPEG].into_iter().find_map(|kind| self.file(kind))
+    }
+
+    fn file(&self, kind: &str) -> Option<Picture> {
+        let kind = NSString::from_str(kind);
+        // SAFETY: the methods take a string, and return an object with bytes, or nothing. The
+        // bytes live as long as that object, and are copied before it goes.
+        unsafe {
+            #[cfg(target_os = "macos")]
+            let data: Option<Retained<AnyObject>> = msg_send![&*self.0, dataForType: &*kind];
+            #[cfg(not(target_os = "macos"))]
+            let data: Option<Retained<AnyObject>> =
+                msg_send![&*self.0, dataForPasteboardType: &*kind];
+            let data = data?;
+            let length: usize = msg_send![&*data, length];
+            let bytes: *const c_void = msg_send![&*data, bytes];
+            if bytes.is_null() || length == 0 {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(bytes.cast::<u8>(), length);
+            Some(Picture::File(bytes.to_vec()))
+        }
     }
 
     #[cfg(target_os = "macos")]

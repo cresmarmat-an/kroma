@@ -1,8 +1,11 @@
 //! What the window tells the app besides clicks, and what the app wants from the window.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use super::Engine;
+use crate::builder::Listeners;
+use crate::image::Image;
 use crate::input::{Event, Pointer, Sense};
 use crate::keys::Keys;
 use crate::theme::Theme;
@@ -37,16 +40,25 @@ pub(crate) struct News {
     pub keys: Vec<Keys>,
     pub dropped: Vec<PathBuf>,
     pub close_asked: bool,
+    pub pasted_text: Option<Rc<str>>,
+    pub pasted_image: Option<Image>,
 }
 
 impl News {
     /// Forgets what the app's code has just seen, and says whether there was anything.
     pub fn finish(&mut self) -> bool {
-        let any = self.close_asked || !self.keys.is_empty() || !self.dropped.is_empty();
-        self.keys.clear();
-        self.dropped.clear();
-        self.close_asked = false;
-        any
+        let Self {
+            keys,
+            dropped,
+            close_asked,
+            pasted_text,
+            pasted_image,
+        } = std::mem::take(self);
+        close_asked
+            || !keys.is_empty()
+            || !dropped.is_empty()
+            || pasted_text.is_some()
+            || pasted_image.is_some()
     }
 }
 
@@ -56,8 +68,22 @@ impl Engine {
         std::mem::take(&mut self.asks)
     }
 
+    /// Whether the app does something with text that is pasted outside a text field.
+    pub fn wants_pasted_text(&self) -> bool {
+        self.hears(self.watched.text)
+    }
+
+    /// Whether the app does something with a pasted picture.
+    pub fn wants_pasted_image(&self) -> bool {
+        self.hears(self.watched.images)
+    }
+
+    fn hears(&self, listeners: Listeners) -> bool {
+        listeners.in_popup || (listeners.elsewhere && !self.has_dialog())
+    }
+
     /**
-        Tells the app's code about shortcuts, files and closing. Returns whether that needs a new
+        Tells the app's code about shortcuts, files, pasting and closing. Returns whether that needs a new
         frame, and the event if it is for something else.
     */
     pub(super) fn tell_with(&mut self, event: Event) -> (bool, Option<Event>) {
@@ -75,6 +101,22 @@ impl Engine {
                 self.news.dropped.push(file);
                 self.stale = true;
                 (true, None)
+            }
+            Event::Pasted(text) if !self.is_editing() => {
+                let heard = self.wants_pasted_text();
+                if heard {
+                    self.news.pasted_text = Some(text);
+                    self.stale = true;
+                }
+                (heard, None)
+            }
+            Event::PastedImage(image) => {
+                let heard = self.wants_pasted_image();
+                if heard {
+                    self.news.pasted_image = Some(image);
+                    self.stale = true;
+                }
+                (heard, None)
             }
             Event::Modifiers(modifiers) => (self.hold(modifiers), None),
             Event::CloseAsked if self.watched.closing => {

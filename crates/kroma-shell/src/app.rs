@@ -100,6 +100,27 @@ impl Open {
         false
     }
 
+    /// What the clipboard holds for the text field with the keyboard, or for the app.
+    fn pasted(&mut self, engine: &Engine, read_image: fn(&[u8]) -> Option<Image>) -> Vec<Event> {
+        let edits = engine.is_editing();
+        let wants_text = edits || engine.wants_pasted_text();
+        let text = if wants_text {
+            self.clipboard.read().filter(|text| !text.is_empty())
+        } else {
+            None
+        };
+        // A copied table comes as text and as a picture of it. A text field takes the text.
+        let wants_image = engine.wants_pasted_image() && !(edits && text.is_some());
+        let image = if wants_image {
+            self.clipboard.read_image(read_image)
+        } else {
+            None
+        };
+        let text = text.map(|text| Event::Pasted(text.into()));
+        let image = image.map(Event::PastedImage);
+        text.into_iter().chain(image).collect()
+    }
+
     /// Tells the window what the mouse looks like, and where letters are typed if anywhere.
     fn follow(&mut self, engine: &Engine) {
         let cursor = engine.cursor();
@@ -575,14 +596,7 @@ impl ApplicationHandler<Message> for App {
                 }
                 let asked = match keyboard::translate(&event, self.modifiers) {
                     Asked::Events(events) => events,
-                    Asked::Paste if !self.engine.is_editing() => Vec::new(),
-                    Asked::Paste => {
-                        let pasted = open.clipboard.read();
-                        pasted
-                            .map(|text| Event::Pasted(text.into()))
-                            .into_iter()
-                            .collect()
-                    }
+                    Asked::Paste => open.pasted(&self.engine, self.options.read_image),
                 };
                 self.handle(asked);
             }

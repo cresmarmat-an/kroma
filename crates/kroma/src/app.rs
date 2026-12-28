@@ -11,6 +11,7 @@ use kroma_shell::{Options, ShellError};
 use kroma_text::Text;
 
 use crate::Ui;
+use crate::image::{jpeg, png};
 
 /// Why an app could not start or had to stop.
 pub struct Error(ShellError);
@@ -59,6 +60,7 @@ pub fn app(title: impl Into<String>) -> App {
             icon: None,
             maximized: false,
             decorations: true,
+            read_image: |file| png(file).or_else(|_| jpeg(file)).ok(),
         },
         text: Text::new(),
         broken_font: None,

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use kroma_core::image::Image;
 use kroma_core::input::Modifiers;
 use kroma_core::keys::Keys;
 use kroma_core::theme::Theme;
@@ -162,6 +163,33 @@ impl Ui<'_, '_> {
     /// Files that the user has just dropped on the window.
     pub fn dropped_files(&self) -> Vec<PathBuf> {
         self.builder.dropped().to_vec()
+    }
+
+    /**
+        Text that the user has just pasted with Ctrl+V while no text field has the keyboard. A
+        dialog keeps it from everything behind it, as with [`Ui::shortcut`].
+    */
+    pub fn pasted_text(&mut self) -> Option<String> {
+        self.builder.pasted_text().map(|text| text.to_string())
+    }
+
+    /**
+        A picture that the user has just pasted with Ctrl+V, such as a screenshot. It also arrives
+        while a text field has the keyboard, unless there is text on the clipboard too:
+
+        ```no_run
+        # let (mut words, mut pictures) = (String::new(), Vec::new());
+        # kroma::run("Message", move |ui| {
+        pictures.extend(ui.pasted_image());
+        for picture in &pictures {
+            ui.image(picture, "A pasted picture");
+        }
+        ui.text_area("Message", &mut words);
+        # });
+        ```
+    */
+    pub fn pasted_image(&mut self) -> Option<Image> {
+        self.builder.pasted_image()
     }
 
     /// Opens an https, http or mailto address in the browser or the mail program.

@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::geometry::{Area, Point};
 use crate::id::Id;
+use crate::image::Image;
 use crate::keys::Keys;
 use crate::paint::Clip;
 use crate::path::Path;
@@ -192,6 +193,8 @@ pub enum Event {
     Shortcut(Shortcut),
     /// The user pasted this text.
     Pasted(Rc<str>),
+    /// The user pasted this picture.
+    PastedImage(Image),
     /// The window lost the keyboard, so held keys and buttons are let go.
     Blurred,
     /// The window has the keyboard again.
@@ -460,6 +463,7 @@ impl Input {
             | Event::Composing(..)
             | Event::Shortcut(_)
             | Event::Pasted(_)
+            | Event::PastedImage(_)
             | Event::SetText(..) => {}
         }
         Changes {

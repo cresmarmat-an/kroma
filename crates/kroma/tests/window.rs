@@ -170,3 +170,33 @@ fn window_buttons_do_what_the_system_ones_do() -> Result<(), TestError> {
     assert!(app.asks().close);
     Ok(())
 }
+
+#[test]
+fn what_is_pasted_reaches_the_app_outside_text_fields() -> Result<(), TestError> {
+    let mut name = String::new();
+    let (mut texts, mut pictures) = (Vec::new(), 0);
+    let mut open = false;
+    let mut app = Tester::new(move |ui| {
+        texts.extend(ui.pasted_text());
+        pictures += usize::from(ui.pasted_image().is_some());
+        ui.text_field("Name", &mut name);
+        ui.text(format!("{} and {pictures}", texts.join(",")));
+        open |= ui.button("Ask").clicked();
+        ui.dialog("Question", &mut open, |ui| {
+            ui.button("Answer");
+        });
+    });
+    let picture = kroma::Image::from_rgba(1, 1, vec![9; 4]).expect("one pixel");
+    let (text, picture) = (Event::Pasted("a".into()), Event::PastedImage(picture));
+    app.send(&[text.clone(), picture.clone()]);
+    assert!(app.has("a and 1"));
+    // A field takes text for itself. A picture means nothing to it, so the app still gets that.
+    app.click("Name")?;
+    app.send(&[text.clone(), picture.clone()]);
+    assert_eq!(app.text("Name")?, "a");
+    assert!(app.has("a and 2"));
+    app.click("Ask")?;
+    app.send(&[text, picture]);
+    assert!(app.has("a and 2"), "the dialog is in front");
+    Ok(())
+}

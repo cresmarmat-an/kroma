@@ -14,6 +14,13 @@ pub struct Image {
     pixels: Arc<[u8]>,
 }
 
+/// Two pictures are the same if one is a copy of the other. Their pixels aren't compared.
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
 /// Why pixels could not become an [`Image`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WrongPixelCount {
