@@ -31,3 +31,4 @@ pub mod text;
 pub mod theme;
 pub mod transform;
 pub mod wake;
+pub mod window;

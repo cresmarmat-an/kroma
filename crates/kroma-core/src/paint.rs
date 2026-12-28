@@ -32,7 +32,7 @@ pub struct Shape {
 }
 
 /// Something to draw, before it is turned or resized.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Drawing {
     /// A rounded box or a shadow.
     Shape(Shape),
@@ -122,7 +122,7 @@ pub struct Clip {
 }
 
 /// One thing to draw. Everything is in logical pixels.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Primitive {
     /// What it is.
     pub drawing: Drawing,

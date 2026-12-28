@@ -6,10 +6,12 @@ use std::rc::Rc;
 use super::Engine;
 use super::carry::Landed;
 use crate::builder::Listeners;
+use crate::geometry::{Point, Size};
 use crate::image::Image;
 use crate::input::{Event, Pointer, Sense};
 use crate::keys::Keys;
 use crate::theme::Theme;
+use crate::window::{Catches, Screen};
 
 /// What an app asked the window to do. Nothing in it means that it didn't ask.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +27,18 @@ pub struct Asks {
     pub maximized: Option<bool>,
     /// Whether to follow the mouse until it is let go.
     pub drag: bool,
+    /// Another size for the inside of the window, in logical pixels.
+    pub size: Option<Size>,
+    /// Where to put its top left corner, in logical pixels from the corner of a screen.
+    pub position: Option<(Screen, Point)>,
+    /// Whether to stay in front of other windows.
+    pub on_top: Option<bool>,
+    /// Which clicks to take.
+    pub catches: Option<Catches>,
+    /// Whether to be seen.
+    pub visible: Option<bool>,
+    /// Whether to come to the front and take the keyboard.
+    pub focus: bool,
     /// An address to open in the browser or the mail program.
     pub address: Option<String>,
     /// Whether to close.
@@ -130,6 +144,8 @@ impl Engine {
             }
             Event::CloseAsked => {
                 self.asks.close = true;
+                // Whoever opened the window has to hear it.
+                self.stale = true;
                 (true, None)
             }
             event => (false, Some(event)),

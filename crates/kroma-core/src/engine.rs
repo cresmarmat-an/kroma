@@ -6,7 +6,9 @@ mod editing;
 mod place;
 mod popups;
 mod scrolling;
+mod solid;
 mod tips;
+mod windows;
 
 use std::any::Any;
 use std::collections::HashSet;
@@ -14,7 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::builder::{Builder, Clock, Stretch, Watched};
-use crate::color::Color;
+use crate::color::{CLEAR, Color};
 use crate::cursor::Cursor;
 use crate::edit::Editors;
 use crate::element::{Element, Node, Tree};
@@ -34,6 +36,7 @@ use crate::text::{TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 use crate::transform::STILL;
 use crate::wake::Waker;
+use crate::window::Screen;
 pub use asks::Asks;
 pub(crate) use asks::News;
 pub(crate) use carry::Carry;
@@ -41,6 +44,8 @@ use editing::Blink;
 use place::Place;
 use popups::Layer;
 use tips::Tips;
+pub(crate) use windows::Children;
+pub use windows::WindowKey;
 
 /// The window as the app sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -149,10 +154,30 @@ pub struct Engine {
     news: News,
     asks: Asks,
     waker: Waker,
+    /// Whether scrolling goes on after the frame that is being made.
+    is_scrolling: bool,
     /// Whether the window fills the whole screen, as far as the window system says.
     full_screen: bool,
     /// Whether it is as large as the screen allows, with its title bar.
     maximized: bool,
+    /// What tells this window from the others.
+    own: Id,
+    /// The windows that this one opened.
+    windows: Children,
+    screens: Rc<[Screen]>,
+    /// The screen that the window is on, and where on it in logical pixels.
+    screen: Option<Screen>,
+    position: Option<Point>,
+    /// Whether the app gave this window another theme than the place it was opened at.
+    has_own_theme: bool,
+    /// Whether nothing is drawn behind everything.
+    is_clear: bool,
+    /// Whether the app's code ran since the last frame of this window.
+    was_described: bool,
+    /// Whether the window needs a frame, whatever is in it.
+    wants_frame: bool,
+    /// What was behind everything in the last frame.
+    shown_background: Color,
 }
 
 /// More waiting clicks than this in one frame are dropped, so broken hardware can't hang the app.
@@ -214,8 +239,19 @@ impl Engine {
             news: News::default(),
             asks: Asks::default(),
             waker: Waker::default(),
+            is_scrolling: false,
             full_screen: false,
             maximized: false,
+            own: Id::ROOT,
+            windows: Children::default(),
+            screens: Rc::default(),
+            screen: None,
+            position: None,
+            has_own_theme: false,
+            is_clear: false,
+            was_described: false,
+            wants_frame: false,
+            shown_background: CLEAR,
         }
     }
 
@@ -438,9 +474,63 @@ impl Engine {
         viewport: Viewport,
         elapsed: Duration,
     ) -> Frame<'_> {
+        self.prepare_and_run(WindowKey::MAIN, view, text, viewport, elapsed);
+        self.finish_frame(text, viewport, elapsed)
+    }
+
+    /**
+        Makes a frame of any window, as [`Engine::frame`] does. The app's code describes all of
+        them at once, so the others may need a frame after it: see [`Engine::take_changed`].
+        There is none if the window is gone, which can happen while the app's code runs.
+    */
+    pub fn frame_in(
+        &mut self,
+        window: WindowKey,
+        view: &mut View,
+        text: &mut dyn TextEngine,
+        viewport: Viewport,
+        elapsed: Duration,
+    ) -> Option<Frame<'_>> {
+        self.prepare_and_run(window, view, text, viewport, elapsed);
+        let window = self.at_mut(window)?;
+        Some(window.finish_frame(text, viewport, elapsed))
+    }
+
+    /// Runs the app's code if it has to, without a frame, as when no window can be seen.
+    pub fn update(&mut self, view: &mut View, text: &mut dyn TextEngine) {
+        if self.is_stale() {
+            self.renew_all(view, text);
+        }
+    }
+
+    fn prepare_and_run(
+        &mut self,
+        window: WindowKey,
+        view: &mut View,
+        text: &mut dyn TextEngine,
+        viewport: Viewport,
+        elapsed: Duration,
+    ) {
+        let Some(own) = self.at_mut(window) else {
+            return;
+        };
+        own.advance_time(viewport, elapsed);
+        let has_scrolled = !own.stale && own.scrolls.take_moved();
+        if has_scrolled {
+            own.find_targets(viewport);
+            own.settle_popups();
+            own.stale |= own.settle_carry() | own.note_places();
+        }
+        if self.is_stale() {
+            self.renew_all(view, text);
+        }
+    }
+
+    /// Lets time pass for what moves by itself, and notes whether that calls for the app's code.
+    fn advance_time(&mut self, viewport: Viewport, elapsed: Duration) {
         self.text.begin_frame(viewport.scale);
         let seconds = elapsed.as_secs_f32();
-        let scrolling = self.advance_scrolls(seconds);
+        self.is_scrolling = self.advance_scrolls(seconds);
         // Whoever wants every frame gets it, however the frame came about.
         self.stale |= self.clock.runs_on;
         self.clock.untold = seconds.min(LONGEST_STEP);
@@ -448,37 +538,34 @@ impl Engine {
             self.clock.now += f64::from(self.clock.untold);
         }
         self.stale |= self.viewport != Some(viewport) || self.is_past_a_stretch();
-        if self.stale {
-            self.viewport = Some(viewport);
-            self.renew(view, text, viewport);
-            if self.give_focus() {
-                // The code that asked who has the keyboard saw the old answer.
-                self.renew(view, text, viewport);
-                self.wants_focus = None;
-            }
-            if self.settle_carry() | self.note_places() {
-                self.renew(view, text, viewport);
-            }
-        } else if self.scrolls.take_moved() {
-            self.find_targets(viewport);
-            self.settle_popups();
-            if self.settle_carry() | self.note_places() {
-                self.renew(view, text, viewport);
-            }
-        }
+        self.viewport = Some(viewport);
+    }
+
+    /// Moves everything on and paints it.
+    fn finish_frame(
+        &mut self,
+        text: &mut dyn TextEngine,
+        viewport: Viewport,
+        elapsed: Duration,
+    ) -> Frame<'_> {
+        let seconds = elapsed.as_secs_f32();
         let duration = if self.clock.is_calm {
             0.0
         } else {
             self.theme.motion
         };
+        let scrolling = std::mem::take(&mut self.is_scrolling);
         let moving = self.advance(seconds) | scrolling | self.tips.advance(seconds, duration);
         self.paint(text, viewport);
+        self.was_described = false;
+        self.wants_frame = false;
+        self.shown_background = self.background();
         let is_moving = |primitive: &Primitive| primitive.drawing.is_moving();
         let shades = !self.clock.is_calm && self.primitives.iter().any(is_moving);
         let tip = self.waiting_tip();
         Frame {
             primitives: &self.primitives,
-            background: self.theme.background,
+            background: self.background(),
             moving,
             running: shades || self.clock.runs_on,
             wake_after: self.wake_after,
@@ -487,26 +574,67 @@ impl Engine {
         }
     }
 
+    /// What is behind everything in the window.
+    fn background(&self) -> Color {
+        if self.is_clear {
+            CLEAR
+        } else {
+            self.theme.background
+        }
+    }
+
+    /// When the app's code wants to run again if nothing happens before.
+    pub fn wake_after(&self) -> Option<Duration> {
+        self.wake_after
+    }
+
+    /// Runs the app's code until every window is up to date.
+    fn renew_all(&mut self, view: &mut View, text: &mut dyn TextEngine) {
+        self.renew(view, text);
+        if self.everywhere(&mut Self::give_focus) {
+            // The code that asked who has the keyboard saw the old answer.
+            self.renew(view, text);
+            self.everywhere(&mut |window| window.wants_focus.take().is_some());
+        }
+        if self.everywhere(&mut |window| window.settle_carry() | window.note_places()) {
+            self.renew(view, text);
+        }
+    }
+
     /// Runs the app's code and works out where everything goes.
-    fn renew(&mut self, view: &mut View, text: &mut dyn TextEngine, viewport: Viewport) {
-        self.stale = false;
-        self.describe(view, text, viewport);
-        self.arrange(text, viewport);
+    fn renew(&mut self, view: &mut View, text: &mut dyn TextEngine) {
+        self.everywhere(&mut |window| std::mem::take(&mut window.stale));
+        self.describe(view, text);
+        self.arrange_all(text);
         /*
             The new layout may show another part of a list than the old one did, or give something
             another size than its code counted on.
         */
         for _ in 0..MOST_LAYOUTS {
-            if !(self.is_past_a_stretch() | self.note_sizes()) {
+            if !self.everywhere(&mut |window| window.is_past_a_stretch() | window.note_sizes()) {
                 break;
             }
-            self.describe(view, text, viewport);
-            self.arrange(text, viewport);
+            self.describe(view, text);
+            self.arrange_all(text);
         }
-        self.scrolls.forget_missing();
-        self.editors.forget_missing();
-        self.find_targets(viewport);
-        self.settle_popups();
+        self.everywhere(&mut |window| {
+            window.scrolls.forget_missing();
+            window.editors.forget_missing();
+            if let Some(viewport) = window.viewport {
+                window.find_targets(viewport);
+                window.settle_popups();
+            }
+            false
+        });
+    }
+
+    fn arrange_all(&mut self, text: &mut dyn TextEngine) {
+        self.everywhere(&mut |window| {
+            if let Some(viewport) = window.viewport {
+                window.arrange(text, viewport);
+            }
+            false
+        });
     }
 
     /// Gives the keyboard to what the app asked for. Returns whether it was somewhere else.
@@ -574,21 +702,33 @@ impl Engine {
     }
 
     /// Runs the app's code until every click is handled and the values on screen are fresh.
-    fn describe(&mut self, view: &mut View, text: &mut dyn TextEngine, viewport: Viewport) {
+    fn describe(&mut self, view: &mut View, text: &mut dyn TextEngine) {
+        let Some(viewport) = self.viewport else {
+            return;
+        };
+        let mut is_done = false;
         for _ in 0..MOST_PASSES {
             self.run_view(view, text, viewport);
-            // What came before a text field doesn't know yet what the user did in it.
-            self.acted_with = None;
-            let others = self.popups.finish() | self.news.finish() | self.take_theme();
-            let others = others | self.hear_close();
-            if !self.input.finish_interactions() & !self.editors.take_acted() & !others {
-                return;
+            is_done = !self.finish_pass();
+            if is_done {
+                break;
             }
         }
-        while self.input.finish_interactions() {}
-        self.run_view(view, text, viewport);
-        self.popups.finish();
-        self.news.finish();
+        if !is_done {
+            self.everywhere(&mut |window| {
+                while window.input.finish_interactions() {}
+                false
+            });
+            self.run_view(view, text, viewport);
+            self.finish_pass();
+        }
+        self.close_forgotten();
+        if self.everywhere(&mut |window| std::mem::take(&mut window.windows.fonts_added)) {
+            self.everywhere(&mut |window| {
+                window.text.clear();
+                false
+            });
+        }
     }
 
     /// Lets a close button of the app's own do what the system's does. Returns whether that is news.
@@ -605,6 +745,7 @@ impl Engine {
             return false;
         };
         let differs = *self.theme != theme;
+        self.has_own_theme = true;
         self.set_theme(theme);
         differs
     }
@@ -616,6 +757,9 @@ impl Engine {
         self.watched.clear();
         self.clock.runs_on = false;
         self.stretches.clear();
+        self.windows.begin();
+        self.was_described = true;
+        self.viewport = Some(viewport);
         let mut builder = Builder {
             tree: &mut self.tree,
             input: &self.input,
@@ -646,6 +790,12 @@ impl Engine {
             engine,
             theme: self.theme.clone(),
             window: viewport.size,
+            scale: viewport.scale,
+            own: self.own,
+            windows: &mut self.windows,
+            screens: &self.screens,
+            screen: self.screen.as_ref(),
+            position: self.position,
             next_key: None,
             one_line: false,
             clock: &mut self.clock,

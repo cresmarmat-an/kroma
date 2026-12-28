@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::cursor::Cursor;
 use crate::edit::{Editors, Manner, Shown};
 use crate::element::{Element, Tree};
-use crate::engine::{Asks, Carry, News, WINDOW_MARGIN};
+use crate::engine::{Asks, Carry, Children, News, WINDOW_MARGIN};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
@@ -27,6 +27,7 @@ use crate::style::Style;
 use crate::text::{FontError, TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
 use crate::wake::Waker;
+use crate::window::Screen;
 
 /// Describes the elements of one frame, from top to bottom.
 pub struct Builder<'a> {
@@ -64,6 +65,16 @@ pub struct Builder<'a> {
     pub(crate) engine: &'a mut dyn TextEngine,
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
+    /// Physical pixels in one logical pixel.
+    pub(crate) scale: f32,
+    /// What tells this window from the others.
+    pub(crate) own: Id,
+    /// The windows that this one opened.
+    pub(crate) windows: &'a mut Children,
+    pub(crate) screens: &'a Rc<[Screen]>,
+    /// The screen that the window is on, and where on it.
+    pub(crate) screen: Option<&'a Screen>,
+    pub(crate) position: Option<Point>,
     pub(crate) next_key: Option<u64>,
     pub(crate) one_line: bool,
     pub(crate) clock: &'a mut Clock,
@@ -99,6 +110,10 @@ pub(crate) struct Watched {
     pub places: Vec<Id>,
     /// Whether it matters which keys are held.
     pub modifiers: bool,
+    /// Whether it matters what screens there are.
+    pub screens: bool,
+    /// Whether it matters where the window is.
+    pub position: bool,
     /// Who wants to know what the user pastes outside a text field.
     pub text: Listeners,
     pub images: Listeners,
@@ -130,6 +145,8 @@ impl Watched {
         self.sizes.clear();
         self.places.clear();
         self.modifiers = false;
+        self.screens = false;
+        self.position = false;
         self.text = Listeners::default();
         self.images = Listeners::default();
     }
@@ -161,7 +178,7 @@ impl Builder<'_> {
     /// Adds a font from the bytes of its file, and gives the family names it brought.
     pub fn add_font(&mut self, file: Vec<u8>) -> Result<Vec<String>, FontError> {
         let names = self.engine.add_font(file)?;
-        self.text.clear();
+        self.windows.fonts_added = true;
         Ok(names)
     }
 
@@ -277,6 +294,27 @@ impl Builder<'_> {
         padding.right += more;
         padding.top += more;
         padding.bottom += more;
+    }
+
+    /// The computer's screens. The app's code runs again when they change while this is asked.
+    pub fn screens(&mut self) -> Rc<[Screen]> {
+        self.watched.screens = true;
+        self.screens.clone()
+    }
+
+    /// The screen that most of the window is on. Asking for it again tells when that changes.
+    pub fn screen(&mut self) -> Option<Screen> {
+        self.watched.position = true;
+        self.screen.cloned()
+    }
+
+    /**
+        Where the window's top left corner is, in logical pixels from the corner of its screen.
+        The app's code runs again when the window moves while this is asked.
+    */
+    pub fn position(&mut self) -> Option<Point> {
+        self.watched.position = true;
+        self.position
     }
 
     /// Whether the window fills the whole screen.

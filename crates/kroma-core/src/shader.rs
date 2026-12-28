@@ -46,6 +46,13 @@ pub struct Shader {
     looks_behind: bool,
 }
 
+/// Two programs are the same if their code is.
+impl PartialEq for Shader {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.moves == other.moves
+    }
+}
+
 impl Shader {
     /// A program that only gives new colors when its inputs change.
     pub fn new(code: impl Into<Arc<str>>) -> Self {
@@ -136,7 +143,7 @@ fn looks_behind(code: &str) -> bool {
       the pixels it is mixed from twice as large.
     - `waves(spot.place)` is a `vec4f` too, blended smoothly between the cells of the grid.
 */
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Inputs {
     values: Vec<(&'static str, Number)>,
     textures: Vec<(&'static str, Texture)>,
@@ -155,7 +162,7 @@ pub enum Number {
 }
 
 /// Something a shader looks up colors or numbers in.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Texture {
     /// A picture, and where the whole of it would be. Without that, it fills the shape.
     Image(Image, Option<Area>),
@@ -267,6 +274,13 @@ pub struct Grid {
     width: u32,
     height: u32,
     cells: Arc<[[f32; 4]]>,
+}
+
+/// Two grids are the same if one is a copy of the other. Their numbers aren't compared.
+impl PartialEq for Grid {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
 }
 
 impl Grid {

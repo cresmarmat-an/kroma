@@ -293,7 +293,7 @@ pub(crate) struct Target {
 }
 
 impl Target {
-    fn contains(&self, position: Point) -> bool {
+    pub fn contains(&self, position: Point) -> bool {
         let point = self.transform.undo(position);
         self.is_visible_at(position)
             && self.area.contains(point)
@@ -589,6 +589,15 @@ impl Input {
     /// Where a pointer is, if it is in the window.
     pub fn position(&self, pointer: Pointer) -> Option<Point> {
         self.contacts.get(&pointer).map(|contact| contact.position)
+    }
+
+    /// Whether any pointer holds something down.
+    pub fn is_holding(&self) -> bool {
+        self.middle.is_some()
+            || self
+                .contacts
+                .values()
+                .any(|contact| contact.pressed.is_some())
     }
 
     /// The element that a pointer holds down.
