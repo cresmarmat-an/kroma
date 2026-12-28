@@ -3,6 +3,13 @@
 What is new in each version of Kroma. Versions that start with 0.1 only add and fix things. Version
 0.2 may rename some, and this page will say how to follow.
 
+## Unreleased
+
+### Fixed
+
+- A tab in a text was drawn as an empty box. It is now blank up to the next stop, which is after
+  every fourth letter.
+
 ## 0.1.1
 
 December 28, 2026. One bug fixed, and a lot of things that were missing. Apps made with 0.1.0

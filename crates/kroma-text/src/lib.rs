@@ -2,6 +2,7 @@
 
 mod faces;
 mod fonts;
+mod tabs;
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -18,6 +19,7 @@ use swash::zeno::{Format, Vector};
 
 use faces::Faces;
 use fonts::Fonts;
+use tabs::Tabs;
 
 /// Lines are this much taller than the letters.
 const LINE_HEIGHT: f32 = 1.4;
@@ -64,10 +66,31 @@ impl Text {
     }
 
     fn layout(&mut self, spec: &TextSpec, max_width: Option<f32>, scale: f32) -> Layout<Mark> {
+        let text = tabs::as_spaces(&spec.text);
+        let mut tabs = Tabs::new();
+        if matches!(text, Cow::Owned(_)) {
+            // Where a tab ends depends on how wide everything before it is.
+            let mut layout = self.shape_letters(spec, &text, &tabs, scale);
+            break_lines(&mut layout, None, scale);
+            tabs = tabs::measure(&spec.text, &layout, scale);
+        }
+        let mut layout = self.shape_letters(spec, &text, &tabs, scale);
+        break_lines(&mut layout, max_width, scale);
+        layout
+    }
+
+    /// Finds the letters of a text, which has no lines yet.
+    fn shape_letters(
+        &mut self,
+        spec: &TextSpec,
+        text: &str,
+        tabs: &Tabs,
+        scale: f32,
+    ) -> Layout<Mark> {
         let families = Fonts::families(&spec.family);
-        let mut builder =
-            self.layouts
-                .ranged_builder(&mut self.fonts.context, &spec.text, scale, true);
+        let mut builder = self
+            .layouts
+            .ranged_builder(&mut self.fonts.context, text, scale, true);
         builder.push_default(FontFamily::List(Cow::Borrowed(&families)));
         builder.push_default(StyleProperty::FontSize(spec.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(spec.weight)));
@@ -101,9 +124,10 @@ impl Text {
                 builder.push(StyleProperty::FontStyle(style), bytes);
             }
         }
-        let mut layout = builder.build(&*spec.text);
-        break_lines(&mut layout, max_width, scale);
-        layout
+        for (bytes, wider) in tabs {
+            builder.push(StyleProperty::LetterSpacing(*wider), bytes.clone());
+        }
+        builder.build(text)
     }
 
     /// Lays text out, with help from the computer's own fonts if the known ones aren't enough.
@@ -260,7 +284,7 @@ impl TextEngine for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kroma_core::theme::BUILT_IN_FONT;
+    use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT};
 
     fn spec(text: &str) -> TextSpec {
         TextSpec {
@@ -368,6 +392,57 @@ mod tests {
             assert!((line.width() - shaped.size.width).abs() < 1.0);
             assert!((line.height - shaped.size.height).abs() < 1.0);
         }
+    }
+
+    #[test]
+    fn a_tab_reaches_to_the_next_stop_and_shows_nothing() {
+        let mut text = Text::new();
+        let code = |words: &str| TextSpec {
+            family: MONOSPACE_FONT.into(),
+            ..spec(words)
+        };
+        for scale in [1.0, 1.25, 2.0] {
+            let letter = text.lines(&code("x"), None, scale)[0].width();
+            let words = "\tif\n\t\ty\tz\nab\tc\nabcd\te";
+            let lines = text.lines(&code(words), None, scale);
+            let column = |line: usize, cluster: usize| {
+                let x = lines[line].clusters[cluster].x / letter;
+                assert!((x - x.round()).abs() < 0.02, "{x} at scale {scale}");
+                x.round()
+            };
+            assert_eq!(column(0, 1), 4.0);
+            assert_eq!([column(1, 1), column(1, 2), column(1, 4)], [4.0, 8.0, 12.0]);
+            assert_eq!(column(2, 3), 4.0);
+            assert_eq!(column(3, 5), 8.0);
+            let shaped = text.shape(&code(words), None, scale);
+            let missing = glyphs(&shaped)
+                .iter()
+                .any(|glyph| glyph.id == MISSING_GLYPH);
+            assert!(!missing, "a tab was drawn as a box");
+        }
+    }
+
+    #[test]
+    fn a_tab_keeps_its_width_when_lines_wrap_and_in_other_fonts() {
+        let mut text = Text::new();
+        let wide = text.lines(&spec("ab\tcd"), None, 1.0)[0].width();
+        let space = text.lines(&spec(" "), None, 1.0)[0].width();
+        let letters = text.lines(&spec("cd"), None, 1.0)[0].width();
+        let stops = (wide - letters) / (space * 4.0);
+        assert!((stops - stops.round()).abs() < 0.02, "{stops}");
+        for words in ["i\ti", "ill\ti", "illi\ti", "Bold\ti", "Bolder\ti"] {
+            let line = &text.lines(&spec(words), None, 1.0)[0];
+            let tab = &line.clusters[line.clusters.len() - 2];
+            assert!(
+                tab.width > space * 0.97,
+                "{words:?} has a tab of {}",
+                tab.width
+            );
+        }
+        let wrapped = text.lines(&spec("ab\tcd ef gh"), Some(wide + 2.0), 1.0);
+        assert!(wrapped.len() > 1);
+        assert_eq!(wrapped[0].clusters[3].x, wide - letters);
+        assert!(!text.fonts.knows_system(), "a tab needs no other font");
     }
 
     #[test]
