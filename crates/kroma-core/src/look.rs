@@ -32,6 +32,12 @@ pub struct State<'a> {
     pub value: Option<Value>,
     /// What it shows if it is a text field. [`Painter::field`] draws that.
     pub field: Option<Field<'a>>,
+    /**
+        Whether to draw a caret, if the control takes in typing with
+        `Custom::typed`. It blinks, and is off while the control or the window doesn't have the
+        keyboard.
+    */
+    pub caret_shows: bool,
     /// How far into being hovered it is, from 0 to 1. This one moves smoothly.
     pub hover_amount: f32,
     /// How far into being pressed it is, from 0 to 1. This one moves smoothly.

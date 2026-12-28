@@ -5,6 +5,19 @@ What is new in each version of Kroma. Versions that start with 0.1 only add and 
 
 ## Unreleased
 
+Apps made with 0.1.1 keep building.
+
+### New for controls of your own
+
+- A control can take in typing with `Custom::typed`: letters, held keys, pasted text, what is still
+  being composed, and the keys for undo and copying. `takes_tab` gives it the Tab key too, and
+  Escape and then Tab still leaves it. See
+  [Let people type into it](docs/looks.md#let-people-type-into-it).
+
+### New for text
+
+- Enter goes on breaking lines in a `text_area` while it is held.
+
 ### Fixed
 
 - A tab in a text was drawn as an empty box. It is now blank up to the next stop, which is after

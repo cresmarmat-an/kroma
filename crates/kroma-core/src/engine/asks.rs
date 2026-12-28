@@ -7,10 +7,12 @@ use super::Engine;
 use super::carry::Landed;
 use crate::builder::Listeners;
 use crate::geometry::{Point, Size};
+use crate::id::Id;
 use crate::image::Image;
 use crate::input::{Event, Pointer, Sense};
 use crate::keys::Keys;
 use crate::theme::Theme;
+use crate::typing::Typing;
 use crate::window::{Catches, Screen};
 
 /// What an app asked the window to do. Nothing in it means that it didn't ask.
@@ -58,6 +60,8 @@ pub(crate) struct News {
     pub pasted_text: Option<Rc<str>>,
     pub pasted_image: Option<Image>,
     pub landed: Option<Landed>,
+    /// What was typed into controls that take it in by themselves.
+    pub typed: Vec<(Id, Typing)>,
 }
 
 impl News {
@@ -70,6 +74,7 @@ impl News {
             pasted_text,
             pasted_image,
             landed,
+            typed,
         } = std::mem::take(self);
         close_asked
             || !keys.is_empty()
@@ -77,6 +82,7 @@ impl News {
             || pasted_text.is_some()
             || pasted_image.is_some()
             || landed.is_some()
+            || !typed.is_empty()
     }
 }
 
@@ -108,6 +114,8 @@ impl Engine {
         match event {
             Event::Keys(keys) => {
                 let known = self.knows(&keys);
+                // The control doesn't hear a key that the app uses, but this one still lets Tab out.
+                self.tab_leaves |= &*keys.key == "escape" && !self.has_popups();
                 if known {
                     self.close_menus();
                     self.news.keys.push(keys);

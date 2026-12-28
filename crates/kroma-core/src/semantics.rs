@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::geometry::Area;
 use crate::id::Id;
+use crate::typing::Selection;
 
 /// What kind of thing an element is.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -135,6 +136,8 @@ pub struct SemanticNode {
     pub value: Option<Value>,
     /// Its text, if it is a text field. A secret one only says how long it is.
     pub text: Option<Rc<str>>,
+    /// What is selected in its text and where the caret is, if that isn't a secret.
+    pub selection: Option<Selection>,
     /// Whether what it opens or folds away shows, if it does that.
     pub expanded: Option<bool>,
     /// Whether its text is a secret.

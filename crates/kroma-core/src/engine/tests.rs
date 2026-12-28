@@ -13,6 +13,7 @@ use crate::shader::{Inputs, Shader};
 use crate::style::Style;
 use crate::text::{FontError, GlyphImage, ShapedText, TextSpec};
 
+mod typing;
 mod windows;
 
 /// Text where every letter is 10 wide and 20 tall.

@@ -61,6 +61,10 @@ impl Editors {
         self.fields.entry(id).or_default().enter_sends = sends;
     }
 
+    pub fn sends_on_enter(&self, id: Id) -> bool {
+        self.fields.get(&id).is_some_and(|field| field.enter_sends)
+    }
+
     /// Keeps a text as it is, until the app's code runs again.
     pub fn protect(&mut self, id: Id, read_only: bool) {
         self.fields.entry(id).or_default().read_only = read_only;

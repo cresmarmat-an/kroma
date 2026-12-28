@@ -26,6 +26,7 @@ use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::{FontError, TextCache, TextEngine, TextSpec};
 use crate::theme::Theme;
+use crate::typing::Typing;
 use crate::wake::Waker;
 use crate::window::Screen;
 
@@ -655,6 +656,31 @@ impl Builder<'_> {
         *field = Shown { hint, ..shown };
         node.element.changed = outcome.changed;
         node.element.submitted = outcome.submitted;
+    }
+
+    /**
+        Lets an element take in typing by itself, and hands over what came since the last time the
+        app's code ran. It can be pressed and dragged on then, if it reacted to nothing before.
+    */
+    pub fn typed(&mut self, element: ElementRef) -> Vec<Typing> {
+        let node = &mut self.tree.nodes[element.0];
+        node.element.types = true;
+        if node.element.sense == Sense::Nothing {
+            node.element.sense = Sense::Drag;
+        }
+        let id = node.id;
+        let typed = self.news.typed.iter().filter(|(to, _)| *to == id);
+        typed.map(|(_, typing)| typing.clone()).collect()
+    }
+
+    /// Sets whether the Tab key does something in an element instead of leading to the next one.
+    pub fn set_takes_tab(&mut self, element: ElementRef, takes_tab: bool) {
+        self.tree.nodes[element.0].element.takes_tab = takes_tab;
+    }
+
+    /// Says where the caret is that an element draws by itself, from its top left corner.
+    pub fn set_caret(&mut self, element: ElementRef, caret: Area) {
+        self.tree.nodes[element.0].element.caret = Some(caret);
     }
 
     /// Sets whether Enter sends a text with many lines, so that only Shift and Enter break a line.

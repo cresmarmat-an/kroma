@@ -8,6 +8,7 @@ mod popups;
 mod scrolling;
 mod solid;
 mod tips;
+mod typing;
 mod windows;
 
 use std::any::Any;
@@ -154,6 +155,10 @@ pub struct Engine {
     news: News,
     asks: Asks,
     waker: Waker,
+    /// Whether Escape was pressed last, so Tab leads on even where it does something else.
+    tab_leaves: bool,
+    /// The control of the app's own that shows letters which the keyboard may still change.
+    composes: Option<Id>,
     /// Whether scrolling goes on after the frame that is being made.
     is_scrolling: bool,
     /// Whether the window fills the whole screen, as far as the window system says.
@@ -239,6 +244,8 @@ impl Engine {
             news: News::default(),
             asks: Asks::default(),
             waker: Waker::default(),
+            tab_leaves: false,
+            composes: None,
             is_scrolling: false,
             full_screen: false,
             maximized: false,
@@ -347,6 +354,10 @@ impl Engine {
         let Some(event) = rest else {
             return closed;
         };
+        let (typed, rest) = self.type_with(event);
+        let Some(event) = rest else {
+            return typed;
+        };
         if let Event::Key {
             key, down: true, ..
         } = event
@@ -385,6 +396,7 @@ impl Engine {
                 self.held = Held::default();
                 self.hold(Modifiers::NONE);
             }
+            Event::Down(_) => self.tab_leaves = false,
             Event::Up(pointer) => self.last_touch = self.input.position(pointer),
             _ => {}
         }
@@ -393,7 +405,7 @@ impl Engine {
             Event::Key { key, down, .. } => *key == Key::Tab && *down,
             _ => false,
         };
-        let field = self.focused_field();
+        let field = self.writes_in();
         let Changes {
             interaction,
             appearance,
@@ -646,7 +658,7 @@ impl Engine {
         if !is_there || self.input.focus() == Some(id) {
             return false;
         }
-        let field = self.focused_field();
+        let field = self.writes_in();
         self.input.focus_on(id, self.input.shows_focus());
         self.change_field(field, true);
         self.follow_focus();
@@ -682,6 +694,10 @@ impl Engine {
                 .as_ref()
                 .is_some_and(|field| field.secret),
             on: node.element.on,
+            selection: match &node.element.field {
+                Some(field) => field.selection(),
+                None => node.element.selection,
+            },
             tip: node.element.tip.clone(),
             disabled: node.element.disabled,
             interactive: !matches!(node.element.sense, Sense::Nothing | Sense::Window)
@@ -958,6 +974,7 @@ impl Engine {
                     id: node.id,
                     area,
                     sense: node.element.sense,
+                    types: node.element.types,
                     transform: place.transform,
                     form: node.element.form.clone(),
                     clip: place.clip,
@@ -1157,10 +1174,20 @@ impl Engine {
                     highlighter: element.highlighter.as_ref(),
                 }
             });
+            let typed_into = element.types && focused && *active && !element.disabled;
+            if typed_into {
+                let at = element.caret.map_or(area, |at| Area {
+                    x: area.x + at.x,
+                    y: area.y + at.y,
+                    ..at
+                });
+                *caret = Some(place.transform.bounds(at));
+            }
             let state = State {
                 area,
                 padding,
                 label: &element.label,
+                caret_shows: typed_into && blink.shows,
                 hovered: hovered == Some(node.id),
                 pressed: input.is_pressed(node.id, targets),
                 // A text field always shows where typing goes, however the user got there.

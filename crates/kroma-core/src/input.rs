@@ -11,6 +11,7 @@ use crate::keys::Keys;
 use crate::paint::Clip;
 use crate::path::Path;
 use crate::transform::{STILL, Transform};
+use crate::typing::Selection;
 
 /// What moves on the screen. Every finger is its own pointer.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -25,27 +26,27 @@ pub enum Pointer {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum Key {
-    /// Moves focus on.
+    /// Moves on to the next control.
     Tab,
-    /// Clicks at once.
+    /// Clicks at once, or breaks a line.
     Enter,
-    /// Clicks when let go.
+    /// Clicks when let go. Where text is typed, it comes as a letter.
     Space,
     /// Takes away the letter before the caret.
     Backspace,
     /// Takes away the letter after the caret.
     Delete,
-    /// Less.
+    /// The arrow to the left. On a slider it means less.
     Left,
-    /// More.
+    /// The arrow to the right. On a slider it means more.
     Right,
-    /// More.
+    /// The arrow up. On a slider it means more.
     Up,
-    /// Less.
+    /// The arrow down. On a slider it means less.
     Down,
-    /// The lowest value.
+    /// Goes to the start, or the lowest value. On a Mac, Command and the left arrow do it too.
     Home,
-    /// The highest value.
+    /// Goes to the end, or the highest value. On a Mac, Command and the right arrow do it too.
     End,
     /// One screen back.
     PageUp,
@@ -209,6 +210,8 @@ pub enum Event {
     SetValue(Id, f32),
     /// A screen reader put in another text.
     SetText(Id, Rc<str>),
+    /// A screen reader moved the caret in a text, or selected something.
+    Select(Id, Selection),
 }
 
 /// What an element reacts to.
@@ -277,6 +280,8 @@ pub(crate) struct Target {
     /// Where it is before it is turned or resized.
     pub area: Area,
     pub sense: Sense,
+    /// Whether it takes in typing by itself.
+    pub types: bool,
     pub transform: Transform,
     /// The part that reacts, measured from the top left corner of the area.
     pub form: Option<Path>,
@@ -300,6 +305,11 @@ impl Target {
             && self.form.as_ref().is_none_or(|form| {
                 form.contains(Point::new(point.x - self.area.x, point.y - self.area.y))
             })
+    }
+
+    /// Whether typing goes there once it has the keyboard.
+    fn is_written_in(&self) -> bool {
+        self.sense.edits() || self.types
     }
 
     fn is_visible_at(&self, position: Point) -> bool {
@@ -478,7 +488,8 @@ impl Input {
             | Event::Shortcut(_)
             | Event::Pasted(_)
             | Event::PastedImage(_)
-            | Event::SetText(..) => {}
+            | Event::SetText(..)
+            | Event::Select(..) => {}
         }
         Changes {
             interaction: !self.interactions.is_empty(),
@@ -733,7 +744,7 @@ impl Input {
         if target.is_some_and(|target| target.sense == Sense::Move)
             && let Some(start) = contact.rests_at
         {
-            if (position.x - start.x).hypot(position.y - start.y) < SHAKE {
+            if !is_far(start, position) {
                 return;
             }
             // What was held back until now isn't lost.
@@ -754,7 +765,7 @@ impl Input {
             return;
         };
         if let Some(start) = middle.rests_at {
-            if (position.x - start.x).hypot(position.y - start.y) < SHAKE {
+            if !is_far(start, position) {
                 return;
             }
             middle.rests_at = None;
@@ -792,7 +803,7 @@ impl Input {
         contact.rests_at = Some(contact.position);
         contact.times = times;
         // A finger on a text field may want to scroll. If not, the field gets the keyboard later.
-        let waits = pointer != Pointer::Mouse && target.is_some_and(|target| target.sense.edits());
+        let waits = pointer != Pointer::Mouse && target.is_some_and(Target::is_written_in);
         if !waits {
             self.focus = contact.pressed;
             self.focus_visible = false;
@@ -809,7 +820,9 @@ impl Input {
     fn up(&mut self, pointer: Pointer, targets: &[Target]) -> Option<Id> {
         let contact = self.contacts.get_mut(&pointer)?;
         let (pressed, position) = (contact.pressed.take(), contact.position);
-        let has_moved = contact.rests_at.take().is_none();
+        let went_down_at = contact.rests_at.take();
+        let has_moved = went_down_at.is_none();
+        let has_strayed = went_down_at.is_none_or(|start| is_far(start, position));
         let times = contact.times;
         let released_on = pressed
             .and_then(|id| targets.iter().find(|target| target.id == id))
@@ -832,7 +845,11 @@ impl Input {
             return None;
         }
         self.contacts.remove(&pointer);
-        let tapped = released_on.filter(|target| target.sense.edits())?.id;
+        let is_tap = |target: &&Target| {
+            // A finger that dragged over the app's own text went there for something else.
+            target.is_written_in() && !(target.types && has_strayed)
+        };
+        let tapped = released_on.filter(is_tap)?.id;
         self.focus = Some(tapped);
         self.focus_visible = false;
         Some(tapped)
@@ -957,6 +974,11 @@ impl Input {
     }
 }
 
+/// Whether a pointer went further than a hand shakes.
+fn is_far(start: Point, now: Point) -> bool {
+    (now.x - start.x).hypot(now.y - start.y) >= SHAKE
+}
+
 /// The element a pointer is on. The one drawn last wins, because it is on top.
 fn hit(pointer: Pointer, position: Point, targets: &[Target]) -> Option<&Target> {
     let exact = targets
@@ -1002,6 +1024,7 @@ mod tests {
                 id: id(number),
                 area,
                 sense,
+                types: false,
                 transform: STILL,
                 form: None,
                 clip: None,

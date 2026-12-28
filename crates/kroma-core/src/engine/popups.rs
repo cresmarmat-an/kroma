@@ -70,7 +70,7 @@ impl Engine {
             Event::Scrolled { .. } if self.is_outside(Pointer::Mouse) => (false, None),
             _ if top.popup.kind == PopupKind::Panel => (false, Some(event)),
             Event::Key { key, down, .. } => self.menu_key(top, key, down, event),
-            Event::Typed(ref text) if self.focused_field().is_none() => {
+            Event::Typed(ref text) if self.writes_in().is_none() => {
                 let found = self.go_to_letter(top, &text.to_lowercase());
                 (found, None)
             }
@@ -85,7 +85,7 @@ impl Engine {
         down: bool,
         event: Event,
     ) -> (bool, Option<Event>) {
-        let edits = self.focused_field().is_some();
+        let edits = self.writes_in().is_some();
         let step = match key {
             Key::Up => Step::Previous,
             Key::Down => Step::Next,
@@ -504,7 +504,7 @@ impl Engine {
     pub(super) fn cursor_of(&self, target: &Target) -> crate::cursor::Cursor {
         use crate::cursor::Cursor;
         let own = self.tree.nodes[target.node].element.cursor;
-        own.unwrap_or(if target.sense.selects() {
+        own.unwrap_or(if target.sense.selects() || target.types {
             Cursor::Text
         } else {
             Cursor::Arrow

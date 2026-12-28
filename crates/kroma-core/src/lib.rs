@@ -30,5 +30,6 @@ pub mod style;
 pub mod text;
 pub mod theme;
 pub mod transform;
+pub mod typing;
 pub mod wake;
 pub mod window;

@@ -45,10 +45,33 @@ impl Engine {
         self.editors.copied.take()
     }
 
-    /// Whether the user is in a text field, so what they type goes somewhere.
+    /// Whether the user is in something that takes text, so what they type goes somewhere.
     pub fn is_editing(&self) -> bool {
-        let field = self.focused_field().and_then(|id| self.field(id));
-        field.is_some_and(|field| field.sense.edits() && !self.is_read_only(field))
+        let written_in = self.writes_in();
+        let target = self
+            .targets
+            .iter()
+            .find(|target| Some(target.id) == written_in);
+        target.is_some_and(|target| {
+            target.types || (target.sense.edits() && !self.is_read_only(target))
+        })
+    }
+
+    /**
+        Whether Enter means something each time that it comes again while it is held, as in a text
+        with many lines. Elsewhere it clicks or sends, and once is enough.
+    */
+    pub fn repeats_enter(&self) -> bool {
+        let written_in = self.writes_in();
+        let target = self
+            .targets
+            .iter()
+            .find(|target| Some(target.id) == written_in);
+        target.is_some_and(|target| {
+            let breaks_lines =
+                target.sense == Sense::Write && !self.editors.sends_on_enter(target.id);
+            target.types || breaks_lines
+        })
     }
 
     fn is_read_only(&self, field: &Target) -> bool {
@@ -78,6 +101,13 @@ impl Engine {
             let known = self.field(id).is_some();
             if known {
                 self.wait(id, Edit::Replace(text));
+            }
+            return (known, None);
+        }
+        if let Event::Select(id, selection) = event {
+            let known = self.field(id).is_some();
+            if known {
+                self.wait(id, Edit::Select(selection));
             }
             return (known, None);
         }
@@ -173,10 +203,16 @@ impl Engine {
 
     /// Brings text fields up to date after the focus may have moved. Returns whether it did.
     pub(super) fn change_field(&mut self, before: Option<Id>, by_keyboard: bool) -> bool {
-        let now = self.focused_field();
+        let now = self.writes_in();
         if before == now {
             return false;
         }
+        self.stop_composing();
+        self.tab_leaves = false;
+        // The control's own code says how it looks with the keyboard and without.
+        let is_own = |id: Option<Id>| id.is_some_and(|id| self.own_typing(id).is_some());
+        let is_news = is_own(before) || is_own(now);
+        self.stale |= is_news;
         if let Some(before) = before {
             self.editors.rest(before);
         }
@@ -190,7 +226,8 @@ impl Engine {
             }
         }
         // Someone who comes with the keyboard mostly wants to type something else.
-        if let Some(now) = now.filter(|_| by_keyboard) {
+        let now = now.filter(|now| by_keyboard && self.field(*now).is_some());
+        if let Some(now) = now {
             self.wait(now, Edit::SelectAll);
         }
         self.blink = Blink::START;

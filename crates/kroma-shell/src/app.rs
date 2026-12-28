@@ -598,7 +598,11 @@ impl ApplicationHandler<Message> for App {
                     self.redraw();
                     return;
                 }
-                let asked = match keyboard::translate(&event, self.modifiers) {
+                let asked = match keyboard::translate(
+                    &event,
+                    self.modifiers,
+                    self.engine.repeats_enter(),
+                ) {
                     Asked::Events(events) => events,
                     Asked::Paste => open.pasted(&self.engine, self.options.read_image),
                 };

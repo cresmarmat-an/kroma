@@ -4,11 +4,12 @@ use std::ops::RangeInclusive;
 
 use kroma_core::builder::{Builder, ElementRef};
 use kroma_core::element::Element;
-use kroma_core::geometry::Point;
+use kroma_core::geometry::{Area, Point};
 use kroma_core::input::Sense;
 use kroma_core::layout::Length;
 use kroma_core::look::Look;
 use kroma_core::semantics::{Role, Value};
+use kroma_core::typing::Typing;
 
 use super::Response;
 use super::slider::{KEY_STEP, adjust};
@@ -174,6 +175,59 @@ impl<'a, 'b> Custom<'a, 'b> {
     /// Whether the Home key asks for it to go back to its first place.
     pub fn sent_home(&self) -> bool {
         self.builder.interaction(self.element).set == Some(f32::NEG_INFINITY)
+    }
+
+    /**
+        Lets the control take in typing, and says what was typed since your code ran last. Ask
+        every time: what comes while nobody asks is gone. The control then gets the keyboard when
+        it is clicked, tapped or reached with Tab, and phones open their keyboard for it. It can be
+        dragged on too, so [`Custom::held_at`] can select with the mouse.
+
+        ```no_run
+        use kroma::{Key, Painter, Role, State, TextPlace, Typing};
+
+        let mut name = String::new();
+        kroma::run("Name", move |ui| {
+            let mut control = ui.custom(Role::TextField, "Name").size(200.0, 32.0);
+            for typing in control.typed() {
+                match typing {
+                    Typing::Text(letters) | Typing::Pasted(letters) => name.push_str(&letters),
+                    Typing::Key(Key::Backspace, _) => drop(name.pop()),
+                    _ => {}
+                }
+            }
+            let words = name.clone();
+            control.draw(move |paint: &mut Painter, state: &State| {
+                paint.text_at(state.area, &words, state.theme.text, TextPlace::Start);
+            });
+        })
+        # .unwrap();
+        ```
+    */
+    pub fn typed(&mut self) -> Vec<Typing> {
+        self.builder.typed(self.element)
+    }
+
+    /**
+        Hands the Tab key to [`Custom::typed`], where it would lead to the next control otherwise.
+        Someone without a mouse can still leave: right after Escape, Tab leads on again, and Shift
+        with Tab leads back. Say so where they can read it, as few people know.
+    */
+    pub fn takes_tab(self, takes_tab: bool) -> Self {
+        self.builder.set_takes_tab(self.element, takes_tab);
+        self
+    }
+
+    /**
+        Says where the caret is that you draw, from the control's top left corner. The system puts
+        the list of words of a Chinese or Japanese keyboard next to it. [`State::caret_shows`] tells
+        your drawing when to show it.
+
+        [`State::caret_shows`]: crate::State::caret_shows
+    */
+    pub fn caret(self, caret: Area) -> Self {
+        self.builder.set_caret(self.element, caret);
+        self
     }
 
     /// Finishes the control with the way it is drawn.

@@ -20,6 +20,7 @@ use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::TextSpec;
 use crate::theme::Theme;
+use crate::typing::Selection;
 
 /// Everything a control says about itself.
 #[derive(Clone)]
@@ -64,6 +65,14 @@ pub struct Element {
     pub clicked_part: Option<usize>,
     /// Whether the user can select its label, and what of it is selected.
     pub selected: Option<Range<usize>>,
+    /// Whether it takes in typing by itself.
+    pub types: bool,
+    /// Whether the Tab key does something in it instead of leading to the next element.
+    pub takes_tab: bool,
+    /// Where the caret is that it draws by itself, from its top left corner.
+    pub caret: Option<Area>,
+    /// What is selected in its [`Element::text`], if a screen reader should follow that.
+    pub selection: Option<Selection>,
     /// The colors of the text in it, if it is a text field.
     pub highlighter: Option<Highlighter>,
     /// What it says besides its name, such as what was picked in a drop-down list.
@@ -116,6 +125,10 @@ impl Element {
             part: None,
             clicked_part: None,
             selected: None,
+            types: false,
+            takes_tab: false,
+            caret: None,
+            selection: None,
             highlighter: None,
             text: None,
             expanded: None,

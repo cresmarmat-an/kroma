@@ -274,6 +274,7 @@ pub(super) fn draw_handle(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
         pressed: held,
         focused: false,
         field: None,
+        caret_shows: false,
         disabled: false,
         on: false,
         value: Some(Value {

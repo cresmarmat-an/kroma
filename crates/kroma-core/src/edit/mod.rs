@@ -64,6 +64,8 @@ pub(crate) enum Edit {
         at: Point,
     },
     SelectAll,
+    /// Selects a certain part.
+    Select(crate::typing::Selection),
     /// Selects nothing any more.
     Deselect,
     Copy,
@@ -89,7 +91,7 @@ impl Edit {
             | Self::Redo
             | Self::Submit { .. } => true,
             Self::Go { .. } | Self::Press { .. } | Self::Pull { .. } => false,
-            Self::SelectAll | Self::Deselect | Self::Copy => false,
+            Self::SelectAll | Self::Select(_) | Self::Deselect | Self::Copy => false,
         }
     }
 }
@@ -173,6 +175,17 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// What is selected, unless the text is a secret.
+    pub(crate) fn selection(&self) -> Option<crate::typing::Selection> {
+        let caret = self.caret.index;
+        let anchor = if caret == self.selected.start {
+            self.selected.end
+        } else {
+            self.selected.start
+        };
+        (!self.secret).then_some(crate::typing::Selection { anchor, caret })
+    }
+
     pub(crate) fn manner(&self) -> Manner {
         Manner {
             secret: self.secret,
@@ -356,6 +369,14 @@ impl Editor {
             Edit::Press { at, grain, select } => self.press(at, grain, select, reading),
             Edit::Pull { at } => self.pull(at, reading),
             Edit::SelectAll => self.selection = Selection::over(0..text.len()),
+            Edit::Select(part) => {
+                self.history.pause();
+                let part = part.within(text);
+                self.selection = Selection {
+                    anchor: part.anchor,
+                    ..Selection::over(part.anchor..part.caret)
+                };
+            }
             Edit::Deselect => self.selection = Selection::at(caret.index),
             Edit::Undo => {
                 let now = self.moment(text);

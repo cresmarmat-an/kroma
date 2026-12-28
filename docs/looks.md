@@ -3,7 +3,8 @@
 You decide how a control is drawn. Clicks, touch, the keyboard and screen readers keep working,
 because they belong to the control and not to the drawing.
 
-Parts marked with **0.1.1** are new in that version.
+Parts marked with **0.1.1** are new in that version. **Next version** means that it is on `main`,
+and not in a version yet.
 
 There are four ways to change a look. Start with the first, and go further only when you need to.
 
@@ -160,6 +161,36 @@ ui.at(self.place.x, self.place.y, |ui| {
 ```
 
 `sent_home` says when somebody pressed Home, to put it back.
+
+## Let people type into it
+
+**Next version:** `typed` lets a control of your own take in typing, as for a code editor. It gives
+you what came since your code ran last, in the right order:
+
+```rust
+let mut page = ui.custom(Role::TextArea, "Code").size(600.0, 400.0);
+for typing in page.typed() {
+    match typing {
+        Typing::Text(letters) | Typing::Pasted(letters) => self.put(&letters),
+        Typing::Key(Key::Left, held) => self.go_left(held.shift),
+        Typing::Key(Key::Enter, _) => self.put("\n"),
+        Typing::Undo => self.undo(),
+        _ => {}
+    }
+}
+let page = page.takes_tab(true).caret(self.caret_area());
+page.draw(self.look());
+```
+
+- A held key comes again and again, as the system repeats it.
+- `Typing::Composing` holds letters that the keyboard may still change, as when writing Chinese.
+  Show them at the caret, and wait for `Typing::Text` before you put anything into the text.
+- Say with `caret` where you draw the caret. The system puts its list of words there.
+  `caret_shows` in your drawing's `State` blinks for you.
+- Ask for `typed` each time your code runs. What comes while nobody asks is gone.
+- With `takes_tab`, the Tab key belongs to your control. Someone without a mouse still gets out:
+  **Escape, then Tab** goes on to the next control, and Escape, then Shift and Tab goes back. Say so
+  in your app, as few people know.
 
 ## Bring your own shader
 

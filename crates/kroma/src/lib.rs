@@ -36,7 +36,7 @@ pub use kroma_core::cursor::Cursor;
 pub use kroma_core::fill::Fill;
 pub use kroma_core::geometry::{Area, Insets, Point, Size};
 pub use kroma_core::image::{Image, WrongPixelCount};
-pub use kroma_core::input::Modifiers;
+pub use kroma_core::input::{Held, Key, Modifiers};
 pub use kroma_core::layout::{Align, Justify, Length};
 pub use kroma_core::look::{Field, Look, State};
 pub use kroma_core::paint::{Painter, TextPlace};
@@ -46,6 +46,7 @@ pub use kroma_core::shader::{Grid, Inputs, Shader};
 pub use kroma_core::style::{Blend, Border, Shadow, Style, Visual};
 pub use kroma_core::text::FontError;
 pub use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT, SERIF_FONT, SYSTEM_FONT, Theme};
+pub use kroma_core::typing::{Selection, Typing};
 pub use kroma_core::wake::Waker;
 
 pub use kroma_shell::{WindowHandle, raw_window_handle};

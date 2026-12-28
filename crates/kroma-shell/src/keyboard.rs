@@ -35,7 +35,7 @@ pub(crate) fn modifiers(held: ModifiersState) -> Modifiers {
     modifiers
 }
 
-pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState) -> Asked {
+pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState, repeats_enter: bool) -> Asked {
     let down = event.state == ElementState::Pressed;
     if is_command(modifiers) {
         match letter(event).filter(|_| down) {
@@ -47,7 +47,7 @@ pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState) -> Asked {
             None => {}
         }
     }
-    let key = named(event, modifiers).map(|key| Event::Key {
+    let key = named(event, modifiers, repeats_enter).map(|key| Event::Key {
         key,
         down,
         held: held(modifiers),
@@ -184,7 +184,7 @@ fn letter(event: &KeyEvent) -> Option<char> {
     }
 }
 
-fn named(event: &KeyEvent, modifiers: ModifiersState) -> Option<Key> {
+fn named(event: &KeyEvent, modifiers: ModifiersState, repeats_enter: bool) -> Option<Key> {
     let name = match &event.logical_key {
         WindowKey::Named(name) => name,
         // The iPhone's keyboard has no keys, only text, and Enter is a line break in it.
@@ -213,8 +213,8 @@ fn named(event: &KeyEvent, modifiers: ModifiersState) -> Option<Key> {
         _ => return None,
     };
     // A held Enter would click a button many times a second. Held arrows should keep going.
-    let clicks = matches!(key, Key::Enter | Key::Space);
-    (!event.repeat || !clicks).then_some(key)
+    let is_once = key == Key::Space || (key == Key::Enter && !repeats_enter);
+    (!event.repeat || !is_once).then_some(key)
 }
 
 fn typed(event: &KeyEvent, modifiers: ModifiersState) -> Option<Event> {
