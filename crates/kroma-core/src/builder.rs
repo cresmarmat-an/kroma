@@ -291,7 +291,10 @@ impl Builder<'_> {
     /// Changes the space between the window's edges and everything in it.
     pub fn set_margin(&mut self, margin: f32) {
         let more = margin - self.tree.nodes[0].theme.spacing * WINDOW_MARGIN;
-        let padding = &mut self.tree.nodes[0].element.layout.padding;
+        let window = &mut self.tree.nodes[0].element;
+        // The theme may say something else for all windows.
+        window.style.padding = None;
+        let padding = &mut window.layout.padding;
         padding.left += more;
         padding.right += more;
         padding.top += more;

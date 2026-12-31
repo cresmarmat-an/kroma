@@ -5,6 +5,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use kroma::testing::{Event, Key, Pointer, TestError, Tester};
+use kroma::{Style, Theme};
 
 #[test]
 fn shortcuts_reach_the_app_and_leave_typing_alone() -> Result<(), TestError> {
@@ -198,5 +199,22 @@ fn what_is_pasted_reaches_the_app_outside_text_fields() -> Result<(), TestError>
     app.click("Ask")?;
     app.send(&[text, picture]);
     assert!(app.has("a and 2"), "the dialog is in front");
+    Ok(())
+}
+
+#[test]
+fn the_margin_of_the_app_comes_before_the_one_of_the_theme() -> Result<(), TestError> {
+    let theme = Theme::light().control("window", Style::new().padding(40.0, 30.0));
+    for (margin, corner) in [(None, (40.0, 30.0)), (Some(5.0), (5.0, 5.0))] {
+        let app = Tester::new(move |ui| {
+            if let Some(margin) = margin {
+                ui.margin(margin);
+            }
+            ui.button("Save");
+        })
+        .theme(theme.clone());
+        let area = app.area("Save")?;
+        assert_eq!((area.x, area.y), corner);
+    }
     Ok(())
 }
