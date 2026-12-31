@@ -18,6 +18,7 @@ use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId, WindowLevel};
 
 use crate::clicks::Clicks;
+use crate::grip::Grip;
 use crate::reader::{Message, ScreenReader};
 use crate::{ShellError, WindowHandle, edges, native, placing};
 
@@ -37,6 +38,7 @@ pub(crate) struct Pane {
     pub reader: ScreenReader,
     pub modifiers: ModifiersState,
     pub clicks: Clicks,
+    pub grip: Grip,
     pub last_frame: Option<Instant>,
     /// When the caret has to blink next.
     pub blink_at: Option<Instant>,
@@ -106,6 +108,7 @@ impl Pane {
             reader,
             modifiers: ModifiersState::empty(),
             clicks: Clicks::default(),
+            grip: Grip::default(),
             last_frame: None,
             blink_at: None,
             tip_at: None,

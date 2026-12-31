@@ -10,6 +10,7 @@ mod clicks;
 mod clipboard;
 mod edges;
 mod events;
+mod grip;
 mod keyboard;
 mod native;
 mod pane;

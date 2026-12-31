@@ -16,6 +16,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::window::{Fullscreen, Theme as SystemTheme, WindowId};
 
 use crate::clipboard::Clipboard;
+use crate::grip::Grip;
 use crate::keyboard::{self, Asked};
 use crate::native::Mouse;
 use crate::pane::Pane;
@@ -343,6 +344,7 @@ impl App {
         }
         if is_dragged {
             // The window system keeps the mouse now, and won't say when it is let go.
+            pane.grip = Grip::default();
             self.handle(key, vec![Event::Left(Pointer::Mouse)], events);
         }
     }
@@ -712,10 +714,17 @@ impl ApplicationHandler<Message> for App {
                 let all = Event::Modifiers(keyboard::modifiers(modifiers));
                 self.handle(key, vec![held, all], events);
             }
+            // Such a key was held already when the window got the keyboard, and pressed elsewhere.
+            WindowEvent::KeyboardInput {
+                event: pressed,
+                is_synthetic: true,
+                ..
+            } if pressed.state.is_pressed() => {}
             WindowEvent::KeyboardInput { event, .. } => self.key_pressed(key, &event, events),
             event => {
                 let shift = pane.modifiers.shift_key();
                 let news = events::translate(&event, scale, shift);
+                let news = pane.grip.sort(news);
                 self.handle(key, news, events);
                 // The window only follows the mouse if it is told at once.
                 self.obey(events);

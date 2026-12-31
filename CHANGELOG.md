@@ -42,6 +42,8 @@ Apps made with 0.1.1 keep building.
 - A window that is to start maximized did not on Linux with X11.
 - `Ui::wake_after` came late while something else in the window moved, and not at all while the
   window was minimized.
+- What was dragged stood still once the mouse was outside the window, on Linux with X11.
+- A key that was held in another program no longer counts in a window that then gets the keyboard.
 - A tab in a text was drawn as an empty box. It is now blank up to the next stop, which is after
   every fourth letter.
 - A quick click on a control that can be dragged was lost when it was over before the next frame.
