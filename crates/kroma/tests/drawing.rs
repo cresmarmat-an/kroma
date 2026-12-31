@@ -382,3 +382,49 @@ fn one_line_can_have_many_colors() -> Result<(), TestError> {
     assert!((70..=97).contains(&end), "{end}");
     Ok(())
 }
+
+#[test]
+fn a_large_card_looks_the_same_however_it_is_painted() -> Result<(), TestError> {
+    let paper = rgb(0xe8e2d4).alpha(0.7);
+    // One color goes a faster way than two, even if nobody can tell the two apart.
+    let nearly = Color {
+        blue: paper.blue + 0.0001,
+        ..paper
+    };
+    let card = |fill: Fill| {
+        let mut app = Tester::new(move |ui| {
+            let fill = fill.clone();
+            ui.margin(0.0);
+            ui.custom(Role::Image, "Card").size(500.0, 400.0).draw(
+                move |paint: &mut Painter, canvas: &State| {
+                    paint.rect(canvas.area, BLUE);
+                    let area = Area::new(20.3, 10.0, 440.0, 380.5);
+                    paint.clipped(Area::new(0.0, 0.0, 450.2, 400.0), 0.0, |paint| {
+                        paint.rounded(area, 12.0, fill.clone());
+                    });
+                },
+            );
+        })
+        .window(500.0, 400.0, 1.25);
+        app.screenshot()
+    };
+    let (fast, careful) = (
+        card(paper.into())?,
+        card(Fill::gradient(paper, nearly, 0.0))?,
+    );
+    for y in 0..500 {
+        for x in 0..625 {
+            let (fast, careful) = (fast.pixel(x, y), careful.pixel(x, y));
+            let pairs = fast
+                .into_iter()
+                .flatten()
+                .zip(careful.into_iter().flatten());
+            let differs = pairs.map(|(a, b)| a.abs_diff(b)).max();
+            assert!(
+                differs.is_some_and(|most| most <= 1),
+                "({x}, {y}) is {fast:?} and not {careful:?}"
+            );
+        }
+    }
+    Ok(())
+}

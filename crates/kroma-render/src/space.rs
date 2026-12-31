@@ -7,6 +7,7 @@ use kroma_core::transform::Transform;
     Where a drawing goes on the screen. Moving and resizing happen here, so an upright drawing
     lands on exact pixels. Turning is left to the GPU.
 */
+#[derive(Clone, Copy)]
 pub(crate) struct Space {
     /// Physical pixels in one pixel of the drawing.
     pub zoom: f32,

@@ -33,6 +33,8 @@ enum Kind {
     Cutout = 5,
     /// Filled by a program of the app, which has a GPU program of its own.
     Shade = 6,
+    /// One color for every pixel. Only its own version of the program is asked to draw it.
+    Flat = 7,
 }
 
 /// Physical pixels around what a program looks at that are kept too, for smooth edges.
@@ -156,22 +158,43 @@ impl Place {
         self.space.is_turned() || self.clip_space.is_turned() || self.clip_radius > 0.0
     }
 
-    /// Whether something is one color over many whole pixels, so nothing has an edge to smooth.
-    fn is_flat(&self, instance: &Instance) -> bool {
-        let shown = instance.area.intersect(self.clip).intersect(self.window);
-        let ends = [shown.x, shown.y, shown.right(), shown.bottom()];
-        matches!(instance.kind, Kind::Shape)
-            && instance.paint.is_solid()
-            && instance.radius + instance.border_width + instance.blur == 0.0
-            && shown.width * shown.height >= WORTH_CHANGING
-            && ends.iter().all(|end| end.fract() == 0.0)
+    /**
+        The middle of a box, where every pixel has the same color, if that is many pixels. It is
+        away from corners, borders and soft edges, and ends between pixels.
+    */
+    fn middle(&self, instance: &Instance) -> Option<Area> {
+        let is_box = matches!(instance.kind, Kind::Shape) && instance.paint.is_solid();
+        if !is_box || instance.blur > 0.0 || self.is_rich() {
+            return None;
+        }
+        let edge = instance.radius.max(instance.border_width.ceil());
+        let inside = instance.area.grow(-edge).intersect(self.clip);
+        let inside = inside.intersect(self.window);
+        let (left, top) = (inside.x.ceil(), inside.y.ceil());
+        let width = inside.right().floor() - left;
+        let height = inside.bottom().floor() - top;
+        let is_worth_it = width > 0.0 && height > 0.0 && width * height >= WORTH_CHANGING;
+        is_worth_it.then(|| Area::new(left, top, width, height))
+    }
+
+    /// What is left to show around a part in the middle.
+    fn around(&self, middle: Area) -> [Area; 4] {
+        let clip = self.clip;
+        let across = |top: f32, bottom: f32| Area::new(clip.x, top, clip.width, bottom - top);
+        let beside = |left: f32, right: f32| Area::new(left, middle.y, right - left, middle.height);
+        [
+            across(clip.y, middle.y),
+            beside(clip.x, middle.x),
+            beside(middle.right(), clip.right()),
+            across(middle.bottom(), clip.bottom()),
+        ]
     }
 
     /// The version of the GPU program that something here needs.
     fn detail(&self, instance: &Instance) -> Detail {
         if instance.is_rich() || self.is_rich() {
             Detail::Rich
-        } else if self.is_flat(instance) {
+        } else if matches!(instance.kind, Kind::Flat) {
             Detail::Flat
         } else {
             Detail::Plain
@@ -370,7 +393,15 @@ impl Batches {
             blur: shape.blur * zoom,
             ..Instance::new(Kind::Shape, place.space.area(shape.area), paint)
         };
-        self.push(&instance, place, Reads::Nothing);
+        let Some(middle) = place.middle(&instance) else {
+            self.push(&instance, place, Reads::Nothing);
+            return;
+        };
+        let flat = Instance::new(Kind::Flat, middle, instance.paint);
+        self.push(&flat, place, Reads::Nothing);
+        for clip in place.around(middle) {
+            self.push(&instance, &Place { clip, ..*place }, Reads::Nothing);
+        }
     }
 
     fn mask(
@@ -659,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn one_color_over_many_whole_pixels_needs_no_edges() {
+    fn the_middle_of_a_large_box_is_one_color() {
         let window = Area::new(0.0, 0.0, 800.0, 600.0);
         let place = Place {
             window,
@@ -672,21 +703,31 @@ mod tests {
             ..solid
         };
         let shape = |area| Instance::new(Kind::Shape, area, solid);
-        let round = Instance {
-            radius: 4.0,
+        let card = Instance {
+            radius: 8.0,
+            border_width: 1.5,
+            ..shape(Area::new(10.5, 10.0, 700.0, 500.0))
+        };
+        let soft = Instance {
+            blur: 4.0,
             ..shape(window)
         };
-        for (instance, detail) in [
-            (shape(window), Detail::Flat),
-            (shape(window.grow(0.4)), Detail::Flat),
-            (shape(Area::new(0.5, 0.0, 700.0, 600.0)), Detail::Plain),
-            (shape(AREA), Detail::Plain),
-            (round, Detail::Plain),
-            (Instance::new(Kind::Shape, window, gradient), Detail::Plain),
-            (Instance::new(Kind::Mask, window, solid), Detail::Rich),
+        for (instance, middle) in [
+            (shape(window), Some(window)),
+            (shape(window.grow(0.4)), Some(window)),
+            (card, Some(Area::new(19.0, 18.0, 683.0, 484.0))),
+            (soft, None),
+            (shape(AREA), None),
+            (Instance::new(Kind::Shape, window, gradient), None),
+            (Instance::new(Kind::Mask, window, solid), None),
         ] {
-            assert_eq!(place.detail(&instance), detail, "{:?}", instance.area);
+            assert_eq!(place.middle(&instance), middle, "{:?}", instance.area);
         }
+
+        let middle = Area::new(100.0, 50.0, 400.0, 300.0);
+        let pixels = |area: &Area| area.width * area.height;
+        let around: f32 = place.around(middle).iter().map(pixels).sum();
+        assert_eq!(around + pixels(&middle), pixels(&window));
     }
 
     #[test]
