@@ -237,10 +237,23 @@ impl App {
         for key in self.engine.take_changed(&mut self.text) {
             self.redraw(key);
         }
+        self.copy_out();
         if let Some(wake) = self.engine.take_wake() {
             self.refresh_at = wake.map(|delay| Instant::now() + delay);
         }
         self.obey(events);
+    }
+
+    /// Puts what the user or the app has copied on the system's clipboard.
+    fn copy_out(&mut self) {
+        let mut copied = None;
+        self.engine.everywhere(&mut |window| {
+            copied = window.take_copied().or(copied.take());
+            false
+        });
+        if let (Some(copied), Some(clipboard)) = (copied, &mut self.clipboard) {
+            clipboard.write(copied);
+        }
     }
 
     /// Opens and closes windows as the app's code says. Returns whether one was opened, whose
@@ -418,9 +431,6 @@ impl App {
         for event in news {
             let event = pane.clicks.count(event, Instant::now());
             changed |= engine.handle(event);
-        }
-        if let (Some(copied), Some(clipboard)) = (engine.take_copied(), &mut self.clipboard) {
-            clipboard.write(copied);
         }
         pane.follow(engine);
         if changed {
