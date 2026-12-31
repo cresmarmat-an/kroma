@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use kroma_core::builder::Builder;
 use kroma_core::geometry::Size;
+use kroma_core::measured::Measured;
+use kroma_core::style::Style;
 use kroma_core::text::FontError;
 use kroma_core::theme::Theme;
 
@@ -40,6 +42,34 @@ impl Ui<'_, '_> {
     /// The names of all fonts, added ones and the computer's own, in alphabetical order.
     pub fn font_names(&mut self) -> Rc<[String]> {
         self.builder.font_names()
+    }
+
+    /**
+        Measures a text without showing it, in the font that a style names, or else in the
+        theme's. Only line breaks in the text itself start a new line. The answer also knows where
+        each letter is, so code that hears about a click can tell which one it hit:
+
+        ```no_run
+        # use kroma::{Painter, Role, State, Style, TextPlace};
+        # kroma::run("Letters", move |ui| {
+        let words = "Which letter?";
+        let measured = ui.measure(words, &Style::new());
+        let size = measured.size();
+        let mut line = ui.custom(Role::Image, words).size(size.width, size.height);
+        if let Some(at) = line.held_at() {
+            println!("before letter {}", measured.index_at(at));
+        }
+        # line.draw(|_: &mut Painter, _: &State| {});
+        # });
+        ```
+    */
+    pub fn measure(&mut self, text: &str, style: &Style) -> Measured {
+        self.builder.measure_text(text, style, None)
+    }
+
+    /// Measures a text whose lines break where they would be wider than `width`.
+    pub fn measure_wrapped(&mut self, text: &str, style: &Style, width: f32) -> Measured {
+        self.builder.measure_text(text, style, Some(width))
     }
 
     /// Uses another theme for everything `content` adds.

@@ -146,11 +146,11 @@ fn only_the_window_with_the_keyboard_hears_a_shortcut() {
     let heard = RefCell::new(Vec::new());
     let mut view = |ui: &mut Builder| {
         let save = || "Ctrl+S".parse().expect("the keys are right");
-        if ui.pressed_keys(save()) {
+        if ui.pressed_keys(save(), false) {
             heard.borrow_mut().push("main");
         }
         open(ui, "Other", &mut true, |ui| {
-            if ui.pressed_keys(save()) {
+            if ui.pressed_keys(save(), false) {
                 heard.borrow_mut().push("other");
             }
         });

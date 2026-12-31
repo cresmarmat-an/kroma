@@ -175,6 +175,8 @@ pub enum Event {
     },
     /// A key went down that may be a shortcut of the app. It comes before what else the key means.
     Keys(Keys),
+    /// The same keys once more, because the user still holds them.
+    KeysAgain(Keys),
     /// The user wants to close the window.
     CloseAsked,
     /// The user dropped a file on the window.
@@ -477,6 +479,7 @@ impl Input {
             Event::Scrolled { .. }
             | Event::MenuAsked { .. }
             | Event::Keys(_)
+            | Event::KeysAgain(_)
             | Event::CloseAsked
             | Event::Dropped(_)
             | Event::Reveal(_)

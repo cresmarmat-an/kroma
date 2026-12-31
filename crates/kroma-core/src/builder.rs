@@ -95,6 +95,15 @@ pub(crate) struct Clock {
     pub is_calm: bool,
 }
 
+/// A shortcut that the app asks for.
+pub(crate) struct Listener {
+    pub keys: Keys,
+    /// Whether it was asked for inside a popup.
+    pub in_popup: bool,
+    /// Whether it counts again and again while the keys are held.
+    pub repeats: bool,
+}
+
 /// Elements that ask for more than clicks and drags.
 #[derive(Default)]
 pub(crate) struct Watched {
@@ -102,8 +111,8 @@ pub(crate) struct Watched {
     pub pointer: Vec<Id>,
     /// They use the wheel themselves.
     pub wheel: Vec<Id>,
-    /// Shortcuts of the app, and whether they were asked for inside a popup.
-    pub keys: Vec<(Keys, bool)>,
+    /// Shortcuts of the app.
+    pub keys: Vec<Listener>,
     /// Whether the app wants to know before the window closes.
     pub closing: bool,
     /// They depend on how large the layout makes them.
@@ -240,11 +249,19 @@ impl Builder<'_> {
         self.clock.untold
     }
 
-    /// Whether the user has just pressed some keys. They are only looked for while this is asked.
-    pub fn pressed_keys(&mut self, keys: Keys) -> bool {
-        let pressed = self.news.keys.iter().any(|now| keys.match_with(now));
-        self.watched.keys.push((keys, !self.within.is_empty()));
-        pressed
+    /**
+        Whether the user has just pressed some keys, or still holds them down if that counts
+        again and again. They are only looked for while this is asked.
+    */
+    pub fn pressed_keys(&mut self, keys: Keys, repeats: bool) -> bool {
+        let mut pressed = self.news.keys.iter();
+        let is_pressed = pressed.any(|(now, again)| (repeats || !again) && keys.match_with(now));
+        self.watched.keys.push(Listener {
+            keys,
+            in_popup: !self.within.is_empty(),
+            repeats,
+        });
+        is_pressed
     }
 
     /**

@@ -218,3 +218,25 @@ fn the_margin_of_the_app_comes_before_the_one_of_the_theme() -> Result<(), TestE
     }
     Ok(())
 }
+
+#[test]
+fn a_shortcut_repeats_only_if_the_app_wants_that() {
+    let (send, heard) = mpsc::channel();
+    let mut app = Tester::new(move |ui| {
+        if ui.shortcut("Ctrl+S") {
+            send.send("save").expect("the test listens");
+        }
+        if ui.repeating_shortcut("Alt+Up") {
+            send.send("up").expect("the test listens");
+        }
+    });
+    for keys in ["Ctrl+S", "Alt+Up"] {
+        let parsed = || keys.parse().expect("the keys are right");
+        app.send(&[Event::Keys(parsed())]);
+        for _ in 0..3 {
+            app.send(&[Event::KeysAgain(parsed())]);
+        }
+    }
+    let heard: Vec<_> = heard.try_iter().collect();
+    assert_eq!(heard, ["save", "up", "up", "up", "up"]);
+}

@@ -271,7 +271,7 @@ impl Node {
     }
 }
 
-const NORMAL_WEIGHT: f32 = 400.0;
+pub(crate) const NORMAL_WEIGHT: f32 = 400.0;
 
 /// The elements of one frame, each directly followed by what is inside it.
 #[derive(Default)]

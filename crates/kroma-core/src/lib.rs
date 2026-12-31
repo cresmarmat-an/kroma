@@ -18,6 +18,7 @@ pub mod input;
 pub mod keys;
 pub mod layout;
 pub mod look;
+pub mod measured;
 pub mod motion;
 pub mod paint;
 pub mod path;

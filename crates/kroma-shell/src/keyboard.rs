@@ -57,8 +57,17 @@ pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState, repeats_ent
 }
 
 /// The keys as a shortcut of the app would name them.
-pub(crate) fn keys(event: &KeyEvent, modifiers: ModifiersState) -> Option<Keys> {
-    if event.state != ElementState::Pressed || event.repeat {
+pub(crate) fn shortcut(event: &KeyEvent, modifiers: ModifiersState) -> Option<Event> {
+    let keys = keys(event, modifiers)?;
+    Some(if event.repeat {
+        Event::KeysAgain(keys)
+    } else {
+        Event::Keys(keys)
+    })
+}
+
+fn keys(event: &KeyEvent, modifiers: ModifiersState) -> Option<Keys> {
+    if event.state != ElementState::Pressed {
         return None;
     }
     let command = is_command(modifiers);

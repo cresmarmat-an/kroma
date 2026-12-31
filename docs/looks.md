@@ -121,7 +121,8 @@ Its code is in the [`playhouse` example](../crates/kroma/examples/playhouse).
   that you export from Figma and other design tools.
 - **Lines:** any width, with round or flat ends, dashes and dots.
 - **Colors:** one color, or many that flow into each other, on shapes, lines and text.
-- **Shadows and glows:** under boxes.
+- **Shadows and glows:** under boxes, and in the next version under free shapes too, with
+  `shadow_of`.
 - **Pictures:** PNG and JPEG files, in a box or cut to any shape.
 - **Place:** turn, resize, fade or cut off anything. `ui.at` puts it anywhere.
 - **Clicks:** with `form`, only the shape itself can be clicked, so a slice of a ring is a real
@@ -191,6 +192,17 @@ page.written(self.text.clone(), self.selection).draw(self.look());
 - With `takes_tab`, the Tab key belongs to your control. Someone without a mouse still gets out:
   **Escape, then Tab** goes on to the next control, and Escape, then Shift and Tab goes back. Say so
   in your app, as few people know.
+- `ui.measure` says how large a text is, and which letter lies at a point, so a click can put the
+  caret there:
+
+  ```rust
+  let measured = ui.measure(&line, &Style::new().font(MONOSPACE_FONT));
+  if let Some(at) = control.held_at() {
+      caret = measured.index_at(at);
+  }
+  ```
+
+- `text_in_colors` writes one line in several colors, from parts such as `("let", BLUE)`.
 - `written` tells screen readers the text, the selection and the caret, so they read letters, words
   and lines as the caret moves. A screen reader can move the caret too: that is `Typing::Select`.
 
@@ -236,5 +248,4 @@ moving water, and its panels make way for a button that you can drag anywhere.
 
 ## What you can't draw yet
 
-- Shadows under free shapes
 - Text with extra space between its letters, or bent along a curve

@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use kroma::testing::{Event, Key, Pointer, Shortcut, TestError, Tester};
@@ -288,4 +289,47 @@ fn only_the_lines_that_show_are_asked_for_their_colors() -> Result<(), TestError
     let most = asked.borrow().iter().copied().max();
     assert!(most.is_some_and(|number| number > 1000), "{most:?}");
     Ok(())
+}
+
+#[test]
+fn text_can_be_measured_before_anything_is_drawn() -> Result<(), TestError> {
+    let (send, measured) = mpsc::channel();
+    let mut app = Tester::new(move |ui| {
+        ui.margin(0.0);
+        let style = Style::new().font_size(20.0);
+        let words = ui.measure("Wide and narrow", &style);
+        let lines = ui.measure_wrapped("Wide and narrow", &style, 100.0);
+        send.send((words, lines)).expect("the test listens");
+        ui.text("Wide and narrow").style(style).one_line();
+    });
+    app.wait(Duration::ZERO);
+    let (words, lines) = measured.recv().expect("the code has run");
+    let shown = app.area("Wide and narrow")?;
+    assert!((words.size().width - shown.width).abs() <= 1.0);
+    assert!((words.size().height - shown.height).abs() <= 1.0);
+
+    // From a letter to its place, and back.
+    let caret = words.caret(5);
+    assert!(caret.x > words.caret(4).x && caret.x < words.size().width);
+    assert_eq!(words.index_at((caret.x + 1.0, caret.y + 2.0)), 5);
+    assert_eq!(words.index_at((-10.0, 0.0)), 0);
+    assert_eq!(words.index_at((9999.0, 0.0)), "Wide and narrow".len());
+
+    assert!(lines.size().width <= 100.0);
+    assert!(lines.size().height > words.size().height * 1.5);
+    assert_eq!(lines.areas(0..15).len(), 2);
+    assert_eq!(words.areas(0..15).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn places_inside_a_letter_or_past_the_end_do_no_harm() {
+    let mut app = Tester::new(|ui| {
+        let measured = ui.measure("é", &Style::new());
+        assert_eq!(measured.caret(1), measured.caret(0));
+        assert_eq!(measured.caret(99), measured.caret(2));
+        assert!(measured.areas(7..9).is_empty());
+        assert!(ui.measure("", &Style::new()).size().height > 0.0);
+    });
+    app.wait(Duration::ZERO);
 }

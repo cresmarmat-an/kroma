@@ -25,7 +25,24 @@ impl Ui<'_, '_> {
     #[track_caller]
     pub fn shortcut(&mut self, keys: &str) -> bool {
         match keys.parse::<Keys>() {
-            Ok(keys) => self.builder.pressed_keys(keys),
+            Ok(keys) => self.builder.pressed_keys(keys, false),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /**
+        The same as [`Ui::shortcut`], and again and again while the user holds the keys, as fast as
+        letters come. That is for small steps, such as moving something or zooming. Saving or
+        deleting should happen once.
+
+        # Panics
+
+        If the words name no key combination, because that is a mistake in the app.
+    */
+    #[track_caller]
+    pub fn repeating_shortcut(&mut self, keys: &str) -> bool {
+        match keys.parse::<Keys>() {
+            Ok(keys) => self.builder.pressed_keys(keys, true),
             Err(error) => panic!("{error}"),
         }
     }

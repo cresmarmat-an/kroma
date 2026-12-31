@@ -41,6 +41,7 @@ pub use kroma_core::image::{Image, WrongPixelCount};
 pub use kroma_core::input::{Held, Key, Modifiers};
 pub use kroma_core::layout::{Align, Justify, Length};
 pub use kroma_core::look::{Field, Look, State};
+pub use kroma_core::measured::Measured;
 pub use kroma_core::paint::{Painter, TextPlace};
 pub use kroma_core::path::{Path, Stroke, SvgPathError};
 pub use kroma_core::semantics::{Role, Value};

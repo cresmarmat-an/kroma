@@ -34,11 +34,20 @@ Apps made with 0.1.1 keep building.
 ### New for drawing
 
 - `Painter::shadow_of` draws the soft shadow of a shape of any form.
+- `Painter::text_in_colors` writes one text in which every part has its own color, such as a line of
+  code.
 - `ruler` is a new example: a reading ruler that dims the screen around the lines you read. It has
   a see-through layer that no click stops at, and a wooden grip that is its own window.
 
+### New for shortcuts
+
+- `Ui::repeating_shortcut` counts again and again while its keys are held, for small steps such as
+  zooming. `Ui::shortcut` still counts once.
+
 ### New for text
 
+- `Ui::measure` and `Ui::measure_wrapped` say how large a text is before anything is drawn. The
+  answer also tells which letter lies at a point, and where a letter is.
 - Screen readers now follow the caret and the selection in text fields and text areas, and can move
   them.
 - Enter goes on breaking lines in a `text_area` while it is held.

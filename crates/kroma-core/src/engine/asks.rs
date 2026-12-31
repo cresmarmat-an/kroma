@@ -54,7 +54,8 @@ pub struct Asks {
 /// What happened since the app's code ran last.
 #[derive(Default)]
 pub(crate) struct News {
-    pub keys: Vec<Keys>,
+    /// Shortcuts, and whether they come again because the keys are still held.
+    pub keys: Vec<(Keys, bool)>,
     pub dropped: Vec<PathBuf>,
     pub close_asked: bool,
     pub pasted_text: Option<Rc<str>>,
@@ -123,13 +124,21 @@ impl Engine {
     */
     pub(super) fn tell_with(&mut self, event: Event) -> (bool, Option<Event>) {
         match event {
+            Event::KeysAgain(keys) => {
+                let known = self.knows(&keys, true);
+                if known {
+                    self.news.keys.push((keys, true));
+                    self.stale = true;
+                }
+                (known, None)
+            }
             Event::Keys(keys) => {
-                let known = self.knows(&keys);
+                let known = self.knows(&keys, false);
                 // The control doesn't hear a key that the app uses, but this one still lets Tab out.
                 self.tab_leaves |= &*keys.key == "escape" && !self.has_popups();
                 if known {
                     self.close_menus();
-                    self.news.keys.push(keys);
+                    self.news.keys.push((keys, false));
                     self.stale = true;
                 }
                 (known, None)
@@ -192,7 +201,7 @@ impl Engine {
     }
 
     /// Whether the app gave these keys a meaning that counts right now.
-    fn knows(&self, keys: &Keys) -> bool {
+    fn knows(&self, keys: &Keys, again: bool) -> bool {
         let is_escape = &*keys.key == "escape" && self.has_popups();
         let copies = keys.command && !keys.alt && matches!(&*keys.key, "a" | "c");
         if is_escape
@@ -204,6 +213,8 @@ impl Engine {
         // Behind a dialog nothing works, and shortcuts are no exception.
         let covered = self.has_dialog();
         let mut watched = self.watched.keys.iter();
-        watched.any(|(known, in_popup)| known.match_with(keys) && (*in_popup || !covered))
+        watched.any(|known| {
+            known.keys.match_with(keys) && (known.in_popup || !covered) && (known.repeats || !again)
+        })
     }
 }

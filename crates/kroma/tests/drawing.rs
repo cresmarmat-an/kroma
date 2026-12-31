@@ -6,7 +6,7 @@ use std::rc::Rc;
 use kroma::testing::{Screenshot, TestError, Tester};
 use kroma::{
     Area, BLACK, Color, Fill, Image, Painter, Path, Point, Role, Shadow, State, Stroke, Style,
-    WHITE, rgb,
+    TextPlace, WHITE, rgb,
 };
 
 const RED: Color = rgb(0xff0000);
@@ -356,5 +356,29 @@ fn a_shape_of_any_form_has_the_same_shadow_as_a_box() -> Result<(), TestError> {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn one_line_can_have_many_colors() -> Result<(), TestError> {
+    let line = Area::new(4.0, 30.0, 92.0, 40.0);
+    let widest = |picture: &Screenshot, color: usize| {
+        let has = |x: u32| {
+            let mut pixels = (0..SIDE as u32).filter_map(|y| picture.pixel(x, y));
+            pixels.any(|pixel| pixel[color] > 100 && pixel[2 - color] < 60)
+        };
+        let columns: Vec<u32> = (0..SIDE as u32).filter(|&x| has(x)).collect();
+        (columns.first().copied(), columns.last().copied())
+    };
+    let parts = [("MMM", RED), ("MMM", BLUE)];
+    let picture = draw(move |paint| paint.text_in_colors(line, &parts, TextPlace::Line))?;
+    let (red, blue) = (widest(&picture, 0), widest(&picture, 2));
+    assert!(red.1.is_some() && red.1 < blue.0, "{red:?} {blue:?}");
+    // What is cut off ends with a sign in the color of the letters before it.
+    let long = [("MMMMMMMMMM", RED), ("MMMMMM", BLUE)];
+    let picture = draw(move |paint| paint.text_in_colors(line, &long, TextPlace::Line))?;
+    assert_eq!(widest(&picture, 2), (None, None));
+    let end = widest(&picture, 0).1.expect("some of it is red");
+    assert!((70..=97).contains(&end), "{end}");
     Ok(())
 }

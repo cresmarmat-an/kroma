@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::color::{CLEAR, Color};
+use crate::color::{BLACK, CLEAR, Color};
 use crate::edit::{Page, Row, Stretch};
 use crate::fill::Fill;
 use crate::geometry::{Area, Point, Size};
@@ -319,13 +319,51 @@ impl Painter<'_> {
             self.label_at(area, &own, &fill.into(), place);
             return;
         }
-        let words = match place {
-            TextPlace::Line => self.cut(text, area.width),
-            TextPlace::Start | TextPlace::Center => text.into(),
-        };
         let spec = TextSpec {
-            text: words,
+            text: text.into(),
             ..self.font.clone()
+        };
+        self.write(area, spec, fill.into(), Rc::default(), place);
+    }
+
+    /**
+        Writes text in which every part has a color of its own, such as colored code. All of it is
+        set as one text, so letters that join or lean on each other do so across two colors too.
+    */
+    pub fn text_in_colors(&mut self, area: Area, parts: &[(&str, Color)], place: TextPlace) {
+        let words: String = parts.iter().map(|(words, _)| *words).collect();
+        let mut end = 0;
+        let pieces = parts.iter().map(|(words, _)| {
+            let start = end;
+            end += words.len();
+            Piece {
+                bytes: start..end,
+                ..Piece::default()
+            }
+        });
+        let spec = TextSpec {
+            pieces: pieces.collect(),
+            text: words.into(),
+            ..self.font.clone()
+        };
+        let faded = |color: Color| Some(color.alpha(color.opacity * self.opacity));
+        let colors = parts.iter().map(|&(_, color)| faded(color)).collect();
+        // Every letter is in a part, so this color never shows.
+        self.write(area, spec, BLACK.into(), colors, place);
+    }
+
+    /// Writes text that isn't the control's own label.
+    fn write(
+        &mut self,
+        area: Area,
+        spec: TextSpec,
+        fill: Fill,
+        colors: Rc<[Option<Color>]>,
+        place: TextPlace,
+    ) {
+        let spec = match place {
+            TextPlace::Line => self.cut_spec(spec, area.width),
+            TextPlace::Start | TextPlace::Center => spec,
         };
         let max_width = match place {
             TextPlace::Start => Some(area.width),
@@ -343,12 +381,12 @@ impl Painter<'_> {
                 )
             }
         };
-        let fill = fill.into().fade(self.opacity);
+        let fill = fill.fade(self.opacity);
         self.push(Drawing::Text {
             text: shaped,
             origin,
             fill,
-            colors: Rc::default(),
+            colors,
         });
     }
 
@@ -488,15 +526,6 @@ impl Painter<'_> {
     }
 
     /// As much of a text as fits on a line, with a sign at the end if that isn't all.
-    fn cut(&mut self, text: &str, width: f32) -> Rc<str> {
-        let spec = TextSpec {
-            text: text.into(),
-            ..self.font.clone()
-        };
-        self.cut_spec(spec, width).text
-    }
-
-    /// The same for a text whose parts look different.
     fn cut_spec(&mut self, whole: TextSpec, width: f32) -> TextSpec {
         // Areas are rounded to whole pixels, so text that just fits may look a bit too wide.
         let fitting = self.cache.fitting(self.engine, &whole, width, self.pixel);
@@ -504,9 +533,20 @@ impl Painter<'_> {
             return whole;
         };
         let part = whole.part(0..shown);
+        let text: Rc<str> = format!("{}{CUT}", part.text).into();
+        // The sign looks like the letters before it.
+        let pieces = part.pieces.iter().map(|piece| {
+            let is_last = !piece.bytes.is_empty() && piece.bytes.end == part.text.len();
+            let end = if is_last { text.len() } else { piece.bytes.end };
+            Piece {
+                bytes: piece.bytes.start..end,
+                ..piece.clone()
+            }
+        });
         TextSpec {
-            text: format!("{}{CUT}", part.text).into(),
-            ..part
+            pieces: pieces.collect(),
+            text: text.clone(),
+            ..part.clone()
         }
     }
 

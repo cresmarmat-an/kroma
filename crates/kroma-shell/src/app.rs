@@ -485,8 +485,8 @@ impl App {
             return;
         };
         // A shortcut of the app comes before what the key means to the controls.
-        if let Some(keys) = keyboard::keys(event, modifiers)
-            && engine.handle(Event::Keys(keys))
+        if let Some(shortcut) = keyboard::shortcut(event, modifiers)
+            && engine.handle(shortcut)
         {
             self.show_change(key, events);
             return;
