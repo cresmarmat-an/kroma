@@ -305,7 +305,7 @@ impl Engine {
     pub fn set_full_screen(&mut self, full: bool) {
         if self.full_screen != full {
             self.full_screen = full;
-            self.stale = true;
+            self.note_news(true);
         }
     }
 
@@ -313,7 +313,7 @@ impl Engine {
     pub fn set_maximized(&mut self, maximized: bool) {
         if self.maximized != maximized {
             self.maximized = maximized;
-            self.stale = true;
+            self.note_news(true);
         }
     }
 
@@ -321,8 +321,17 @@ impl Engine {
     pub fn set_shows_behind(&mut self, shows: bool) {
         if self.hides_behind == shows {
             self.hides_behind = !shows;
-            self.stale |= self.is_clear;
+            self.note_news(self.is_clear);
         }
+    }
+
+    /**
+        Lets the app's code run for something new about the window, if it asks for that. It runs
+        twice, because what comes first in it may depend on what it finds out later.
+    */
+    fn note_news(&mut self, is_asked_for: bool) {
+        self.stale |= is_asked_for;
+        self.news.about_window |= is_asked_for;
     }
 
     /// Whether what is behind the window shows where nothing is drawn.
@@ -451,7 +460,7 @@ impl Engine {
     fn hold(&mut self, modifiers: Modifiers) -> bool {
         let differs = std::mem::replace(&mut self.modifiers, modifiers) != modifiers;
         let is_news = differs && self.watched.modifiers;
-        self.stale |= is_news;
+        self.note_news(is_news);
         is_news
     }
 

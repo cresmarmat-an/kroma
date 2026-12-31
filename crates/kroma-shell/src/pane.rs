@@ -354,11 +354,14 @@ impl Pane {
         self.lets_through && !was_through
     }
 
-    /// The system measures the part that takes clicks once, so a new size needs a new answer.
+    /**
+        The system measures the part that takes clicks once, so a new size needs a new answer. Some
+        desktops also don't notice what was said before the window showed for the first time.
+    */
     pub fn renew_catches(&mut self) {
-        if cfg!(target_os = "linux") && self.has_let_through && !self.lets_through {
+        if cfg!(target_os = "linux") && self.has_let_through {
             // It worked before, or clicks would never have gone through.
-            drop(self.window.set_cursor_hittest(true));
+            drop(self.window.set_cursor_hittest(!self.lets_through));
         }
     }
 

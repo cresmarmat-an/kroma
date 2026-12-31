@@ -268,7 +268,7 @@ impl Engine {
         self.everywhere(&mut |window| {
             if window.screens != *screens {
                 window.screens = screens.clone();
-                window.stale |= window.watched.screens;
+                window.note_news(window.watched.screens);
             }
             false
         });
@@ -284,7 +284,7 @@ impl Engine {
         if self.position != position || self.screen != screen {
             self.position = position;
             self.screen = screen;
-            self.stale |= self.watched.position;
+            self.note_news(self.watched.position);
         }
     }
 

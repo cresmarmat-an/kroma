@@ -1,5 +1,6 @@
 //! Several windows that one piece of code describes.
 
+use std::cell::Cell;
 use std::panic::Location;
 
 use super::*;
@@ -260,5 +261,28 @@ fn an_app_hears_about_its_place_only_if_it_asks() {
     assert!(engine.is_stale() && engine.wants_screens());
     let before = *runs.borrow();
     engine.update(&mut view, &mut Blocks);
-    assert_eq!(*runs.borrow(), before + 1);
+    // Once with the news, and once for what came before the code that asked for it.
+    assert_eq!(*runs.borrow(), before + 2);
+    assert!(!engine.is_stale());
+}
+
+#[test]
+fn what_comes_first_knows_where_a_later_window_is() {
+    let mut engine = Engine::new(Theme::dark());
+    let place = Cell::new(None);
+    let shown = Cell::new(None);
+    let mut view = |ui: &mut Builder| {
+        shown.set(place.get());
+        let settings = WindowSettings::new("Grip".to_owned());
+        ui.open_window(Location::caller(), settings, &mut true, |ui| {
+            place.set(ui.position());
+        });
+    };
+    engine.frame(&mut view, &mut Blocks, VIEWPORT, FRAME);
+    let key = engine.windows()[0].0;
+    let there = Some(Point::new(40.0, 80.0));
+    let grip = engine.at_mut(key).expect("it is open");
+    grip.set_position(None, there);
+    engine.update(&mut view, &mut Blocks);
+    assert_eq!(shown.get(), there);
 }

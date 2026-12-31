@@ -62,6 +62,8 @@ pub(crate) struct News {
     pub landed: Option<Landed>,
     /// What was typed into controls that take it in by themselves.
     pub typed: Vec<(Id, Typing)>,
+    /// Whether something about the window itself is different, such as where it is.
+    pub about_window: bool,
 }
 
 impl News {
@@ -75,6 +77,7 @@ impl News {
             pasted_image,
             landed,
             typed,
+            about_window,
         } = std::mem::take(self);
         close_asked
             || !keys.is_empty()
@@ -83,6 +86,7 @@ impl News {
             || pasted_image.is_some()
             || landed.is_some()
             || !typed.is_empty()
+            || about_window
     }
 }
 
