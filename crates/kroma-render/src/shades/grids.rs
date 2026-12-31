@@ -5,11 +5,12 @@ use std::collections::HashMap;
 use kroma_core::shader::Grid;
 
 use crate::gpu::Gpu;
+use crate::users::{Users, WindowNumber};
 
 struct Kept {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
-    used: bool,
+    users: Users,
 }
 
 /**
@@ -26,15 +27,21 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const BYTES_PER_CELL: u32 = 8;
 
 impl Grids {
-    pub fn begin_frame(&mut self) {
+    /// Starts over for one window. What it doesn't draw again can be used for something else.
+    pub fn begin_frame(&mut self, window: WindowNumber) {
         for kept in self.grids.values_mut() {
-            kept.used = false;
+            kept.users.remove(window);
         }
     }
 
-    pub fn load(&mut self, gpu: &Gpu, grid: &Grid) -> Result<(), String> {
+    /// Lets go of what only this window used.
+    pub fn forget(&mut self, window: WindowNumber) {
+        self.grids.retain(|_, kept| kept.users.remove(window));
+    }
+
+    pub fn load(&mut self, window: WindowNumber, gpu: &Gpu, grid: &Grid) -> Result<(), String> {
         if let Some(kept) = self.grids.get_mut(&grid.id()) {
-            kept.used = true;
+            kept.users.add(window);
             return Ok(());
         }
         let (width, height) = (grid.width(), grid.height());
@@ -48,13 +55,15 @@ impl Grids {
             ));
         }
         let mut free = self.grids.iter().filter(|(_, kept)| {
-            !kept.used && kept.texture.width() == width && kept.texture.height() == height
+            kept.users.is_empty()
+                && kept.texture.width() == width
+                && kept.texture.height() == height
         });
         let free = free.next().map(|(id, _)| *id);
         let kept = free
             .and_then(|id| self.grids.remove(&id))
             .unwrap_or_else(|| Kept::new(gpu, width, height));
-        self.grids.retain(|_, kept| kept.used);
+        self.grids.retain(|_, kept| !kept.users.is_empty());
 
         let numbers = grid.cells().as_flattened().iter();
         let bytes: Vec<u8> = numbers
@@ -70,7 +79,9 @@ impl Grids {
             },
             kept.texture.size(),
         );
-        self.grids.insert(grid.id(), Kept { used: true, ..kept });
+        let mut kept = kept;
+        kept.users.add(window);
+        self.grids.insert(grid.id(), kept);
         Ok(())
     }
 
@@ -99,7 +110,7 @@ impl Kept {
         Self {
             view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
             texture,
-            used: true,
+            users: Users::default(),
         }
     }
 }

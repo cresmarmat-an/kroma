@@ -6,11 +6,12 @@ use kroma_core::text::TextEngine;
 
 use crate::Scene;
 use crate::gpu::{self, Gpu, RenderError};
-use crate::renderer::Renderer;
+use crate::renderer::{Canvas, Renderer};
 
 /// Draws scenes into memory.
 pub struct Offscreen {
     renderer: Renderer,
+    canvas: Canvas,
 }
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -28,7 +29,7 @@ fn connection() -> Result<Gpu, RenderError> {
     if let Some(gpu) = shared.as_ref().filter(|gpu| !gpu.is_lost()) {
         return Ok(gpu.clone());
     }
-    let gpu = Gpu::connect(&gpu::start(None), None)?;
+    let gpu = Gpu::connect(&gpu::start(None, false), None)?;
     Ok(shared.insert(gpu).clone())
 }
 
@@ -37,6 +38,7 @@ impl Offscreen {
     pub fn new() -> Result<Self, RenderError> {
         Ok(Self {
             renderer: Renderer::new(connection()?, FORMAT),
+            canvas: Canvas::new(),
         })
     }
 
@@ -68,7 +70,8 @@ impl Offscreen {
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             });
-        self.renderer.draw(scene, engine, &texture);
+        self.renderer
+            .draw(scene, engine, &texture, &mut self.canvas);
         let complaints = self.renderer.complaints();
         if !complaints.is_empty() {
             return Err(RenderError::BadShader(complaints.join("\n")));

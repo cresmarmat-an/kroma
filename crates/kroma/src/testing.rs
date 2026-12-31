@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub use kroma_core::engine::Asks;
-use kroma_core::engine::{Engine, TIP_DELAY, View, Viewport};
+use kroma_core::engine::{Engine, TIP_DELAY, View, Viewport, WindowKey};
 use kroma_core::geometry::{Area, Insets, Point, Size};
 use kroma_core::id::Id;
 use kroma_core::input::Modifiers;
@@ -33,6 +33,7 @@ use kroma_core::semantics::SemanticNode;
 use kroma_core::text::TextEngine;
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
+pub use kroma_core::window::Catches;
 use kroma_render::{Offscreen, RenderError, Scene};
 use kroma_text::Text;
 
@@ -89,6 +90,8 @@ impl Screenshot {
 /// An app that runs in memory.
 pub struct Tester {
     engine: Engine,
+    /// The window that the test works with.
+    window: WindowKey,
     text: Text,
     view: Box<View<'static>>,
     viewport: Viewport,
@@ -114,6 +117,7 @@ impl Tester {
     pub fn new(mut view: impl FnMut(&mut Ui) + 'static) -> Self {
         let mut tester = Self {
             engine: Engine::new(Theme::dark()),
+            window: WindowKey::MAIN,
             text: Text::new(),
             view: Box::new(move |builder| view(&mut Ui { builder })),
             viewport: FIRST_VIEWPORT,
@@ -164,7 +168,10 @@ impl Tester {
 
     /// Acts as if the user had turned movement off in their system.
     pub fn calm(mut self) -> Self {
-        self.engine.set_calm(true);
+        self.engine.everywhere(&mut |window| {
+            window.set_calm(true);
+            false
+        });
         self.settle();
         self
     }
@@ -185,6 +192,36 @@ impl Tester {
         self.frame()
     }
 
+    /// The titles of the windows that [`Ui::window`] opened, in the order your code describes them.
+    pub fn windows(&self) -> Vec<String> {
+        let windows = self.engine.windows().into_iter();
+        windows
+            .map(|(_, settings)| settings.title.clone())
+            .collect()
+    }
+
+    /**
+        Goes on with another window. Clicks, keys, labels and pictures mean that one from here on,
+        until it closes or [`Tester::switch_to_main`].
+    */
+    pub fn switch_to(&mut self, title: &str) -> Result<(), TestError> {
+        let windows = self.engine.windows();
+        let found = windows.iter().find(|(_, settings)| settings.title == title);
+        let (key, _) = found.ok_or_else(|| TestError::NotFound(title.to_owned()))?;
+        self.window = *key;
+        Ok(())
+    }
+
+    /// Goes back to the window that the app starts with.
+    pub fn switch_to_main(&mut self) {
+        self.window = WindowKey::MAIN;
+    }
+
+    /// Acts as if the user had closed the window, with the button in its title bar for example.
+    pub fn close(&mut self) {
+        self.send(&[Event::CloseAsked]);
+    }
+
     /// Whether anything on screen has this label.
     pub fn has(&self, label: &str) -> bool {
         self.find(label).is_ok()
@@ -203,7 +240,7 @@ impl Tester {
 
     /// Everything on screen as a screen reader sees it.
     pub fn elements(&self) -> Vec<SemanticNode> {
-        self.engine.semantics()
+        self.current().semantics()
     }
 
     /// Clicks the middle of the first thing with this label.
@@ -299,7 +336,7 @@ impl Tester {
         let Ok(keys) = keys.parse::<Keys>() else {
             return;
         };
-        let is_used = self.engine.handle(Event::Keys(keys.clone()));
+        let is_used = self.current_mut().handle(Event::Keys(keys.clone()));
         self.settle();
         let letter = keys.key.chars().next().filter(|_| keys.key.len() == 1);
         if let Some(letter) = letter
@@ -313,7 +350,7 @@ impl Tester {
 
     /// What the app has asked the window to do since the last call.
     pub fn asks(&mut self) -> Asks {
-        self.engine.take_asks()
+        self.current_mut().take_asks()
     }
 
     /// Types text into the text field that has the keyboard.
@@ -334,24 +371,24 @@ impl Tester {
     /// Copies what is selected, as Ctrl+C does.
     pub fn copy(&mut self) -> Option<String> {
         self.send(&[Event::Shortcut(Shortcut::Copy)]);
-        self.engine.take_copied()
+        self.current_mut().take_copied()
     }
 
     /// Hands events straight to the window, as for several fingers at once.
     pub fn send(&mut self, events: &[Event]) {
         for event in events {
-            self.engine.handle(event.clone());
+            self.current_mut().handle(event.clone());
             self.settle();
         }
     }
 
     /// Draws the window.
     pub fn screenshot(&mut self) -> Result<Screenshot, TestError> {
+        let (window, viewport) = (self.current_key(), self.viewport_of(self.current_key()));
         let Self {
             engine,
             text,
             view,
-            viewport,
             offscreen,
             ..
         } = self;
@@ -359,7 +396,9 @@ impl Tester {
             Some(offscreen) => offscreen,
             None => offscreen.insert(Offscreen::new().map_err(TestError::Render)?),
         };
-        let frame = engine.frame(&mut **view, text, *viewport, STEP);
+        let frame = engine.frame_in(window, &mut **view, text, viewport, STEP);
+        // This frame may have closed the window, and then there is nothing to see.
+        let frame = frame.ok_or_else(|| TestError::NotFound("the window".to_owned()))?;
         let physical = |length: f32| (length * viewport.scale).round() as u32;
         let (width, height) = (
             physical(viewport.size.width),
@@ -389,15 +428,31 @@ impl Tester {
         }
     }
 
-    /// Makes one frame, and says whether something is still on its way.
+    /// Makes one frame of every window, and says whether something is still on its way.
     fn frame(&mut self) -> bool {
         if self.woken.swap(false, Ordering::Relaxed) {
             self.engine.refresh();
         }
+        let others = self.engine.windows().into_iter().map(|(key, _)| key);
+        let keys: Vec<WindowKey> = std::iter::once(WindowKey::MAIN).chain(others).collect();
+        let mut is_moving = false;
+        for key in keys {
+            is_moving |= self.frame_of(key);
+        }
+        is_moving || self.engine.is_stale()
+    }
+
+    fn frame_of(&mut self, key: WindowKey) -> bool {
+        let viewport = self.viewport_of(key);
         let frame = self
             .engine
-            .frame(&mut *self.view, &mut self.text, self.viewport, STEP);
+            .frame_in(key, &mut *self.view, &mut self.text, viewport, STEP);
+        // A window that is gone by now doesn't move.
+        let Some(frame) = frame else { return false };
         let (moving, waits) = (frame.moving, frame.tip);
+        if key != self.current_key() {
+            return moving;
+        }
         self.tip = waits.map(|id| match self.tip {
             Some((before, waited)) if before == id => (id, waited + STEP),
             _ => (id, Duration::ZERO),
@@ -405,14 +460,44 @@ impl Tester {
         if let Some((id, waited)) = self.tip
             && waited >= TIP_DELAY
         {
-            self.engine.show_tip(id);
+            self.current_mut().show_tip(id);
         }
         moving
     }
 
+    /// The window that the test works with. If it closed, that is the first one again.
+    fn current_key(&self) -> WindowKey {
+        if self.engine.at(self.window).is_some() {
+            self.window
+        } else {
+            WindowKey::MAIN
+        }
+    }
+
+    fn current(&self) -> &Engine {
+        self.engine.at(self.window).unwrap_or(&self.engine)
+    }
+
+    fn current_mut(&mut self) -> &mut Engine {
+        let key = self.current_key();
+        self.engine
+            .at_mut(key)
+            .expect("the current window is always an open one")
+    }
+
+    /// How large a window is. All of them are on the same screen.
+    fn viewport_of(&self, key: WindowKey) -> Viewport {
+        let windows = self.engine.windows();
+        let settings = windows.iter().find(|(other, _)| *other == key);
+        settings.map_or(self.viewport, |(_, settings)| Viewport {
+            size: settings.size,
+            ..self.viewport
+        })
+    }
+
     /// The first element with these words. One that can be used comes before the text beside it.
     fn find(&self, label: &str) -> Result<SemanticNode, TestError> {
-        let elements = self.engine.semantics().into_iter();
+        let elements = self.current().semantics().into_iter();
         let named: Vec<SemanticNode> = elements
             .filter(|element| &*element.label == label)
             .collect();

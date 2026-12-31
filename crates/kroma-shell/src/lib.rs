@@ -11,6 +11,9 @@ mod clipboard;
 mod edges;
 mod events;
 mod keyboard;
+mod native;
+mod pane;
+mod placing;
 mod reader;
 mod report;
 mod space;
@@ -19,9 +22,9 @@ mod window;
 use std::fmt;
 
 use kroma_core::builder::Builder;
-use kroma_core::geometry::Size;
 use kroma_core::image::Image;
 use kroma_core::theme::Theme;
+use kroma_core::window::WindowSettings;
 use kroma_render::RenderError;
 use kroma_text::Text;
 use winit::event_loop::{ControlFlow, EventLoop};
@@ -36,23 +39,13 @@ pub use winit::raw_window_handle;
 #[cfg(target_os = "android")]
 pub use winit::platform::android::activity::AndroidApp;
 
-/// How the window starts out.
+/// How the app starts out.
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// The words in the title bar.
-    pub title: String,
-    /// The size inside the frame, in logical pixels.
-    pub size: Size,
+    /// What its first window is like.
+    pub window: WindowSettings,
     /// The theme, or nothing to follow the light or dark setting of the system.
     pub theme: Option<Theme>,
-    /// The user can't make the window smaller than this.
-    pub smallest: Option<Size>,
-    /// The picture in the title bar and the task bar.
-    pub icon: Option<Image>,
-    /// Whether it starts as large as the screen allows.
-    pub maximized: bool,
-    /// Whether the system draws a title bar and a frame around it.
-    pub decorations: bool,
     /// Turns the bytes of a PNG or JPEG file from the clipboard into a picture.
     pub read_image: fn(&[u8]) -> Option<Image>,
 }

@@ -7,6 +7,21 @@ What is new in each version of Kroma. Versions that start with 0.1 only add and 
 
 Apps made with 0.1.1 keep building.
 
+### New for windows
+
+- An app can open more than one window. `Ui::window` describes one for as long as a variable of
+  yours is true, with the same data as everything around it. Every window has its own input,
+  keyboard, dialogs and movement, and they share one connection to the graphics card.
+- `Window` says what a window is like, and `App::window` does so for the first one: its size and
+  place, the screen it is on or covers, whether it is see-through, stays on top, has an entry in
+  the task bar, a frame or a shadow, takes the keyboard when it opens, or lets clicks through.
+- A see-through window can let clicks through only where nothing is drawn, with
+  `Window::click_through_gaps`.
+- While a window is open, `set_window_position`, `set_window_size`, `set_on_top`,
+  `set_click_through`, `set_window_visible` and `focus_window` change it. `screens`, `screen`,
+  `window_position` and `is_see_through` tell about it.
+- `Tester::windows`, `switch_to` and `close` try all that without a screen.
+
 ### New for controls of your own
 
 - A control can take in typing with `Custom::typed`: letters, held keys, pasted text, what is still
@@ -24,6 +39,9 @@ Apps made with 0.1.1 keep building.
 
 ### Fixed
 
+- A window that is to start maximized did not on Linux with X11.
+- `Ui::wake_after` came late while something else in the window moved, and not at all while the
+  window was minimized.
 - A tab in a text was drawn as an empty box. It is now blank up to the next stop, which is after
   every fourth letter.
 - A quick click on a control that can be dragged was lost when it was over before the next frame.

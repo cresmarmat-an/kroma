@@ -130,6 +130,8 @@ impl Builder<'_> {
         engine.clock.is_calm = self.clock.is_calm;
         engine.screens = self.screens.clone();
         engine.wants_frame = true;
+        // Its layout is needed before its first frame, and texts are measured for a scale.
+        engine.text.begin_frame(self.scale);
         Child {
             id,
             settings: WindowSettings::new(String::new()),

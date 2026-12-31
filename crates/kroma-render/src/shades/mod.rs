@@ -13,6 +13,7 @@ use kroma_core::style::Blend;
 
 use crate::gpu::{Gpu, wait};
 use crate::pipeline::{Pipeline, Stage, binding, create, texture};
+use crate::users::WindowNumber;
 use blocks::FRAME_BYTES;
 pub(crate) use blocks::{Block, Blocks};
 use grids::Grids;
@@ -62,12 +63,13 @@ impl Shades {
     /// Gets everything ready that a frame uses, and hands the pictures to `load`.
     pub fn prepare(
         &mut self,
+        window: WindowNumber,
         gpu: &Gpu,
         pipeline: &Pipeline,
         primitives: &[Primitive],
         mut load: impl FnMut(&Image),
     ) {
-        self.grids.begin_frame();
+        self.grids.begin_frame(window);
         self.complaints.clear();
         for primitive in primitives {
             let Drawing::Shade { shader, inputs, .. } = &primitive.drawing else {
@@ -79,7 +81,7 @@ impl Shades {
                 match texture {
                     Texture::Image(image, _) => load(image),
                     Texture::Grid(grid) => {
-                        if let Err(complaint) = self.grids.load(gpu, grid) {
+                        if let Err(complaint) = self.grids.load(window, gpu, grid) {
                             self.complaints.push(format!("\"{name}\" {complaint}"));
                         }
                     }
@@ -97,6 +99,11 @@ impl Shades {
                     .push(format!("a shader can't be used: {complaint}"));
             }
         }
+    }
+
+    /// Lets go of what only this window used.
+    pub fn forget(&mut self, window: WindowNumber) {
+        self.grids.forget(window);
     }
 
     /// Whether a program of this frame has a mistake in it.

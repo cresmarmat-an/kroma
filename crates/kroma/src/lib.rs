@@ -21,6 +21,7 @@ mod image;
 pub mod testing;
 mod ui;
 mod window;
+mod windows;
 
 #[cfg(not(target_os = "android"))]
 pub use app::run;
@@ -30,6 +31,7 @@ pub use controls::{
 };
 pub use image::{ImageError, jpeg, png};
 pub use ui::Ui;
+pub use windows::Window;
 
 pub use kroma_core::color::{BLACK, CLEAR, Color, WHITE, rgb};
 pub use kroma_core::cursor::Cursor;
@@ -48,6 +50,7 @@ pub use kroma_core::text::FontError;
 pub use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT, SERIF_FONT, SYSTEM_FONT, Theme};
 pub use kroma_core::typing::{Selection, Typing};
 pub use kroma_core::wake::Waker;
+pub use kroma_core::window::Screen;
 
 pub use kroma_shell::{WindowHandle, raw_window_handle};
 

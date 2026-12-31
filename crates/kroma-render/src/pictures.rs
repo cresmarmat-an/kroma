@@ -4,31 +4,44 @@ use std::collections::HashMap;
 
 use kroma_core::image::Image;
 
+use crate::users::{Users, WindowNumber};
+
 struct Picture {
     view: wgpu::TextureView,
-    used: bool,
+    users: Users,
 }
 
-/// Pictures on screen. One that is no longer drawn is given back after the next frame.
+/// Pictures on screen. One that no window draws any more is given back after the next frame.
 #[derive(Default)]
 pub(crate) struct Pictures {
     pictures: HashMap<u64, Picture>,
 }
 
 impl Pictures {
-    pub fn begin_frame(&mut self) {
+    /// Starts over for one window. What only its last frame but one drew is gone after this.
+    pub fn begin_frame(&mut self, window: WindowNumber) {
         self.pictures
-            .retain(|_, picture| std::mem::take(&mut picture.used));
+            .retain(|_, picture| picture.users.start_over(window));
     }
 
-    pub fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) {
+    pub fn load(
+        &mut self,
+        window: WindowNumber,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        image: &Image,
+    ) {
+        let picture = self.pictures.entry(image.id()).or_insert_with(|| Picture {
+            view: upload(device, queue, image),
+            users: Users::default(),
+        });
+        picture.users.add(window);
+    }
+
+    /// Lets go of what only this window used.
+    pub fn forget(&mut self, window: WindowNumber) {
         self.pictures
-            .entry(image.id())
-            .or_insert_with(|| Picture {
-                view: upload(device, queue, image),
-                used: true,
-            })
-            .used = true;
+            .retain(|_, picture| picture.users.remove(window));
     }
 
     pub fn view(&self, id: u64) -> Option<&wgpu::TextureView> {

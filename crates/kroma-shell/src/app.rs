@@ -1,35 +1,28 @@
-//! The running window: events come in, frames go out, and nothing happens in between.
+//! The running app: events come in, frames go out, and nothing happens in between.
 
-use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kroma_core::cursor::Cursor;
-use kroma_core::engine::{Asks, Engine, TIP_DELAY, View};
-use kroma_core::geometry::{Area, Point, Size};
-use kroma_core::id::Id;
+use kroma_core::engine::{Asks, Engine, TIP_DELAY, View, WindowKey};
 use kroma_core::image::Image;
 use kroma_core::input::{Event, Pointer};
 use kroma_core::theme::Theme;
 use kroma_core::wake::Waker;
+use kroma_core::window::{Screen, WindowSettings};
 use kroma_render::{RenderError, Scene, Shown, WindowRenderer};
 use kroma_text::Text;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
+use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
-use winit::keyboard::ModifiersState;
-use winit::window::{
-    CursorIcon, Fullscreen, Icon, ResizeDirection, Theme as SystemTheme, Window, WindowId,
-};
+use winit::window::{Fullscreen, Theme as SystemTheme, WindowId};
 
-use crate::clicks::Clicks;
 use crate::clipboard::Clipboard;
 use crate::keyboard::{self, Asked};
+use crate::native::Mouse;
+use crate::pane::Pane;
 use crate::reader::{Message, Request, ScreenReader};
 use crate::report::Report;
 use crate::space::Space;
-use crate::{Options, ShellError, WindowHandle, address, calm, edges, events};
+use crate::{Options, ShellError, address, calm, events, placing};
 
 /// The first frame after a rest moves this far, since nothing was measured before it.
 const FIRST_STEP: Duration = Duration::from_millis(8);
@@ -37,128 +30,10 @@ const FIRST_STEP: Duration = Duration::from_millis(8);
 const MOST_RESTARTS: u32 = 20;
 /// Windows needs a moment to start a crashed driver again.
 const RESTART_AFTER: Duration = Duration::from_millis(500);
-
-/// What exists while the window is open.
-struct Open {
-    window: Arc<Window>,
-    /// Nothing while the graphics driver is gone.
-    renderer: Option<WindowRenderer>,
-    reader: ScreenReader,
-    clipboard: Clipboard,
-    /// What the window was told last, so it only hears about changes.
-    cursor: Cursor,
-    /// The edge under the mouse, if the window has no frame of the system to take instead.
-    edge: Option<ResizeDirection>,
-    caret: Option<Area>,
-    takes_text: bool,
-    /// Whether other windows lie over all of it, as far as the system says so.
-    covered: bool,
-}
-
-impl Open {
-    /// Whether nobody can see the window, so what moves in it can rest.
-    fn is_hidden(&self) -> bool {
-        self.covered || self.window.is_minimized() == Some(true)
-    }
-
-    /// Notes whether the mouse is at an edge that resizes the window, and shows it.
-    fn find_edge(&mut self, mouse: PhysicalPosition<f64>) {
-        let can_resize = !self.window.is_maximized() && self.window.fullscreen().is_none();
-        let scale = self.window.scale_factor();
-        let at: LogicalPosition<f32> = mouse.to_logical(scale);
-        let size: LogicalSize<f32> = self.window.inner_size().to_logical(scale);
-        let edge = edges::direction_at(Point::new(at.x, at.y), Size::new(size.width, size.height))
-            .filter(|_| can_resize);
-        if self.edge == edge {
-            return;
-        }
-        self.edge = edge;
-        match edge {
-            Some(edge) => {
-                self.window.set_cursor_visible(true);
-                self.window.set_cursor(CursorIcon::from(edge));
-                // Whatever is under the mouse afterwards has to be shown anew.
-                self.cursor = Cursor::Hidden;
-            }
-            None => self.window.set_cursor(CursorIcon::Default),
-        }
-    }
-
-    /// Lets the user take a window without a frame by its edges. Returns whether they just did.
-    fn is_resized_by(&mut self, event: &WindowEvent) -> bool {
-        match event {
-            WindowEvent::CursorMoved { position, .. } => self.find_edge(*position),
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => {
-                let taken = self.edge.take();
-                return taken.is_some_and(|edge| self.window.drag_resize_window(edge).is_ok());
-            }
-            _ => {}
-        }
-        false
-    }
-
-    /// What the clipboard holds for the text field with the keyboard, or for the app.
-    fn pasted(&mut self, engine: &Engine, read_image: fn(&[u8]) -> Option<Image>) -> Vec<Event> {
-        let edits = engine.is_editing();
-        let wants_text = edits || engine.wants_pasted_text();
-        let text = if wants_text {
-            self.clipboard.read().filter(|text| !text.is_empty())
-        } else {
-            None
-        };
-        // A copied table comes as text and as a picture of it. A text field takes the text.
-        let wants_image = engine.wants_pasted_image() && !(edits && text.is_some());
-        let image = if wants_image {
-            self.clipboard.read_image(read_image)
-        } else {
-            None
-        };
-        let text = text.map(|text| Event::Pasted(text.into()));
-        let image = image.map(Event::PastedImage);
-        text.into_iter().chain(image).collect()
-    }
-
-    /// Tells the window what the mouse looks like, and where letters are typed if anywhere.
-    fn follow(&mut self, engine: &Engine) {
-        let cursor = engine.cursor();
-        if self.cursor != cursor && self.edge.is_none() {
-            self.cursor = cursor;
-            self.window.set_cursor_visible(cursor != Cursor::Hidden);
-            self.window.set_cursor(match cursor {
-                Cursor::Text => CursorIcon::Text,
-                Cursor::Hand => CursorIcon::Pointer,
-                Cursor::Grab => CursorIcon::Grab,
-                Cursor::Grabbing => CursorIcon::Grabbing,
-                Cursor::ResizeAcross => CursorIcon::EwResize,
-                Cursor::ResizeDown => CursorIcon::NsResize,
-                Cursor::Cross => CursorIcon::Crosshair,
-                Cursor::Forbidden => CursorIcon::NotAllowed,
-                // The arrow, and a hidden one, whose shape doesn't matter.
-                _ => CursorIcon::Default,
-            });
-        }
-        // On a phone, this also opens and closes the keyboard.
-        let takes_text = engine.is_editing();
-        if self.takes_text != takes_text {
-            self.takes_text = takes_text;
-            self.window.set_ime_allowed(takes_text);
-        }
-        let caret = engine.caret();
-        if self.caret != caret {
-            self.caret = caret;
-            if let Some(caret) = caret {
-                self.window.set_ime_cursor_area(
-                    LogicalPosition::new(caret.x, caret.y),
-                    LogicalSize::new(caret.width, caret.height),
-                );
-            }
-        }
-    }
-}
+/// How often to look for new screens while the app wants to know them. No event tells.
+const LOOK_FOR_SCREENS: Duration = Duration::from_secs(2);
+/// A window can open another one at once, and so on, but not for ever.
+const MOST_ROUNDS: usize = 8;
 
 pub(crate) struct App {
     options: Options,
@@ -166,17 +41,18 @@ pub(crate) struct App {
     view: Box<View<'static>>,
     proxy: EventLoopProxy<Message>,
     engine: Engine,
-    open: Option<Open>,
-    modifiers: ModifiersState,
-    clicks: Clicks,
-    last_frame: Option<Instant>,
+    /// The windows that are open. The one that the app starts with comes first.
+    panes: Vec<Pane>,
+    /// The system's clipboard, for all of them.
+    clipboard: Option<Clipboard>,
+    /// Where the mouse is, as long as a window needs to know that all the time.
+    mouse: Option<Mouse>,
+    /// Windows that the system refused to open. Asking again and again wouldn't help.
+    refused: Vec<WindowKey>,
     /// When the app's code wants to run again.
     refresh_at: Option<Instant>,
-    /// When the caret has to blink next.
-    blink_at: Option<Instant>,
-    /// What waits to show a few words, and when it does.
-    tip_at: Option<(Id, Instant)>,
-    restarts: u32,
+    /// When to look for new screens.
+    screens_at: Option<Instant>,
     report: Report,
     outcome: Result<(), ShellError>,
 }
@@ -193,77 +69,75 @@ impl App {
         let own = proxy.clone();
         // Sending only fails once the window is gone, and then there is nothing to wake.
         engine.set_waker(Waker::new(move || drop(own.send_event(Message::Wake))));
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            engine.allow_one_window();
+        }
         Self {
             options,
             text,
             view,
             proxy,
             engine,
-            open: None,
-            modifiers: ModifiersState::empty(),
-            clicks: Clicks::default(),
-            last_frame: None,
+            panes: Vec::new(),
+            clipboard: None,
+            mouse: None,
+            refused: Vec::new(),
             refresh_at: None,
-            blink_at: None,
-            tip_at: None,
-            restarts: 0,
+            screens_at: None,
             report: Report::new(),
             outcome: Ok(()),
         }
     }
 
-    /// Whether the window closed because the user wanted it to.
+    /// Whether the app ended because the user wanted it to.
     pub fn finish(self) -> Result<(), ShellError> {
         self.outcome
     }
 
-    fn open_window(&mut self, events: &ActiveEventLoop) -> Result<(), ShellError> {
-        let Size { width, height } = self.options.size;
-        // The window stays hidden until its first frame is ready, so it never flashes white.
-        let mut attributes = Window::default_attributes()
-            .with_title(&self.options.title)
-            .with_maximized(self.options.maximized)
-            .with_decorations(self.options.decorations)
-            .with_visible(false);
-        // An app on a phone always has the whole screen. iOS would cut it to this size.
-        if !cfg!(any(target_os = "ios", target_os = "android")) {
-            attributes = attributes.with_inner_size(LogicalSize::new(width, height));
+    fn pane(&mut self, key: WindowKey) -> Option<&mut Pane> {
+        self.panes.iter_mut().find(|pane| pane.key == key)
+    }
+
+    /// Opens a window, draws it for the first time and shows it.
+    fn open_pane(
+        &mut self,
+        key: WindowKey,
+        settings: WindowSettings,
+        events: &ActiveEventLoop,
+    ) -> Result<(), ShellError> {
+        let open = |see_through| {
+            let (settings, proxy) = (settings.clone(), self.proxy.clone());
+            let others = renderers(&self.panes);
+            Pane::open(key, settings, events, proxy, others, see_through)
+        };
+        let mut pane = open(settings.transparent)?;
+        if pane.has_to_be_plain() {
+            drop(pane);
+            pane = open(false)?;
         }
-        if let Some(Size { width, height }) = self.options.smallest {
-            attributes = attributes.with_min_inner_size(LogicalSize::new(width, height));
+        if let Some(renderer) = &pane.renderer {
+            self.report
+                .say(|| format!("the window opened and draws with {}", renderer.adapter()));
         }
-        let icon = self.options.icon.as_ref().and_then(icon);
-        let attributes = attributes.with_window_icon(icon);
-        let window = events
-            .create_window(attributes)
-            .map_err(|error| ShellError::NoWindow(error.to_string()))?;
-        let window = Arc::new(window);
-        let reader = ScreenReader::new(events, &window, self.proxy.clone());
-        let renderer = connect(events, &window)?;
-        self.report
-            .say(|| format!("the window opened and draws with {}", renderer.adapter()));
-        self.follow_system_theme(window.theme());
-        self.engine.set_calm(calm::is_wanted(events));
-        self.engine.set_maximized(window.is_maximized());
-        self.engine
-            .set_window_handle(Some(Rc::new(WindowHandle(window.clone()))));
-        let clipboard = Clipboard::new(events, &window);
-        self.open = Some(Open {
-            window,
-            renderer: Some(renderer),
-            reader,
-            clipboard,
-            cursor: Cursor::default(),
-            edge: None,
-            caret: None,
-            takes_text: false,
-            covered: false,
-        });
-        self.draw(events);
-        if let Some(open) = &self.open {
-            open.window.set_visible(true);
+        if key == WindowKey::MAIN {
+            self.follow_system_theme(pane.window.theme());
+            self.clipboard = Some(Clipboard::new(events, &pane.window));
+        }
+        if let Some(engine) = self.engine.at_mut(key) {
+            engine.set_calm(calm::is_wanted(events));
+            engine.set_maximized(pane.window.is_maximized());
+            engine.set_window_handle(Some(pane.handle()));
+            engine.set_shows_behind(pane.shows_behind());
+        }
+        self.panes.push(pane);
+        self.find_place(key, events);
+        self.draw(key, events);
+        // The app's code may have closed it right away, now that it knows what the window can do.
+        let is_wanted = self.engine.at(key).is_some();
+        if let Some(pane) = self.pane(key).filter(|_| is_wanted) {
+            pane.appear();
             // Some systems throw away what was drawn while hidden.
-            open.window.request_redraw();
+            pane.window.request_redraw();
         }
         Ok(())
     }
@@ -277,28 +151,50 @@ impl App {
         }
     }
 
-    fn draw(&mut self, events: &ActiveEventLoop) {
-        let Some(open) = &mut self.open else { return };
-        let Some(Space { pixels, viewport }) = Space::of(&open.window) else {
+    /// Tells the engine where a window is now.
+    fn find_place(&mut self, key: WindowKey, events: &ActiveEventLoop) {
+        let Some(pane) = self.panes.iter().find(|pane| pane.key == key) else {
+            return;
+        };
+        let (screen, place) = placing::whereabouts(events, &pane.window);
+        if let Some(engine) = self.engine.at_mut(key) {
+            engine.set_position(screen, place);
+        }
+    }
+
+    fn find_screens(&mut self, events: &ActiveEventLoop) {
+        let screens = placing::screens(events).into_iter();
+        let screens: Vec<Screen> = screens.map(|(_, screen)| screen).collect();
+        self.engine.set_screens(&screens.into());
+    }
+
+    /// Makes a frame of one window.
+    fn draw(&mut self, key: WindowKey, events: &ActiveEventLoop) {
+        let Some(pane) = self.panes.iter_mut().find(|pane| pane.key == key) else {
+            return;
+        };
+        let Some(Space { pixels, viewport }) = Space::of(&pane.window) else {
             return;
         };
         let now = Instant::now();
-        let elapsed = self.last_frame.map_or(FIRST_STEP, |last| now - last);
+        let elapsed = pane.last_frame.map_or(FIRST_STEP, |last| now - last);
         let frame = self
             .engine
-            .frame(&mut *self.view, &mut self.text, viewport, elapsed);
+            .frame_in(key, &mut *self.view, &mut self.text, viewport, elapsed);
+        // The code that has just run may have closed this window.
+        let Some(frame) = frame else { return };
         let scene = Scene {
             primitives: frame.primitives,
             background: frame.background,
             scale: viewport.scale,
         };
-        let shown = match &mut open.renderer {
+        let shown = match &mut pane.renderer {
             Some(renderer) => {
                 if self.report.is_time_for_trouble() {
                     renderer.lose();
                 }
                 renderer.resize(pixels.width, pixels.height);
-                renderer.draw(scene, &mut self.text, || open.window.pre_present_notify())
+                renderer.draw(scene, &mut self.text, || pane.window.pre_present_notify())
             }
             None => Shown::Lost,
         };
@@ -308,122 +204,195 @@ impl App {
         });
 
         let moving = frame.moving || frame.running;
-        self.refresh_at = frame.wake_after.map(|delay| now + delay);
-        self.blink_at = frame.blink_after.map(|delay| now + delay);
-        self.last_frame = moving.then_some(now);
-        self.tip_at = frame.tip.map(|id| match self.tip_at {
+        pane.blink_at = frame.blink_after.map(|delay| now + delay);
+        pane.last_frame = moving.then_some(now);
+        pane.tip_at = frame.tip.map(|id| match pane.tip_at {
             Some((before, when)) if before == id => (id, when),
             _ => (id, now + TIP_DELAY),
         });
-        let tip_at = self.tip_at.map(|(_, when)| when);
-        let next = [self.refresh_at, self.blink_at, tip_at]
-            .into_iter()
-            .flatten()
-            .min();
-        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
-        if let Some(copied) = self.engine.take_copied() {
-            open.clipboard.write(copied);
+        if shown == Shown::TryAgain || (moving && shown == Shown::Yes && !pane.is_hidden()) {
+            pane.window.request_redraw();
         }
-        open.follow(&self.engine);
-        if shown == Shown::TryAgain || (moving && shown == Shown::Yes && !open.is_hidden()) {
-            open.window.request_redraw();
+        if let Some(engine) = self.engine.at(key) {
+            pane.follow(engine);
         }
-        self.obey(events);
         match shown {
-            Shown::Lost => self.restart_renderer(events),
+            Shown::Lost => self.restart_renderer(key, events),
             Shown::Yes => {
-                self.restarts = 0;
-                self.tell_screen_reader();
+                pane.restarts = 0;
+                self.tell_screen_reader(key);
             }
             Shown::TryAgain | Shown::Hidden => {}
         }
     }
 
-    /// Does what the app asked for while it described the window.
+    /// Brings all windows up to date after the app's code may have run.
+    fn settle(&mut self, events: &ActiveEventLoop) {
+        for _ in 0..MOST_ROUNDS {
+            if !self.open_and_close(events) {
+                break;
+            }
+        }
+        for key in self.engine.take_changed(&mut self.text) {
+            self.redraw(key);
+        }
+        if let Some(wake) = self.engine.take_wake() {
+            self.refresh_at = wake.map(|delay| Instant::now() + delay);
+        }
+        self.obey(events);
+    }
+
+    /// Opens and closes windows as the app's code says. Returns whether one was opened, whose
+    /// first frame may have run that code again.
+    fn open_and_close(&mut self, events: &ActiveEventLoop) -> bool {
+        let wanted: Vec<(WindowKey, WindowSettings)> = self
+            .engine
+            .windows()
+            .into_iter()
+            .map(|(key, settings)| (key, settings.clone()))
+            .collect();
+        let settings_of = |key| wanted.iter().find(|(wanted, _)| *wanted == key);
+        self.panes.retain(|pane| {
+            pane.key == WindowKey::MAIN
+                || settings_of(pane.key).is_some_and(|(_, now)| !pane.has_to_reopen_for(now))
+        });
+        self.refused.retain(|key| settings_of(*key).is_some());
+        let mut has_opened = false;
+        for (key, settings) in wanted {
+            if let Some(pane) = self.pane(key) {
+                pane.follow_settings(&settings, events);
+            } else if !self.refused.contains(&key) {
+                match self.open_pane(key, settings, events) {
+                    Ok(()) => has_opened = true,
+                    Err(error) => {
+                        eprintln!("kroma: {error}");
+                        self.refused.push(key);
+                    }
+                }
+            }
+        }
+        has_opened
+    }
+
+    /// Runs the app's code with the next frame, or at once if no window needs one.
+    fn renew(&mut self, events: &ActiveEventLoop) {
+        self.engine.refresh();
+        let shown = self.panes.iter().find(|pane| !pane.is_hidden());
+        if let Some(key) = shown.map(|pane| pane.key) {
+            self.redraw(key);
+        } else {
+            self.engine.update(&mut *self.view, &mut self.text);
+            self.settle(events);
+        }
+    }
+
+    /// Does what the app asked its windows for.
     fn obey(&mut self, events: &ActiveEventLoop) {
-        let Asks {
-            title,
-            full_screen,
-            address,
-            close,
-            minimize,
-            maximized,
-            drag,
-            ..
-        } = self.engine.take_asks();
-        let Some(open) = &self.open else { return };
-        if let Some(title) = title.filter(|title| *title != self.options.title) {
-            open.window.set_title(&title);
-            self.options.title = title;
+        let keys: Vec<WindowKey> = self.panes.iter().map(|pane| pane.key).collect();
+        for key in keys {
+            if let Some(engine) = self.engine.at_mut(key) {
+                let asks = engine.take_asks();
+                self.obey_one(key, asks, events);
+            }
         }
-        if let Some(full) = full_screen {
+    }
+
+    fn obey_one(&mut self, key: WindowKey, asks: Asks, events: &ActiveEventLoop) {
+        let Some(pane) = self.pane(key) else { return };
+        if let Some(title) = asks.title.filter(|title| *title != pane.title) {
+            pane.window.set_title(&title);
+            pane.title = title;
+        }
+        if let Some(full) = asks.full_screen {
             let whole = full.then_some(Fullscreen::Borderless(None));
-            open.window.set_fullscreen(whole);
+            pane.window.set_fullscreen(whole);
         }
-        if let Some(maximized) = maximized {
-            open.window.set_maximized(maximized);
+        if let Some(maximized) = asks.maximized {
+            pane.window.set_maximized(maximized);
         }
-        if minimize {
-            open.window.set_minimized(true);
+        if let Some((screen, at)) = &asks.position {
+            placing::move_to(events, &pane.window, Some(screen), *at);
         }
-        let is_dragged = drag && open.window.drag_window().is_ok();
-        if let Some(address) = address
+        if let Some(size) = asks.size {
+            placing::resize(&pane.window, size);
+        }
+        if let Some(on_top) = asks.on_top {
+            pane.set_on_top(on_top);
+        }
+        if let Some(catches) = asks.catches {
+            pane.set_catches(catches);
+        }
+        if let Some(visible) = asks.visible {
+            pane.set_visible(visible, events);
+        }
+        if asks.minimize {
+            pane.window.set_minimized(true);
+        }
+        if asks.focus {
+            pane.window.set_minimized(false);
+            pane.window.focus_window();
+        }
+        let is_dragged = asks.drag && pane.window.drag_window().is_ok();
+        if let Some(address) = asks.address
             && let Err(error) = address::open(&address)
         {
             eprintln!("kroma: {address:?} was not opened: {error}");
         }
-        if close {
+        if asks.close && key == WindowKey::MAIN {
             events.exit();
         }
         if is_dragged {
             // The window system keeps the mouse now, and won't say when it is let go.
-            self.handle(vec![Event::Left(Pointer::Mouse)]);
+            self.handle(key, vec![Event::Left(Pointer::Mouse)], events);
         }
     }
 
-    /// Closes the window, or shows it if the app wants to say something first.
-    fn ask_to_close(&mut self, events: &ActiveEventLoop) {
-        self.handle(vec![Event::CloseAsked]);
+    /// Closes a window, or shows it if the app wants to say something first.
+    fn ask_to_close(&mut self, key: WindowKey, events: &ActiveEventLoop) {
+        self.handle(key, vec![Event::CloseAsked], events);
         // A minimized window draws nothing, so what was asked for would wait until it is back.
         self.obey(events);
-        if let Some(open) = self.open.as_ref().filter(|open| open.is_hidden())
+        if let Some(pane) = self.pane(key).filter(|pane| pane.is_hidden())
             && !events.exiting()
         {
-            open.window.set_minimized(false);
-            open.window.focus_window();
+            pane.window.set_minimized(false);
+            pane.window.focus_window();
         }
     }
 
     /// Starts over on a new driver, or on another adapter when the old one is gone.
-    fn restart_renderer(&mut self, events: &ActiveEventLoop) {
-        let Some(open) = &mut self.open else { return };
-        self.restarts += 1;
+    fn restart_renderer(&mut self, key: WindowKey, events: &ActiveEventLoop) {
+        let Some(index) = self.panes.iter().position(|pane| pane.key == key) else {
+            return;
+        };
+        let mut pane = self.panes.remove(index);
+        pane.restarts += 1;
         // Two renderers can't share a window, so the old one goes first.
-        open.renderer = None;
-        match connect(events, &open.window) {
-            Ok(renderer) if self.restarts < MOST_RESTARTS => {
-                self.report.say(|| {
-                    format!(
-                        "the driver was gone, now it draws with {}",
-                        renderer.adapter()
-                    )
-                });
-                open.renderer = Some(renderer);
-                open.window.request_redraw();
+        pane.renderer = None;
+        let connected = pane.connect(events, renderers(&self.panes));
+        let is_hopeless = pane.restarts >= MOST_RESTARTS;
+        if let Some(renderer) = &pane.renderer {
+            let adapter = renderer.adapter();
+            self.report
+                .say(|| format!("the driver was gone, now it draws with {adapter}"));
+            if let Some(engine) = self.engine.at_mut(key) {
+                engine.set_shows_behind(pane.shows_behind());
             }
-            Ok(_) => self.fail(events, ShellError::Render(RenderError::KeepsFailing)),
-            Err(_) if self.restarts < MOST_RESTARTS => {
-                let next = Instant::now() + RESTART_AFTER;
-                self.refresh_at = Some(next);
-                events.set_control_flow(ControlFlow::WaitUntil(next));
-            }
-            Err(error) => self.fail(events, error),
+            pane.window.request_redraw();
+        } else {
+            pane.restart_at = Some(Instant::now() + RESTART_AFTER);
+        }
+        self.panes.insert(index, pane);
+        if is_hopeless {
+            let hopeless = ShellError::Render(RenderError::KeepsFailing);
+            self.fail(events, connected.err().unwrap_or(hopeless));
         }
     }
 
-    fn tell_screen_reader(&mut self) {
-        if let Some(open) = &mut self.open {
-            open.reader.update(&self.engine, &self.options.title);
+    fn tell_screen_reader(&mut self, key: WindowKey) {
+        let pane = self.panes.iter_mut().find(|pane| pane.key == key);
+        if let Some((pane, engine)) = pane.zip(self.engine.at(key)) {
+            pane.reader.update(engine, &pane.title);
         }
     }
 
@@ -437,130 +406,283 @@ impl App {
         events.exit();
     }
 
-    /// Passes events on, and draws again if they changed anything.
-    fn handle(&mut self, events: Vec<Event>) {
+    /// Passes events on to a window, and draws it again if they changed anything.
+    fn handle(&mut self, key: WindowKey, news: Vec<Event>, events: &ActiveEventLoop) {
+        let pane = self.panes.iter_mut().find(|pane| pane.key == key);
+        let Some((pane, engine)) = pane.zip(self.engine.at_mut(key)) else {
+            return;
+        };
         let mut changed = false;
-        for event in events {
-            let event = self.clicks.count(event, Instant::now());
-            changed |= self.engine.handle(event);
+        for event in news {
+            let event = pane.clicks.count(event, Instant::now());
+            changed |= engine.handle(event);
         }
-        if let Some(open) = &mut self.open {
-            open.follow(&self.engine);
+        if let (Some(copied), Some(clipboard)) = (engine.take_copied(), &mut self.clipboard) {
+            clipboard.write(copied);
+        }
+        pane.follow(engine);
+        if changed {
+            self.show_change(key, events);
+        }
+    }
+
+    /// Draws a window again. One that can't be seen still has to tell the app what happened.
+    fn show_change(&mut self, key: WindowKey, events: &ActiveEventLoop) {
+        if self.pane(key).is_some_and(|pane| pane.is_hidden()) && self.engine.is_stale() {
+            self.engine.update(&mut *self.view, &mut self.text);
+            self.settle(events);
+        }
+        self.redraw(key);
+    }
+
+    fn redraw(&self, key: WindowKey) {
+        if let Some(pane) = self.panes.iter().find(|pane| pane.key == key) {
+            pane.window.request_redraw();
+        }
+    }
+
+    /// What the clipboard holds for the text field with the keyboard, or for the app.
+    fn pasted(&mut self, key: WindowKey) -> Vec<Event> {
+        let (Some(engine), Some(clipboard)) = (self.engine.at(key), &mut self.clipboard) else {
+            return Vec::new();
+        };
+        let edits = engine.is_editing();
+        let wants_text = edits || engine.wants_pasted_text();
+        let text = if wants_text {
+            clipboard.read().filter(|text| !text.is_empty())
+        } else {
+            None
+        };
+        // A copied table comes as text and as a picture of it. A text field takes the text.
+        let wants_image = engine.wants_pasted_image() && !(edits && text.is_some());
+        let read_image: fn(&[u8]) -> Option<Image> = self.options.read_image;
+        let image = if wants_image {
+            clipboard.read_image(read_image)
+        } else {
+            None
+        };
+        let text = text.map(|text| Event::Pasted(text.into()));
+        let image = image.map(Event::PastedImage);
+        text.into_iter().chain(image).collect()
+    }
+
+    fn key_pressed(
+        &mut self,
+        key: WindowKey,
+        event: &winit::event::KeyEvent,
+        events: &ActiveEventLoop,
+    ) {
+        let Some(modifiers) = self.pane(key).map(|pane| pane.modifiers) else {
+            return;
+        };
+        if keyboard::asks_for_menu(event, modifiers) {
+            self.handle(key, vec![Event::MenuAsked { by_mouse: false }], events);
+            return;
+        }
+        let Some(engine) = self.engine.at_mut(key) else {
+            return;
+        };
+        // A shortcut of the app comes before what the key means to the controls.
+        if let Some(keys) = keyboard::keys(event, modifiers)
+            && engine.handle(Event::Keys(keys))
+        {
+            self.show_change(key, events);
+            return;
+        }
+        let asked = match keyboard::translate(event, modifiers, engine.repeats_enter()) {
+            Asked::Events(events) => events,
+            Asked::Paste => self.pasted(key),
+        };
+        self.handle(key, asked, events);
+    }
+
+    /// Does whatever has waited until now.
+    fn keep_time(&mut self, events: &ActiveEventLoop) {
+        let now = Instant::now();
+        let is_due = |when: &mut Instant| *when <= now;
+        if self.refresh_at.take_if(is_due).is_some() {
+            self.renew(events);
+        }
+        if self.screens_at.take_if(is_due).is_some() {
+            self.find_screens(events);
+            if self.engine.is_stale() {
+                self.renew(events);
+            }
+        }
+        let keys: Vec<WindowKey> = self.panes.iter().map(|pane| pane.key).collect();
+        for key in keys {
+            self.keep_time_of(key, now, events);
+        }
+    }
+
+    fn keep_time_of(&mut self, key: WindowKey, now: Instant, events: &ActiveEventLoop) {
+        let pane = self.panes.iter_mut().find(|pane| pane.key == key);
+        let Some((pane, engine)) = pane.zip(self.engine.at_mut(key)) else {
+            return;
+        };
+        let is_due = |when: &mut Instant| *when <= now;
+        let mut changed = false;
+        if pane.blink_at.take_if(is_due).is_some() {
+            engine.blink();
+            changed = true;
+        }
+        if let Some((id, _)) = pane.tip_at.filter(|(_, when)| *when <= now) {
+            engine.show_tip(id);
+            pane.tip_at = None;
+            changed = true;
         }
         if changed {
-            self.redraw();
+            pane.window.request_redraw();
+        }
+        if pane.looks_at().is_some_and(|when| when <= now) {
+            if self.mouse.is_none() {
+                self.mouse = Mouse::connect(&pane.window);
+            }
+            if pane.look(self.mouse.as_ref(), engine) {
+                self.handle(key, vec![Event::Left(Pointer::Mouse)], events);
+            }
+        }
+        let pane = self.pane(key);
+        if pane.is_some_and(|pane| pane.restart_at.take_if(is_due).is_some()) {
+            self.restart_renderer(key, events);
         }
     }
 
-    fn redraw(&self) {
-        if let Some(open) = &self.open {
-            open.window.request_redraw();
+    /// Sleeps until something happens or the next thing is due.
+    fn rest(&mut self, events: &ActiveEventLoop) {
+        if !self.engine.wants_screens() {
+            self.screens_at = None;
+        } else if self.screens_at.is_none() {
+            self.screens_at = Some(Instant::now() + LOOK_FOR_SCREENS);
         }
+        let of_panes = self.panes.iter().flat_map(|pane| {
+            let tip_at = pane.tip_at.map(|(_, when)| when);
+            [pane.blink_at, tip_at, pane.restart_at, pane.looks_at()]
+        });
+        let next = of_panes
+            .chain([self.refresh_at, self.screens_at])
+            .flatten()
+            .min();
+        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
+    fn close_all(&mut self) {
+        self.engine.everywhere(&mut |window| {
+            window.set_window_handle(None);
+            false
+        });
+        self.clipboard = None;
+        self.mouse = None;
+        self.panes.clear();
     }
 }
 
-fn icon(image: &Image) -> Option<Icon> {
-    let icon = Icon::from_rgba(image.pixels().to_vec(), image.width(), image.height());
-    icon.map_err(|error| eprintln!("kroma: the window's icon can't be used: {error}"))
-        .ok()
-}
-
-fn connect(events: &ActiveEventLoop, window: &Arc<Window>) -> Result<WindowRenderer, ShellError> {
-    let pixels = window.inner_size();
-    let display = Box::new(events.owned_display_handle());
-    Ok(WindowRenderer::new(
-        window.clone(),
-        Some(display),
-        pixels.width,
-        pixels.height,
-    )?)
+fn renderers(panes: &[Pane]) -> impl Iterator<Item = &WindowRenderer> {
+    panes.iter().filter_map(|pane| pane.renderer.as_ref())
 }
 
 impl ApplicationHandler<Message> for App {
     fn resumed(&mut self, events: &ActiveEventLoop) {
-        if self.open.is_none()
-            && let Err(error) = self.open_window(events)
-        {
-            self.fail(events, error);
+        if !self.panes.is_empty() {
+            return;
+        }
+        self.find_screens(events);
+        match self.open_pane(WindowKey::MAIN, self.options.window.clone(), events) {
+            Ok(()) => self.settle(events),
+            Err(error) => self.fail(events, error),
         }
     }
 
     /// Phones take the screen away from an app in the background.
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.engine.set_window_handle(None);
-        self.open = None;
-        self.last_frame = None;
+        self.close_all();
     }
 
-    #[cfg(target_os = "android")]
+    /// The windows go while the connection to the window system is still there.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.close_all();
+    }
+
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
-        use winit::platform::android::ActiveEventLoopExtAndroid;
-        if self.open.is_none() && crate::android::screen_is_gone(events.android_app()) {
-            events.exit();
+        #[cfg(target_os = "android")]
+        {
+            use winit::platform::android::ActiveEventLoopExtAndroid;
+            if self.panes.is_empty() && crate::android::screen_is_gone(events.android_app()) {
+                events.exit();
+            }
+        }
+        self.rest(events);
+    }
+
+    fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            self.keep_time(events);
         }
     }
 
-    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
-        let StartCause::ResumeTimeReached { .. } = cause else {
-            return;
-        };
-        let now = Instant::now();
-        if self.refresh_at.take_if(|when| *when <= now).is_some() {
-            self.engine.refresh();
-        }
-        if self.blink_at.take_if(|when| *when <= now).is_some() {
-            self.engine.blink();
-        }
-        if let Some((id, _)) = self.tip_at.filter(|(_, when)| *when <= now) {
-            self.engine.show_tip(id);
-        }
-        self.redraw();
-    }
-
-    fn user_event(&mut self, _: &ActiveEventLoop, message: Message) {
+    fn user_event(&mut self, events: &ActiveEventLoop, message: Message) {
         let message = match message {
             Message::Reader(message) => message,
             Message::Wake => {
-                self.engine.refresh();
-                self.redraw();
+                self.renew(events);
                 return;
             }
         };
-        let Some(request) = ScreenReader::read(&message, &self.engine) else {
+        let window = ScreenReader::window_of(&message);
+        let Some(key) = self
+            .panes
+            .iter()
+            .find(|pane| pane.id() == window)
+            .map(|pane| pane.key)
+        else {
             return;
         };
-        let changed = match request {
-            Request::Describe => {
-                self.tell_screen_reader();
-                false
-            }
-            Request::Act(event) => self.engine.handle(event),
-        };
-        if changed {
-            self.redraw();
+        let request = self
+            .engine
+            .at(key)
+            .and_then(|engine| ScreenReader::read(&message, engine));
+        match request {
+            Some(Request::Describe) => self.tell_screen_reader(key),
+            Some(Request::Act(event)) => self.handle(key, vec![event], events),
+            None => {}
         }
     }
 
-    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let Some(open) = &mut self.open else { return };
-        open.reader.window_changed(&open.window, &event);
-        let scale = open.window.scale_factor();
-        if !self.options.decorations && open.is_resized_by(&event) {
-            self.handle(vec![Event::Left(Pointer::Mouse)]);
+    fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
+        let Some(pane) = self.panes.iter_mut().find(|pane| pane.id() == window) else {
+            return;
+        };
+        let key = pane.key;
+        pane.reader.window_changed(&pane.window, &event);
+        let scale = pane.window.scale_factor();
+        if pane.has_own_edges() && pane.is_resized_by(&event) {
+            self.handle(key, vec![Event::Left(Pointer::Mouse)], events);
             return;
         }
         match event {
-            WindowEvent::RedrawRequested => self.draw(events),
-            WindowEvent::CloseRequested => self.ask_to_close(events),
+            WindowEvent::RedrawRequested => {
+                self.draw(key, events);
+                self.settle(events);
+            }
+            WindowEvent::CloseRequested => self.ask_to_close(key, events),
+            WindowEvent::Moved(_) => {
+                self.find_place(key, events);
+                self.show_news(key, events);
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                let full = open.window.fullscreen().is_some();
-                self.engine.set_full_screen(full);
-                self.engine.set_maximized(open.window.is_maximized());
-                self.redraw();
+                pane.renew_catches();
+                let full = pane.window.fullscreen().is_some();
+                let maximized = pane.window.is_maximized();
+                if let Some(engine) = self.engine.at_mut(key) {
+                    engine.set_full_screen(full);
+                    engine.set_maximized(maximized);
+                }
+                self.find_place(key, events);
+                self.redraw(key);
             }
             WindowEvent::ThemeChanged(theme) => {
                 self.follow_system_theme(Some(theme));
-                self.redraw();
+                self.show_news(key, events);
             }
             #[cfg(target_os = "android")]
             event if events::is_back(&event) => {
@@ -569,50 +691,44 @@ impl ApplicationHandler<Message> for App {
             }
             // The user may have been in the system's settings, or have looked at another window.
             WindowEvent::Focused(true) => {
-                self.engine.set_calm(calm::is_wanted(events));
-                self.handle(vec![Event::Returned]);
-                self.redraw();
+                let calm = calm::is_wanted(events);
+                self.engine.everywhere(&mut |window| {
+                    window.set_calm(calm);
+                    false
+                });
+                self.handle(key, vec![Event::Returned], events);
+                self.redraw(key);
             }
             WindowEvent::Occluded(covered) => {
-                open.covered = covered;
+                pane.covered = covered;
                 if !covered {
-                    self.redraw();
+                    self.redraw(key);
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                self.modifiers = modifiers.state();
-                self.handle(vec![
-                    Event::Held(keyboard::held(self.modifiers)),
-                    Event::Modifiers(keyboard::modifiers(self.modifiers)),
-                ]);
+                let modifiers = modifiers.state();
+                pane.modifiers = modifiers;
+                let held = Event::Held(keyboard::held(modifiers));
+                let all = Event::Modifiers(keyboard::modifiers(modifiers));
+                self.handle(key, vec![held, all], events);
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if keyboard::asks_for_menu(&event, self.modifiers) {
-                    self.handle(vec![Event::MenuAsked { by_mouse: false }]);
-                    return;
-                }
-                // A shortcut of the app comes before what the key means to the controls.
-                if let Some(keys) = keyboard::keys(&event, self.modifiers)
-                    && self.engine.handle(Event::Keys(keys))
-                {
-                    self.redraw();
-                    return;
-                }
-                let asked = match keyboard::translate(
-                    &event,
-                    self.modifiers,
-                    self.engine.repeats_enter(),
-                ) {
-                    Asked::Events(events) => events,
-                    Asked::Paste => open.pasted(&self.engine, self.options.read_image),
-                };
-                self.handle(asked);
-            }
+            WindowEvent::KeyboardInput { event, .. } => self.key_pressed(key, &event, events),
             event => {
-                self.handle(events::translate(&event, scale, self.modifiers.shift_key()));
+                let shift = pane.modifiers.shift_key();
+                let news = events::translate(&event, scale, shift);
+                self.handle(key, news, events);
                 // The window only follows the mouse if it is told at once.
                 self.obey(events);
             }
+        }
+    }
+}
+
+impl App {
+    /// Lets the app's code hear what the system said, if it wants to know.
+    fn show_news(&mut self, key: WindowKey, events: &ActiveEventLoop) {
+        if self.engine.is_stale() {
+            self.show_change(key, events);
         }
     }
 }

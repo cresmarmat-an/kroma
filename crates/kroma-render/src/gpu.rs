@@ -59,10 +59,20 @@ impl fmt::Display for RenderError {
 
 impl std::error::Error for RenderError {}
 
-/// Starts the GPU library. `display` is the system's connection to the screen, if there is one.
-pub(crate) fn start(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
+/// The system's connection to the screen, if there is one.
+pub(crate) type Display = Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>;
+
+/**
+    Starts the GPU library. On Windows, only Direct3D can let what is behind a window show, and
+    only in a way that has to be chosen here.
+*/
+pub(crate) fn start(display: Display, see_through: bool) -> wgpu::Instance {
     let mut options = wgpu::InstanceDescriptor::new_without_display_handle();
     options.display = display;
+    if cfg!(target_os = "windows") && see_through {
+        options.backends = wgpu::Backends::DX12;
+        options.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
     if cfg!(target_abi = "sim") {
         /*
             The library tries out a rare feature when it starts, and an iPhone simulator ends the

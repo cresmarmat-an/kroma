@@ -7,11 +7,12 @@ use kroma_core::geometry::Size;
 use kroma_core::image::Image;
 use kroma_core::text::{FontError, TextEngine};
 use kroma_core::theme::Theme;
+use kroma_core::window::WindowSettings;
 use kroma_shell::{Options, ShellError};
 use kroma_text::Text;
 
-use crate::Ui;
 use crate::image::{jpeg, png};
+use crate::{Ui, Window};
 
 /// Why an app could not start or had to stop.
 pub struct Error(ShellError);
@@ -38,8 +39,6 @@ impl std::error::Error for Error {
 /// What `main` returns in a Kroma app.
 pub type Result<T = (), E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
-const FIRST_SIZE: Size = Size::new(720.0, 480.0);
-
 /// A window that hasn't opened yet.
 pub struct App {
     options: Options,
@@ -53,13 +52,8 @@ pub struct App {
 pub fn app(title: impl Into<String>) -> App {
     App {
         options: Options {
-            title: title.into(),
-            size: FIRST_SIZE,
+            window: WindowSettings::new(title.into()),
             theme: None,
-            smallest: None,
-            icon: None,
-            maximized: false,
-            decorations: true,
             read_image: |file| png(file).or_else(|_| jpeg(file)).ok(),
         },
         text: Text::new(),
@@ -84,25 +78,44 @@ impl App {
 
     /// Sets the size of the window's inside in logical pixels.
     pub fn size(mut self, width: f32, height: f32) -> Self {
-        self.options.size = Size::new(width, height);
+        self.options.window.size = Size::new(width, height);
         self
     }
 
     /// Keeps the user from making the window smaller than this, in logical pixels.
     pub fn min_size(mut self, width: f32, height: f32) -> Self {
-        self.options.smallest = Some(Size::new(width, height));
+        self.options.window.smallest = Some(Size::new(width, height));
         self
     }
 
     /// Sets the picture in the title bar and the task bar, as far as the system shows one.
     pub fn icon(mut self, icon: Image) -> Self {
-        self.options.icon = Some(icon);
+        self.options.window.icon = Some(icon);
         self
     }
 
     /// Starts with the window as large as the screen allows. [`App::size`] is what it goes back to.
     pub fn maximized(mut self, maximized: bool) -> Self {
-        self.options.maximized = maximized;
+        self.options.window.maximized = maximized;
+        self
+    }
+
+    /**
+        Changes what the window is like beyond what the other methods here say:
+
+        ```no_run
+        # fn main() -> kroma::Result {
+        kroma::app("Clock")
+            .decorations(false)
+            .window(|window| window.transparent(true).on_top(true))
+            .run(|ui| {
+                ui.text("12:30");
+            })
+        # }
+        ```
+    */
+    pub fn window(mut self, change: impl FnOnce(Window) -> Window) -> Self {
+        self.options.window = change(Window::with(self.options.window)).into_settings();
         self
     }
 
@@ -127,7 +140,7 @@ impl App {
         ```
     */
     pub fn decorations(mut self, decorations: bool) -> Self {
-        self.options.decorations = decorations;
+        self.options.window.decorations = decorations;
         self
     }
 

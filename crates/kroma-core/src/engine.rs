@@ -177,8 +177,12 @@ pub struct Engine {
     has_own_theme: bool,
     /// Whether nothing is drawn behind everything.
     is_clear: bool,
+    /// Whether that can't work here, so the window has a background after all.
+    hides_behind: bool,
     /// Whether the app's code ran since the last frame of this window.
     was_described: bool,
+    /// Whether it ran since somebody asked when it wants to run again.
+    has_run: bool,
     /// Whether the window needs a frame, whatever is in it.
     wants_frame: bool,
     /// What was behind everything in the last frame.
@@ -256,7 +260,9 @@ impl Engine {
             position: None,
             has_own_theme: false,
             is_clear: false,
+            hides_behind: false,
             was_described: false,
+            has_run: false,
             wants_frame: false,
             shown_background: CLEAR,
         }
@@ -309,6 +315,19 @@ impl Engine {
             self.maximized = maximized;
             self.stale = true;
         }
+    }
+
+    /// Tells whether what is behind the window would show, if the app asks for that.
+    pub fn set_shows_behind(&mut self, shows: bool) {
+        if self.hides_behind == shows {
+            self.hides_behind = !shows;
+            self.stale |= self.is_clear;
+        }
+    }
+
+    /// Whether what is behind the window shows where nothing is drawn.
+    fn is_see_through(&self) -> bool {
+        self.is_clear && !self.hides_behind
     }
 
     /// Makes the next frame run the app's code, even if nothing else calls for it.
@@ -588,16 +607,27 @@ impl Engine {
 
     /// What is behind everything in the window.
     fn background(&self) -> Color {
-        if self.is_clear {
+        if self.is_see_through() {
             CLEAR
         } else {
             self.theme.background
         }
     }
 
-    /// When the app's code wants to run again if nothing happens before.
-    pub fn wake_after(&self) -> Option<Duration> {
-        self.wake_after
+    /**
+        When the app's code wants to run again if nothing happens before, counted from now. There
+        is only an answer if the code has run since the last call.
+    */
+    pub fn take_wake(&mut self) -> Option<Option<Duration>> {
+        if !std::mem::take(&mut self.has_run) {
+            return None;
+        }
+        let mut soonest = None;
+        self.everywhere(&mut |window| {
+            soonest = soonest.into_iter().chain(window.wake_after).min();
+            false
+        });
+        Some(soonest)
     }
 
     /// Runs the app's code until every window is up to date.
@@ -775,6 +805,7 @@ impl Engine {
         self.stretches.clear();
         self.windows.begin();
         self.was_described = true;
+        self.has_run = true;
         self.viewport = Some(viewport);
         let mut builder = Builder {
             tree: &mut self.tree,
@@ -796,6 +827,7 @@ impl Engine {
             waker: &self.waker,
             full_screen: self.full_screen,
             maximized: self.maximized,
+            see_through: self.is_clear && !self.hides_behind,
             wake_after: &mut self.wake_after,
             reads_hover: &mut self.reads_hover,
             watched: &mut self.watched,

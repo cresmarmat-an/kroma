@@ -56,6 +56,7 @@ pub struct Builder<'a> {
     pub(crate) waker: &'a Waker,
     pub(crate) full_screen: bool,
     pub(crate) maximized: bool,
+    pub(crate) see_through: bool,
     pub(crate) wake_after: &'a mut Option<Duration>,
     pub(crate) reads_hover: &'a mut bool,
     pub(crate) watched: &'a mut Watched,
@@ -326,6 +327,11 @@ impl Builder<'_> {
     /// Whether the window is as large as the screen allows.
     pub fn is_maximized(&self) -> bool {
         self.maximized
+    }
+
+    /// Whether what is behind the window shows where nothing is drawn.
+    pub fn is_see_through(&self) -> bool {
+        self.see_through
     }
 
     /// Something that wakes the window from another thread.

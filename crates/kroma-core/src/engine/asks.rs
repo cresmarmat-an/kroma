@@ -87,9 +87,16 @@ impl News {
 }
 
 impl Engine {
-    /// What the app has asked for since the last call.
+    /**
+        What the app has asked for since the last call. A window that another one opened closes by
+        itself once the app's code lets go of it, so this never says to close it.
+    */
     pub fn take_asks(&mut self) -> Asks {
-        std::mem::take(&mut self.asks)
+        let mut asks = std::mem::take(&mut self.asks);
+        if self.own != Id::ROOT {
+            self.asks.close = std::mem::take(&mut asks.close);
+        }
+        asks
     }
 
     /// Whether the app does something with text that is pasted outside a text field.

@@ -14,13 +14,14 @@ mod renderer;
 mod shades;
 mod space;
 mod stops;
+mod users;
 mod window;
 
 pub use gpu::RenderError;
 pub use offscreen::Offscreen;
 /// The GPU library, for code that hands Kroma a window or draws a 3D scene of its own.
 pub use wgpu;
-pub use window::{Shown, WindowRenderer};
+pub use window::{Shown, Target, WindowRenderer};
 
 use kroma_core::color::Color;
 use kroma_core::paint::Primitive;

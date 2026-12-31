@@ -4,7 +4,7 @@ use accesskit_winit::{Adapter, Event, WindowEvent as ReaderEvent};
 use kroma_core::engine::Engine;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
-use winit::window::Window;
+use winit::window::{Window, WindowId};
 
 use super::{Message, Request, describe};
 
@@ -28,6 +28,11 @@ impl ScreenReader {
     pub fn update(&mut self, engine: &Engine, title: &str) {
         self.0
             .update_if_active(|| describe::describe(engine, title));
+    }
+
+    /// The window that a message is about.
+    pub fn window_of(message: &ReaderMessage) -> WindowId {
+        message.window_id
     }
 
     /// What a message asks for.
