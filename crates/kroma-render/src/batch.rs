@@ -14,6 +14,7 @@ use kroma_core::text::{ShapedText, TextEngine};
 use crate::atlas::{Atlas, Full, GlyphKey, SHIFTS, Spot};
 use crate::gradient::{Gradients, Paint, channels};
 use crate::mask::{Cover, Job};
+use crate::pipeline::Detail;
 use crate::shades::{Blocks, Shades, program_of};
 use crate::space::Space;
 
@@ -45,8 +46,8 @@ const COURSE_STEP: f32 = 8.0;
 pub(crate) struct Batch {
     /// The picture to bind. Without one, the colored letters are bound.
     pub picture: Option<u64>,
-    /// Whether it needs the full version of the GPU program.
-    pub rich: bool,
+    /// Which version of the GPU program draws it.
+    pub detail: Detail,
     /// How it mixes with what is behind it.
     pub blend: Blend,
     /// Which block a program of the app reads, if it is one that draws.
@@ -101,6 +102,9 @@ impl Instance {
     }
 }
 
+/// The least pixels for which it pays to change to the version for one color and back.
+const WORTH_CHANGING: f32 = 100_000.0;
+
 const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 /// What shows through a mask.
@@ -150,6 +154,28 @@ impl Place {
 
     fn is_rich(&self) -> bool {
         self.space.is_turned() || self.clip_space.is_turned() || self.clip_radius > 0.0
+    }
+
+    /// Whether something is one color over many whole pixels, so nothing has an edge to smooth.
+    fn is_flat(&self, instance: &Instance) -> bool {
+        let shown = instance.area.intersect(self.clip).intersect(self.window);
+        let ends = [shown.x, shown.y, shown.right(), shown.bottom()];
+        matches!(instance.kind, Kind::Shape)
+            && instance.paint.is_solid()
+            && instance.radius + instance.border_width + instance.blur == 0.0
+            && shown.width * shown.height >= WORTH_CHANGING
+            && ends.iter().all(|end| end.fract() == 0.0)
+    }
+
+    /// The version of the GPU program that something here needs.
+    fn detail(&self, instance: &Instance) -> Detail {
+        if instance.is_rich() || self.is_rich() {
+            Detail::Rich
+        } else if self.is_flat(instance) {
+            Detail::Flat
+        } else {
+            Detail::Plain
+        }
     }
 
     /// The pixels that can show, seen from the turned drawing.
@@ -471,7 +497,7 @@ impl Batches {
                 .flat_map(|number| number.to_ne_bytes()),
         );
 
-        let rich = instance.is_rich() || place.is_rich();
+        let detail = place.detail(instance);
         let (picture, shade) = match reads {
             Reads::Nothing => (None, None),
             Reads::Picture(picture) => (picture, None),
@@ -484,13 +510,13 @@ impl Batches {
                 && last.blend == place.blend
                 && last.shade == shade
                 && (reads == Reads::Nothing || last.picture == picture)
-                && (!rich || last.rich)
+                && (detail == last.detail || (detail, last.detail) == (Detail::Plain, Detail::Rich))
         };
         match self.batches.last_mut() {
             Some(last) if fits(last) => last.instances.end = index + 1,
             _ => self.batches.push(Batch {
                 picture,
-                rich,
+                detail,
                 blend: place.blend,
                 shade,
                 instances: index..index + 1,
@@ -614,22 +640,53 @@ mod tests {
             let reads = picture.map_or(Reads::Nothing, |id| Reads::Picture(Some(id)));
             batches.push(&instance(kind, AREA), &place(AREA), reads);
         }
-        let batch = |picture, rich, instances| Batch {
+        let batch = |picture, detail, instances| Batch {
             picture,
-            rich,
+            detail,
             blend: Blend::Normal,
             shade: None,
             instances,
         };
         let expected = [
-            batch(None, false, 0..2),
-            batch(Some(1), false, 2..3),
-            batch(None, true, 3..4),
-            batch(Some(1), true, 4..5),
-            batch(Some(2), false, 5..6),
+            batch(None, Detail::Plain, 0..2),
+            batch(Some(1), Detail::Plain, 2..3),
+            batch(None, Detail::Rich, 3..4),
+            batch(Some(1), Detail::Rich, 4..5),
+            batch(Some(2), Detail::Plain, 5..6),
         ];
         assert_eq!(batches.batches, expected);
         assert_eq!(batches.bytes.len() as u64, 6 * INSTANCE_BYTES);
+    }
+
+    #[test]
+    fn one_color_over_many_whole_pixels_needs_no_edges() {
+        let window = Area::new(0.0, 0.0, 800.0, 600.0);
+        let place = Place {
+            window,
+            clip: window,
+            ..place(AREA)
+        };
+        let solid = Paint::picture(AREA, 1.0);
+        let gradient = Paint {
+            course: 1.0,
+            ..solid
+        };
+        let shape = |area| Instance::new(Kind::Shape, area, solid);
+        let round = Instance {
+            radius: 4.0,
+            ..shape(window)
+        };
+        for (instance, detail) in [
+            (shape(window), Detail::Flat),
+            (shape(window.grow(0.4)), Detail::Flat),
+            (shape(Area::new(0.5, 0.0, 700.0, 600.0)), Detail::Plain),
+            (shape(AREA), Detail::Plain),
+            (round, Detail::Plain),
+            (Instance::new(Kind::Shape, window, gradient), Detail::Plain),
+            (Instance::new(Kind::Mask, window, solid), Detail::Rich),
+        ] {
+            assert_eq!(place.detail(&instance), detail, "{:?}", instance.area);
+        }
     }
 
     #[test]

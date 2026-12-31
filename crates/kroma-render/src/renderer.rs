@@ -150,7 +150,7 @@ impl Renderer {
     ) {
         for batch in &self.batches.batches {
             self.pipeline
-                .prepare(&self.gpu.device, (batch.rich, batch.blend));
+                .prepare(&self.gpu.device, (batch.detail, batch.blend));
         }
         let mut encoder = self.encoder();
         let (mut start, mut load) = (0, load);
@@ -199,7 +199,7 @@ impl Renderer {
     }
 
     fn draw_batch(&self, pass: &mut wgpu::RenderPass, batch: &Batch, backdrop: &Backdrop) {
-        pass.set_pipeline(self.pipeline.version((batch.rich, batch.blend)));
+        pass.set_pipeline(self.pipeline.version((batch.detail, batch.blend)));
         pass.set_bind_group(0, &self.bind(batch.picture), &[]);
         if let Some(index) = batch.shade {
             let block = &self.batches.blocks.list[index];

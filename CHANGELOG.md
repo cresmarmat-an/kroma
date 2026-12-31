@@ -52,6 +52,12 @@ Apps made with 0.1.1 keep building.
   them.
 - Enter goes on breaking lines in a `text_area` while it is held.
 
+### Faster
+
+- Large areas of one color, such as the background of a window, take much less work to paint. Where
+  there is no graphics card, a 1440 by 900 window that scrolls code went from 127 to 180 pictures a
+  second here.
+
 ### Fixed
 
 - `Ui::margin` did nothing when the theme gives all windows a padding of its own.

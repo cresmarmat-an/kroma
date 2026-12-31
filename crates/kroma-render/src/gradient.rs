@@ -82,6 +82,11 @@ impl Paint {
         self.course > STRAIGHT
     }
 
+    /// Whether every pixel gets the same color.
+    pub fn is_solid(&self) -> bool {
+        self.course == SOLID
+    }
+
     fn solid(color: Color) -> Self {
         Self {
             from: channels(color),

@@ -1,4 +1,4 @@
-//! The GPU program that draws everything, in a small and a full version.
+//! The GPU program that draws everything, in versions that can do more or less.
 
 use std::collections::HashMap;
 
@@ -17,15 +17,33 @@ pub(crate) struct Pipeline {
     pub sampler: wgpu::Sampler,
 }
 
-/// Whether a version can draw everything, and how it mixes that with what is there.
-pub(crate) type Version = (bool, Blend);
+/// How much a version of the program can do. What can do less is faster, and is ready sooner.
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
+pub(crate) enum Detail {
+    /// One color for every pixel, and no edges.
+    Flat,
+    /// Upright boxes, shadows, letters and pictures.
+    #[default]
+    Plain,
+    /// Everything.
+    Rich,
+}
 
+/// What a version can draw, and how it mixes that with what is there.
+pub(crate) type Version = (Detail, Blend);
+
+const FLAT: &str = concat!(
+    include_str!("shader/shared.wgsl"),
+    include_str!("shader/flat.wgsl")
+);
 const PLAIN: &str = concat!(
     include_str!("shader/shared.wgsl"),
+    include_str!("shader/looks.wgsl"),
     include_str!("shader/plain.wgsl")
 );
 const RICH: &str = concat!(
     include_str!("shader/shared.wgsl"),
+    include_str!("shader/looks.wgsl"),
     include_str!("shader/rich.wgsl")
 );
 
@@ -86,11 +104,15 @@ impl Pipeline {
 
     /// Gets a version ready.
     pub fn prepare(&mut self, device: &wgpu::Device, version: Version) {
-        let (rich, blend) = version;
+        let (detail, blend) = version;
         if version == Version::default() || self.others.contains_key(&version) {
             return;
         }
-        let source = if rich { RICH } else { PLAIN };
+        let source = match detail {
+            Detail::Flat => FLAT,
+            Detail::Plain => PLAIN,
+            Detail::Rich => RICH,
+        };
         let made = own(device, source, &self.layout, self.format, blend);
         self.others.insert(version, made);
     }
