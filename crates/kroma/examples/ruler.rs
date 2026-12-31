@@ -174,13 +174,14 @@ fn grip(ui: &mut Ui, ruler: &mut Ruler) {
     ui.window(window, &mut ruler.on, |ui| {
         ui.margin(0.0);
         ruler.screen = ui.screen();
-        ruler.place = ui.window_position().unwrap_or(ruler.place);
+        let place = ui.window_position();
+        ruler.place = place.unwrap_or(ruler.place);
         let form = grip_form();
         let control = ui
             .custom(Role::Button, "Move the ruler, or put it aside")
             .size(GRIP_SIDE, GRIP_SIDE)
             .movable();
-        let is_dragged = control.moved() != Point::default();
+        let moved = control.moved();
         if control.clicked() {
             ruler.rests = !ruler.rests;
         }
@@ -189,7 +190,10 @@ fn grip(ui: &mut Ui, ruler: &mut Ruler) {
         control
             .draw(move |paint: &mut Painter, state: &State| draw_grip(paint, &drawn, state, rests))
             .form(form);
-        if is_dragged {
+        if place.is_none() {
+            // Wayland doesn't say where the grip is, so there it pulls the ruler from afar.
+            ruler.place.y += moved.y;
+        } else if moved != Point::default() {
             ui.start_window_drag();
         }
     });

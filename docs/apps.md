@@ -3,7 +3,8 @@
 What most apps need besides buttons. The [`seedbook` example](../crates/kroma/examples/seedbook) uses
 nearly all of it in one small app.
 
-Parts marked with **0.1.1** are new in that version.
+Parts marked with **0.1.1** are new in that version. **Next version** means that they are on the main
+branch, and in no version yet.
 
 ## Keep your data
 
@@ -44,6 +45,9 @@ ui.menu_bar(|ui| {
 ```
 
 On a Mac, Ctrl means Command.
+
+A shortcut counts once, however long its keys are held. **Next version:** for small steps, such as
+zooming, `ui.repeating_shortcut("Ctrl+Plus")` counts again and again.
 
 **0.1.1:** `ui.modifiers()` says which keys are held, as for a click with Shift:
 
@@ -228,6 +232,109 @@ kroma::app("Notes").decorations(false).run(|ui| {
 **0.1.1:** `ui.window_handle()` is for packages that show a web page or a video in a window that
 exists already, and for dialogs that should lie on top of it. `area()` on a control says where they
 belong. Kroma draws below what they show. No such package has been tried with it yet.
+
+## More windows
+
+**Next version:** `ui.window` opens another window for as long as a variable of yours is true. When
+someone closes it, the variable becomes false. It uses the same data as everything around it:
+
+```rust
+kroma::run("Player", move |ui| {
+    if ui.button("Equalizer").clicked() {
+        is_open = true;
+    }
+    ui.window("Equalizer", &mut is_open, |ui| {
+        ui.slider("Bass", &mut bass, 0.0..=1.0);
+    });
+})
+```
+
+Dialogs, shortcuts, `ui.close_asked()`, `ui.window_handle()` and the rest belong to the window they
+are asked in. Closing the window that the app starts with ends the app.
+
+For more than a title, give it a `Window`:
+
+```rust
+let palette = Window::new("Colors")
+    .size(180.0, 420.0)
+    .position(40.0, 120.0)
+    .on_top(true)
+    .in_taskbar(false)
+    .focused(false);
+ui.window(palette, &mut is_open, |ui| { ... });
+```
+
+`App::window` does the same for the first window: `.window(|window| window.on_top(true))`.
+
+| You want | On the `Window` | While it is open |
+| --- | --- | --- |
+| A place on the screen | `.position(x, y)`, `.on(&screen)` | `ui.set_window_position(&screen, x, y)` |
+| A size | `.size(w, h)`, `.min_size(w, h)`, `.resizable(false)` | `ui.set_window_size(w, h)` |
+| To cover a whole screen | `.covers(&screen)` | `ui.set_full_screen(true)` |
+| It in front of all others | `.on_top(true)` | `ui.set_on_top(true)` |
+| It to open without taking the keyboard | `.focused(false)` | `ui.focus_window()` takes it |
+| No entry in the task bar | `.in_taskbar(false)` | change the `Window` |
+| No frame, or no shadow around it | `.decorations(false)`, `.shadow(false)` | change the `Window` |
+| It to hide and come back | `.visible(false)` | `ui.set_window_visible(true)` |
+| What is behind it to show | `.transparent(true)` | |
+| Clicks to go through all of it | `.click_through(true)` | `ui.set_click_through(true)` |
+| Clicks to go through where nothing is drawn | `.click_through_gaps(true)` | `ui.set_click_through_gaps(true)` |
+| To drag it by anything in it | | `ui.start_window_drag()`, or `.moves_window()` on a row |
+
+What you change on the `Window` reaches it while it is open too. What you leave as it was stays as
+the user has it, so a window that they moved doesn't jump back.
+
+`ui.screens()` lists the screens, the main one first. Places and sizes are in logical pixels from the
+corner of a screen, so they mean the same on screens with different scaling.
+
+### Windows of any form
+
+A see-through window without a frame has the form of what you draw in it:
+
+```rust
+let puck = Window::new("Puck")
+    .size(120.0, 120.0)
+    .decorations(false)
+    .transparent(true)
+    .click_through_gaps(true)
+    .on_top(true);
+ui.window(puck, &mut is_open, |ui| {
+    ui.margin(0.0);
+    ui.custom(Role::Button, "Puck").size(120.0, 120.0).draw(puck_look);
+});
+```
+
+`Painter::shadow_of` draws the shadow of such a form. The
+[`ruler` example](../crates/kroma/examples/ruler.rs) has a layer over the whole screen that no click
+stops at, and a grip of wood that moves it.
+
+Not every computer can show what is behind a window. `ui.is_see_through()` says whether it worked. A
+layer over the whole screen should ask that and close itself, or it covers everything:
+
+```rust
+if !ui.is_see_through() {
+    ui.close_window();
+    return;
+}
+```
+
+### What each system can do
+
+| | Windows | Linux with X11 | Linux with Wayland | macOS |
+| --- | --- | --- | --- | --- |
+| More windows, hiding, sizes | Yes | Yes | Yes | Yes |
+| Placing a window, and asking where it is | Yes | Yes | No, the desktop does it | Yes |
+| Covering a screen | Yes | Yes | Yes | Yes, but not the menu bar |
+| See-through | Yes, with Direct3D 12 | If the desktop has a compositor | Yes | Yes |
+| On top | Yes | Yes | No | Yes |
+| No entry in the task bar | Yes | Yes | No | The Dock shows apps, not windows |
+| Opening without taking the keyboard | Yes | Yes | The desktop decides | Yes |
+| Clicks through all of it | Yes | Yes | Yes | Yes |
+| Clicks through where nothing is drawn | Yes | Yes | No, it takes every click | Yes |
+| The shadow around it | As you say | The desktop decides | The desktop decides | As you say |
+
+What a system can't do has no effect there, and the app goes on. On phones an app has one window, so
+the variable becomes false at once.
 
 ## Test it
 

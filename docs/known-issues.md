@@ -7,7 +7,7 @@ here, please [open an issue](https://github.com/cresmarmat-an/kroma/issues).
 
 | What | Until it works |
 | --- | --- |
-| An app has one window | Use dialogs, tabs or panels |
+| An app has one window in 0.1.1. The next version has [more](apps.md#more-windows) | Use dialogs, tabs or panels |
 | No dialogs of the system for opening and saving files | Add the [`rfd`](https://crates.io/crates/rfd) package. [How to](apps.md#open-and-save-files) |
 | A text area with more than about 20,000 lines takes a second or longer to open | Show a part of it, or read it line by line into a list |
 | Text in a field has one font and one size. Only its [colors](looks.md#text-with-several-looks) can differ | |
@@ -15,12 +15,14 @@ here, please [open an issue](https://github.com/cresmarmat-an/kroma/issues).
 | Dragging one thing onto another works with a mouse, not with a finger or the keyboard | Offer a menu too |
 | Text can be shown from right to left, but the rest of the window doesn't turn around | |
 | A list taller than about 16 million pixels scrolls in small jumps | Show a part of it, or let people search |
-| No shadows under free shapes, no 3D views | [Shaders](looks.md#bring-your-own-shader) can do some of it |
+| No 3D views, and in 0.1.1 no shadows under free shapes | [Shaders](looks.md#bring-your-own-shader) can do some of it |
 | Pictures are PNG and JPEG files | Turn others into pixels yourself, and use `Image::from_rgba` |
 
 ## Windows
 
-Nothing special is known.
+- **See-through windows** need Direct3D 12, which nearly every PC with Windows 10 or 11 has. On one
+  that draws with OpenGL, such a window gets an ordinary background, and `ui.is_see_through()` says
+  so.
 
 A program that you download may get a warning from Windows, because it isn't signed. That is the
 same for every program without a certificate, whatever it is made with.
@@ -34,6 +36,9 @@ same for every program without a certificate, whatever it is made with.
   It never happened here in hundreds of tries with the same version, and a memory checker found
   nothing, so the cause isn't proven. Apps weren't affected: they have only one connection anyway.
   Every change to Kroma now draws these pictures 20 times on the same kind of computer.
+- **Windows on Wayland** can't be placed, kept on top or left out of the task bar, and can't say
+  where they are, because Wayland lets no program do that. With X11 all of it works. The
+  rest was tried on one Wayland desktop, Weston. The [table](apps.md#what-each-system-can-do) has the details.
 - **The title bar on GNOME with Wayland** comes from Kroma's window library, because GNOME leaves it
   to the app. It may look a little different from the ones beside it.
 - **Pictures from the clipboard on Wayland** come through the bridge that Wayland has for older
@@ -50,8 +55,8 @@ same for every program without a certificate, whatever it is made with.
 - Intel chips aren't proven yet. Kroma builds for them, and the tests that don't draw pass. The one
   Intel Mac at hand, a virtual one from GitHub, stops answering when the drawing tests start.
 - An app isn't packed into an `.app` for you.
-- Pasting pictures and title bars of your own are built and checked, but nobody has tried them by
-  hand on a Mac yet.
+- Pasting pictures, title bars of your own, and more than one window are built and checked, but
+  nobody has tried them by hand on a Mac yet.
 
 ## Android (preview)
 

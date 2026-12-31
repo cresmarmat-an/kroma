@@ -89,6 +89,7 @@ cargo run --release --example leadline
 | `looks` | One music player that is drawn in three ways |
 | `fonts` | A sheet that shows every font on your computer |
 | `seedbook` | A small app with a file, menus and a table, made only from ready controls |
+| `ruler` | A reading ruler that lies over all other programs, made of three windows |
 | `settings` | A plain form |
 | `counter` | The app from above |
 
@@ -113,7 +114,9 @@ animation, shortcuts, dropped files and your own shaders.
 styles, text that can be selected, pasted pictures, colored code, and title bars of your own. The
 [changelog](CHANGELOG.md) has the details.
 
-**Not ready:** more than one window, file dialogs, 3D views and the web. [Known issues](docs/known-issues.md)
+**Coming in the next version:** more than one window, see-through windows and windows of any form.
+
+**Not ready:** file dialogs, 3D views and the web. [Known issues](docs/known-issues.md)
 has the whole list, and what to do instead.
 
 **What you can count on:** versions that start with 0.1 only add and fix things, so your app
