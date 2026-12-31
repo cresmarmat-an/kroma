@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use kroma::testing::{Screenshot, TestError, Tester};
 use kroma::{
-    Area, BLACK, Color, Fill, Image, Painter, Path, Point, Role, State, Stroke, Style, WHITE, rgb,
+    Area, BLACK, Color, Fill, Image, Painter, Path, Point, Role, Shadow, State, Stroke, Style,
+    WHITE, rgb,
 };
 
 const RED: Color = rgb(0xff0000);
@@ -332,5 +333,28 @@ fn a_page_with_too_many_shapes_is_drawn_in_rounds() -> Result<(), TestError> {
     }
     // The last shape lies over all others.
     check(&picture, &[(1, 990, BLUE)]);
+    Ok(())
+}
+
+#[test]
+fn a_shape_of_any_form_has_the_same_shadow_as_a_box() -> Result<(), TestError> {
+    let area = Area::new(30.0, 25.0, 40.0, 40.0);
+    let shadow = Shadow {
+        color: WHITE,
+        drop: 5.0,
+        blur: 16.0,
+    };
+    let boxed = draw(move |paint| paint.shadow(area, 0.0, shadow))?;
+    let free = draw(move |paint| paint.shadow_of(&Path::rounded(area, [0.0; 4]), shadow))?;
+    for y in 0..SIDE as u32 {
+        for x in 0..SIDE as u32 {
+            let shade = |picture: &Screenshot| picture.pixel(x, y).map_or(0, |pixel| pixel[0]);
+            let (wanted, found) = (shade(&boxed), shade(&free));
+            assert!(
+                wanted.abs_diff(found) <= 8,
+                "({x}, {y}) is {found} and not {wanted}"
+            );
+        }
+    }
     Ok(())
 }

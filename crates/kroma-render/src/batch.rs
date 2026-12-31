@@ -6,14 +6,14 @@ use kroma_core::color::{CLEAR, Color};
 use kroma_core::fill::Fill;
 use kroma_core::geometry::{Area, Point};
 use kroma_core::paint::{Drawing, Primitive, Shape};
-use kroma_core::path::{Path, Stroke};
+use kroma_core::path::Path;
 use kroma_core::shader::{Inputs, Shader};
 use kroma_core::style::Blend;
 use kroma_core::text::{ShapedText, TextEngine};
 
 use crate::atlas::{Atlas, Full, GlyphKey, SHIFTS, Spot};
 use crate::gradient::{Gradients, Paint, channels};
-use crate::mask::Job;
+use crate::mask::{Cover, Job};
 use crate::shades::{Blocks, Shades, program_of};
 use crate::space::Space;
 
@@ -221,8 +221,15 @@ impl Batches {
             Drawing::Path { path, stroke, fill } => {
                 if !fill.is_invisible() {
                     let paint = self.gradients.paint(fill, || path.bounds(), &place.space);
-                    self.mask(path, *stroke, Ink::Paint(paint), &place, tools)?;
+                    let cover = stroke.map_or(Cover::Inside, Cover::Line);
+                    self.mask(path, cover, Ink::Paint(paint), &place, tools)?;
                 }
+            }
+            Drawing::Shadow { path, color, blur } => {
+                let fill = Fill::from(*color);
+                let paint = self.gradients.paint(&fill, || path.bounds(), &place.space);
+                let ink = Ink::Paint(paint);
+                self.mask(path, Cover::Shadow(*blur), ink, &place, tools)?;
             }
             Drawing::Image {
                 image,
@@ -244,7 +251,13 @@ impl Batches {
                 opacity,
             } => {
                 let paint = Paint::picture(place.space.area(*area), *opacity);
-                self.mask(path, None, Ink::Picture(paint, image.id()), &place, tools)?;
+                self.mask(
+                    path,
+                    Cover::Inside,
+                    Ink::Picture(paint, image.id()),
+                    &place,
+                    tools,
+                )?;
             }
             Drawing::Capture { area, reach } => self.capture(*area, *reach, &place),
             Drawing::Shade {
@@ -265,7 +278,7 @@ impl Batches {
                     let paint = Paint::picture(place.space.area(area), *opacity);
                     Ink::Shade(paint, block)
                 };
-                self.mask(path, None, ink, &place, tools)?;
+                self.mask(path, Cover::Inside, ink, &place, tools)?;
             }
         }
         Ok(())
@@ -337,13 +350,13 @@ impl Batches {
     fn mask(
         &mut self,
         path: &Path,
-        stroke: Option<Stroke>,
+        cover: Cover,
         ink: Ink,
         place: &Place,
         tools: &mut Tools,
     ) -> Result<(), Full> {
         let space = &place.space;
-        let job = Job::new(path, stroke, space.zoom, place.visible(), |point| {
+        let job = Job::new(path, cover, space.zoom, place.visible(), |point| {
             space.point(point)
         });
         let Some(job) = job else {

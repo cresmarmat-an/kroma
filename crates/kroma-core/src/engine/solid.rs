@@ -33,7 +33,7 @@ pub(super) fn covers(primitive: &Primitive, at: Point) -> bool {
         Drawing::Cutout { path, opacity, .. } | Drawing::Shade { path, opacity, .. } => {
             *opacity > FAINTEST && path.contains(at)
         }
-        Drawing::Path { .. } | Drawing::Capture { .. } => false,
+        Drawing::Path { .. } | Drawing::Shadow { .. } | Drawing::Capture { .. } => false,
     }
 }
 

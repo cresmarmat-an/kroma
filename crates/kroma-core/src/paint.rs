@@ -45,6 +45,15 @@ pub enum Drawing {
         /// The color or gradient.
         fill: Fill,
     },
+    /// The soft shadow of a shape of any form.
+    Shadow {
+        /// The form.
+        path: Path,
+        /// The color.
+        color: Color,
+        /// How soft the edge is. Never 0.
+        blur: f32,
+    },
     /// Text that is already broken into lines.
     Text {
         /// The letters.
@@ -254,6 +263,27 @@ impl Painter<'_> {
                 Border::default(),
                 shadow.blur,
             );
+        }
+    }
+
+    /**
+        Draws the soft shadow of a shape of any form. Draw it before the shape itself. In a
+        see-through window, this is the shadow that the window's shape has on what is behind it.
+    */
+    pub fn shadow_of(&mut self, path: &Path, shadow: Shadow) {
+        if shadow.color.opacity <= 0.0 {
+            return;
+        }
+        let path = path.clone().moved(0.0, shadow.drop);
+        if shadow.blur > 0.0 {
+            let opacity = shadow.color.opacity * self.opacity;
+            self.push(Drawing::Shadow {
+                path,
+                color: shadow.color.alpha(opacity),
+                blur: shadow.blur,
+            });
+        } else {
+            self.fill(&path, shadow.color);
         }
     }
 
