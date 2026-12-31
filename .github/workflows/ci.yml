@@ -71,7 +71,7 @@ jobs:
         run: |
           tools/open-on-linux.sh target/debug/examples target/pictures \
             counter=F2F3F3 settings=F2F3F3 hopper=2C6A54 looks=2F8C88 weather=FDFCF4 fonts=EFF0EE \
-            playhouse=F4B6C4 seedbook=F2F3F3 leadline=26292B
+            playhouse=F4B6C4 seedbook=F2F3F3 leadline=26292B ruler=F3EFE4
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -137,6 +137,11 @@ jobs:
           $programs = @{ counter = 'F2F3F3'; settings = 'F2F3F3'; hopper = '2C6A54'; looks = '2F8C88'; weather = 'FDFCF4'; fonts = 'EFF0EE'; leadline = '26292B'; playhouse = 'F4B6C4'; seedbook = 'F2F3F3'; 'kroma-check' = '292C2D' }
           ./tools/open-and-picture.ps1 -Programs $programs -From target/release/examples -Into target/pictures
 
+      # Two programs side by side, as nothing but a real screen shows whether they work together.
+      - name: Try what windows can do on a real screen
+        shell: pwsh
+        run: ./tools/try-windows.ps1 -From target/release/examples -Into target/pictures/windows
+
       - name: Open one that loses the graphics driver again and again
         shell: pwsh
         env:
@@ -166,6 +171,7 @@ jobs:
             target/release/examples/weather.exe
             target/release/examples/fonts.exe
             target/release/examples/seedbook.exe
+            target/release/examples/ruler.exe
             target/release/examples/kroma-check.exe
           if-no-files-found: error
 

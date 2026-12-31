@@ -31,6 +31,12 @@ Apps made with 0.1.1 keep building.
 - `Custom::written` tells screen readers what a control says, what is selected and where the caret
   is, so they read along as the caret moves.
 
+### New for drawing
+
+- `Painter::shadow_of` draws the soft shadow of a shape of any form.
+- `ruler` is a new example: a reading ruler that dims the screen around the lines you read. It has
+  a see-through layer that no click stops at, and a wooden grip that is its own window.
+
 ### New for text
 
 - Screen readers now follow the caret and the selection in text fields and text areas, and can move
@@ -39,6 +45,7 @@ Apps made with 0.1.1 keep building.
 
 ### Fixed
 
+- `Ui::margin` did nothing when the theme gives all windows a padding of its own.
 - A window that is to start maximized did not on Linux with X11.
 - `Ui::wake_after` came late while something else in the window moved, and not at all while the
   window was minimized.
