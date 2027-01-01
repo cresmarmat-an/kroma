@@ -74,7 +74,7 @@ impl Engine {
         })
     }
 
-    fn is_read_only(&self, field: &Target) -> bool {
+    pub(super) fn is_read_only(&self, field: &Target) -> bool {
         let shown = self.tree.nodes[field.node].element.field.as_ref();
         shown.is_some_and(|shown| shown.read_only)
     }
@@ -129,9 +129,12 @@ impl Engine {
             Event::Typed(_) | Event::Composing(..) if is_plain_text => {
                 return (false, Some(event));
             }
-            Event::Key { key, .. }
-                if key == Key::Tab || !self.input.uses_key(key, &self.targets) =>
-            {
+            Event::Key { key: Key::Tab, .. } if !self.keeps_tab() => {
+                return (false, Some(event));
+            }
+            Event::Key { key, .. } if !self.input.uses_key(key, &self.targets) => {
+                // Whoever can't use a mouse has to get out again: Escape, and then Tab.
+                self.tab_leaves |= key == Key::Escape;
                 return (false, Some(event));
             }
             Event::Key { down: false, .. } => None,
@@ -150,6 +153,7 @@ impl Engine {
         };
         let edits = edit.is_some();
         if let Some(edit) = edit {
+            self.tab_leaves = false;
             self.wait(field, edit);
         }
         (edits, None)
@@ -227,7 +231,7 @@ impl Engine {
         }
         // Someone who comes with the keyboard mostly wants to type something else.
         let now = now.filter(|now| by_keyboard && self.field(*now).is_some());
-        if let Some(now) = now {
+        if let Some(now) = now.filter(|now| !self.editors.was_told(*now)) {
             self.wait(now, Edit::SelectAll);
         }
         self.blink = Blink::START;
@@ -272,6 +276,7 @@ fn edit_of(key: Key, held: Held) -> Option<Edit> {
             });
         }
         Key::Enter => return Some(Edit::Submit { shift: held.shift }),
+        Key::Tab => return Some(Edit::Indent { back: held.shift }),
         // A space arrives as typed text too.
         _ => return None,
     };

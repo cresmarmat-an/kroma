@@ -6,7 +6,7 @@ use crate::geometry::{Area, Point, Size};
 use crate::id::Id;
 use crate::input::{Event, Key, Pointer};
 use crate::paint::Painter;
-use crate::scroll::{Axis, Pull, Room, Scrolling, Scrolls};
+use crate::scroll::{Axis, HANDLE_CORNER, Pull, Room, Scrolling, Scrolls, across_of};
 use crate::semantics::Value;
 use crate::style::Style;
 
@@ -85,7 +85,8 @@ impl Engine {
         };
         let (tree, resting) = (&self.tree, &self.resting);
         let point_in = |id: Id, point: Point| {
-            let index = tree.nodes.iter().position(|node| node.id == id);
+            let scrolls_as = |node: &Node| node.scrolls().any(|own| own == id);
+            let index = tree.nodes.iter().position(scrolls_as);
             let place = index.and_then(|index| resting.get(index));
             place.map_or(point, |place| place.transform.undo(point))
         };
@@ -171,7 +172,8 @@ impl Engine {
         while let Some(index) = next {
             let node = &self.tree.nodes[index];
             if node.element.scrolling.is_some() && shows(index) {
-                found.push((node.id, self.resting[index].transform.undo(position)));
+                let point = self.resting[index].transform.undo(position);
+                found.extend(node.scrolls().map(|id| (id, point)));
             }
             next = node.parent;
         }
@@ -217,11 +219,7 @@ impl Engine {
 pub(super) fn room(tree: &Tree, areas: &[Area], index: usize, scrolling: &Scrolling) -> Room {
     let node = &tree.nodes[index];
     let view = areas[index];
-    let padding = node
-        .element
-        .style
-        .padding
-        .unwrap_or(node.element.layout.padding);
+    let padding = node.padding();
     let own = match scrolling.axis {
         Axis::Across => padding.horizontal() - view.width,
         Axis::Down => padding.vertical() - view.height,
@@ -239,6 +237,18 @@ pub(super) fn room(tree: &Tree, areas: &[Area], index: usize, scrolling: &Scroll
         view,
         most: end,
         follows_end: scrolling.follows_end,
+        corner: 0.0,
+    }
+}
+
+/// How far a text with lines of this length sticks out to the right of its field.
+pub(super) fn room_across(node: &Node, view: Area, length: f32) -> Room {
+    Room {
+        axis: Axis::Across,
+        view,
+        most: (length + node.padding().horizontal() - view.width).max(0.0),
+        follows_end: false,
+        corner: HANDLE_CORNER,
     }
 }
 
@@ -247,25 +257,36 @@ pub(super) fn offset(scrolls: &Scrolls, node: &Node, scale: f32) -> Point {
     let Some(scrolling) = &node.element.scrolling else {
         return Point::default();
     };
-    let distance = (scrolls.position(node.id) * scale).round() / scale;
-    scrolling.axis.point(distance)
+    let distance = |id| (scrolls.position(id) * scale).round() / scale;
+    let along = scrolling.axis.point(distance(node.id));
+    if node.has_long_lines() {
+        Point::new(distance(across_of(node.id)), along.y)
+    } else {
+        along
+    }
 }
 
-/// Draws the handle of a scrolling element, if there is more than fits.
-pub(super) fn draw_handle(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
-    let (Some(scrolling), Some((area, near))) = (&node.element.scrolling, scrolls.handle(node.id))
+/// Draws the handles of a scrolling element, if there is more than fits.
+pub(super) fn draw_handles(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
+    for id in node.scrolls() {
+        draw_handle(scrolls, node, id, paint);
+    }
+}
+
+fn draw_handle(scrolls: &Scrolls, node: &Node, id: Id, paint: &mut Painter) {
+    let (Some(scrolling), Some((area, near))) = (&node.element.scrolling, scrolls.handle(id))
     else {
         return;
     };
     let theme = &node.theme;
     let default = Style::new().fill(theme.text_quiet.alpha(0.55));
-    let held = scrolls.holds_handle(node.id);
+    let held = scrolls.holds_handle(id);
     let style = theme.style_of("scroll_bar").over(default).resolve(
         near,
         if held { 1.0 } else { 0.0 },
         false,
     );
-    let most = scrolls.room(node.id).map_or(0.0, |room| room.most);
+    let most = scrolls.room(id).map_or(0.0, |room| room.most);
     let state = State {
         area,
         padding: crate::geometry::Insets::default(),
@@ -278,7 +299,7 @@ pub(super) fn draw_handle(scrolls: &Scrolls, node: &Node, paint: &mut Painter) {
         disabled: false,
         on: false,
         value: Some(Value {
-            now: scrolls.position(node.id),
+            now: scrolls.position(id),
             min: 0.0,
             max: most,
         }),

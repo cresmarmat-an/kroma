@@ -15,7 +15,7 @@ use crate::look::{Look, panel_look};
 use crate::path::Path;
 use crate::popup::Popup;
 use crate::rich::{Highlighter, Part, Rich};
-use crate::scroll::Scrolling;
+use crate::scroll::{Scrolling, across_of};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::TextSpec;
@@ -154,6 +154,8 @@ pub(crate) struct Node {
     pub theme: Rc<Theme>,
     /// The index just past the last element inside this one.
     pub end: usize,
+    /// Room for the numbers of its lines, beside the padding on the left. The layout finds it out.
+    pub gutter: f32,
 }
 
 impl Node {
@@ -228,10 +230,25 @@ impl Node {
 
     /// The space inside its edges.
     pub fn padding(&self) -> Insets {
-        self.element
-            .style
-            .padding
-            .unwrap_or(self.element.layout.padding)
+        let given = self.element.style.padding;
+        let given = given.unwrap_or(self.element.layout.padding);
+        Insets {
+            left: given.left + self.gutter,
+            ..given
+        }
+    }
+
+    /// Whether it is a text that scrolls across too, because its lines go on to the right.
+    pub fn has_long_lines(&self) -> bool {
+        let field = self.element.field.as_ref();
+        field.is_some_and(|field| field.long_lines)
+    }
+
+    /// What the scrolling of this element is known by, for each way it scrolls.
+    pub fn scrolls(&self) -> impl Iterator<Item = Id> {
+        let down = self.element.scrolling.as_ref().map(|_| self.id);
+        let across = self.has_long_lines().then(|| across_of(self.id));
+        down.into_iter().chain(across)
     }
 
     /// What a text field shows, in its own font.
@@ -303,6 +320,7 @@ impl Tree {
             element,
             theme,
             end: index + 1,
+            gutter: 0.0,
         });
         self.open.push(Open {
             node: index,

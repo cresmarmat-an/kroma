@@ -578,6 +578,9 @@ impl Painter<'_> {
                 }
             }
         };
+        if field.shown.numbers {
+            self.numbers(field, state, inside, room);
+        }
         self.clipped(room, 0.0, |paint| paint.rows(field, state, inside, room));
     }
 
@@ -587,7 +590,7 @@ impl Painter<'_> {
             text: shown.text.clone(),
             ..self.font.clone()
         };
-        let width = shown.many_lines.then_some(inside.width);
+        let width = shown.longest_row(inside.width);
         let page = self.cache.page(self.engine, &spec, width);
         let left = inside.x - field.moved.x;
         let top = if shown.many_lines {
@@ -611,14 +614,8 @@ impl Painter<'_> {
         }
         // A long line has several rows, but its colors are only asked for once.
         let mut colors = (usize::MAX, Vec::new());
-        let first = page
-            .rows
-            .partition_point(|row| top + row.top + row.height < room.y);
-        for row in &page.rows[first..] {
+        for row in page.rows_between(room.y - top, room.bottom() - top) {
             let y = self.whole(top + row.top);
-            if y > room.bottom() {
-                break;
-            }
             if let Some(highlighter) = field.highlighter.filter(|_| colors.0 != row.number) {
                 let line = shown.text.get(row.paragraph()).unwrap_or_default();
                 colors = (row.number, highlighter.colors(row.number, line));
@@ -635,6 +632,40 @@ impl Painter<'_> {
             };
             self.rect(place, state.style.text);
         }
+    }
+
+    /// Writes the numbers of the lines that show, to the left of them.
+    fn numbers(&mut self, field: &Field, state: &State, inside: Area, room: Area) {
+        let shown = field.shown;
+        let spec = TextSpec {
+            text: shown.text.clone(),
+            ..self.font.clone()
+        };
+        let width = shown.longest_row(inside.width);
+        let page = self.cache.page(self.engine, &spec, width);
+        let top = inside.y - field.moved.y;
+        let right = inside.x - self.font.size * NUMBER_GAP;
+        let typed_in = field.edited.then(|| page.row(shown.caret).number);
+        let beside = Area::new(state.area.x, room.y, inside.x - state.area.x, room.height);
+        self.clipped(beside, 0.0, |paint| {
+            let rows = page.rows_between(room.y - top, room.bottom() - top);
+            for row in rows.iter().filter(|row| row.starts_line()) {
+                let number = (row.number + 1).to_string();
+                let length = paint.text_size(&number).width;
+                let place = Area {
+                    x: paint.whole(right - length),
+                    y: paint.whole(top + row.top),
+                    width: length,
+                    height: row.height,
+                };
+                let color = if typed_in == Some(row.number) {
+                    state.style.text
+                } else {
+                    state.theme.text_quiet
+                };
+                paint.text_at(place, &number, color, TextPlace::Start);
+            }
+        });
     }
 
     /// Writes one row of a text field, on top of what is selected in it.
@@ -937,6 +968,8 @@ const BLUR_REACH: f32 = 2.0;
 
 /// Width of the caret in a text field, in logical pixels.
 pub(crate) const CARET_WIDTH: f32 = 1.5;
+/// Space between the number of a line and the line, for letters one pixel high.
+pub(crate) const NUMBER_GAP: f32 = 1.25;
 /// How much of the theme's accent lies over selected text.
 pub(crate) const SELECTION_OPACITY: f32 = 0.3;
 /// The ring around a link among other words stays between the letters and their neighbors.

@@ -35,7 +35,8 @@ impl Axis {
         }
     }
 
-    fn span(self, area: Area) -> (f32, f32) {
+    /// Where an area starts and ends along this axis.
+    pub(crate) fn span(self, area: Area) -> (f32, f32) {
         match self {
             Self::Across => (area.x, area.right()),
             Self::Down => (area.y, area.bottom()),
@@ -68,6 +69,20 @@ impl Scrolling {
     }
 }
 
+/// What an app or a caret wants to see of something that scrolls.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Want {
+    /// A stretch of the content along its axis, in logical pixels from where it starts.
+    Stretch(f32, f32),
+    /// This far from the start, across and down.
+    Place(Point),
+}
+
+/// The other way in which a text with long lines scrolls, as if it were an element of its own.
+pub(crate) fn across_of(id: Id) -> Id {
+    id.child("across")
+}
+
 /// An element that scrolls, as the last layout left it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Room {
@@ -77,6 +92,8 @@ pub(crate) struct Room {
     /// How far its content sticks out past the end.
     pub most: f32,
     pub follows_end: bool,
+    /// What the handle leaves free at its end, for one that goes the other way.
+    pub corner: f32,
 }
 
 /// The handle never gets shorter than this, or nobody could grab it.
@@ -84,6 +101,8 @@ const SHORTEST_HANDLE: f32 = 28.0;
 /// Space around the handle.
 const HANDLE_MARGIN: f32 = 2.0;
 const HANDLE_WIDTH: f32 = 6.0;
+/// What two handles of one element leave free where they would meet.
+pub(crate) const HANDLE_CORNER: f32 = HANDLE_WIDTH + HANDLE_MARGIN;
 /// The mouse can grab the handle from this far away from the edge.
 const GRAB_WIDTH: f32 = 14.0;
 
@@ -162,7 +181,7 @@ impl Scroll {
             return None;
         }
         let (start, end) = axis.span(view);
-        let track = (end - start - HANDLE_MARGIN * 2.0).max(0.0);
+        let track = self.track();
         let length = (track * (end - start) / (end - start + most))
             .max(SHORTEST_HANDLE)
             .min(track);
@@ -174,14 +193,19 @@ impl Scroll {
         })
     }
 
+    /// How long the way of the handle is, with the handle.
+    fn track(&self) -> f32 {
+        let (start, end) = self.room.axis.span(self.room.view);
+        (end - start - HANDLE_MARGIN * 2.0 - self.room.corner).max(0.0)
+    }
+
     /// How far the content moves when the handle moves by one pixel.
     fn pixels_per_handle_pixel(&self) -> f32 {
-        let (start, end) = self.room.axis.span(self.room.view);
         let length = self.handle().map_or(0.0, |handle| {
             let (start, end) = self.room.axis.span(handle);
             end - start
         });
-        self.room.most / (end - start - HANDLE_MARGIN * 2.0 - length).max(1.0)
+        self.room.most / (self.track() - length).max(1.0)
     }
 
     fn advance(&mut self, seconds: f32, duration: f32) -> bool {
@@ -309,23 +333,31 @@ impl Scrolls {
         and a touchpad is already smooth. Returns whether anything moved.
     */
     pub fn scroll(&mut self, inside_out: &[Id], distance: Point, smooth: bool) -> bool {
-        for id in inside_out {
-            let Some(scroll) = self.entries.get_mut(id) else {
-                continue;
-            };
-            let along = scroll.room.axis.of(distance);
-            if along == 0.0 || !scroll.has_room(along) {
-                continue;
+        for &id in inside_out {
+            if self.scroll_one(id, distance, smooth) {
+                // A touchpad moves a text with long lines both ways at once.
+                self.scroll_one(across_of(id), distance, smooth);
+                return true;
             }
-            if smooth {
-                scroll.speed = 0.0;
-                scroll.jump(scroll.goal + along);
-            } else {
-                scroll.glide(scroll.goal + along);
-            }
-            return true;
         }
         false
+    }
+
+    fn scroll_one(&mut self, id: Id, distance: Point, smooth: bool) -> bool {
+        let Some(scroll) = self.entries.get_mut(&id) else {
+            return false;
+        };
+        let along = scroll.room.axis.of(distance);
+        if along == 0.0 || !scroll.has_room(along) {
+            return false;
+        }
+        if smooth {
+            scroll.speed = 0.0;
+            scroll.jump(scroll.goal + along);
+        } else {
+            scroll.glide(scroll.goal + along);
+        }
+        true
     }
 
     /// Scrolls so that an area of the layout shows. Returns whether anything moved.
@@ -356,6 +388,14 @@ impl Scrolls {
         let goal = goal.clamp(0.0, scroll.room.most);
         if goal != scroll.goal {
             scroll.glide(goal);
+        }
+    }
+
+    /// Goes to a place at once, as far as there is one.
+    pub fn jump(&mut self, id: Id, distance: f32) {
+        if let Some(scroll) = self.entries.get_mut(&id) {
+            scroll.speed = 0.0;
+            scroll.jump(distance);
         }
     }
 
@@ -575,6 +615,7 @@ mod tests {
             view: Area::new(0.0, 0.0, 100.0, 200.0),
             most,
             follows_end: false,
+            corner: 0.0,
         }
     }
 

@@ -2,11 +2,12 @@
 
 use std::rc::Rc;
 
-use super::{Edit, Editor, Manner, Outcome, Page, Shown};
+use super::{Caret, Edit, Editor, Manner, Outcome, Page, Shown};
 use crate::geometry::Point;
 use crate::hash::FastMap;
 use crate::id::Id;
 use crate::text::TextSpec;
+use crate::typing::Selection;
 
 #[derive(Default)]
 struct Field {
@@ -27,6 +28,10 @@ struct Field {
     enter_sends: bool,
     /// Whether the app wants the text to stay as it is, as long as it keeps saying so.
     read_only: bool,
+    /// Whether the app wants its own changes to be undone too, as long as it keeps saying so.
+    undoable: bool,
+    /// Whether the app selected what is selected, and nothing happened in the field since.
+    told: bool,
     /// Whether this frame describes the field.
     described: bool,
 }
@@ -43,7 +48,9 @@ pub(crate) struct Editors {
 
 impl Editors {
     pub fn wait(&mut self, id: Id, edit: Edit) {
-        self.fields.entry(id).or_default().editor.wait(edit);
+        let field = self.fields.entry(id).or_default();
+        field.told = false;
+        field.editor.wait(edit);
     }
 
     pub fn draft(&self, id: Id) -> Option<&str> {
@@ -68,6 +75,25 @@ impl Editors {
     /// Keeps a text as it is, until the app's code runs again.
     pub fn protect(&mut self, id: Id, read_only: bool) {
         self.fields.entry(id).or_default().read_only = read_only;
+    }
+
+    /// Lets the user take back changes by the app, until the app's code runs again.
+    pub fn keep_undo(&mut self, id: Id, undoable: bool) {
+        self.fields.entry(id).or_default().undoable = undoable;
+    }
+
+    /// Selects something for the app, and says what is selected then: the anchor, and the caret.
+    pub fn select(&mut self, id: Id, part: Selection) -> (usize, Caret) {
+        let field = self.fields.entry(id).or_default();
+        field.editor.select(part);
+        field.told = true;
+        field.follows = true;
+        field.editor.selection()
+    }
+
+    /// Whether what is selected in a field is what the app selected last.
+    pub fn was_told(&self, id: Id) -> bool {
+        self.fields.get(&id).is_some_and(|field| field.told)
     }
 
     pub fn rest(&mut self, id: Id) {
@@ -115,6 +141,7 @@ impl Editors {
         let manner = Manner {
             enter_sends: std::mem::take(&mut field.enter_sends),
             read_only: manner.read_only || std::mem::take(&mut field.read_only),
+            undoable: std::mem::take(&mut field.undoable),
             ..manner
         };
         let font = field.font.clone().unwrap_or(font);
@@ -174,7 +201,7 @@ impl Editors {
         field.moved
     }
 
-    /// Notes where a text with many lines is drawn, and how wide its lines may get.
+    /// Notes where a text with many lines is drawn, and how long its rows may get.
     pub fn place_page(&mut self, id: Id, font: &TextSpec, start: Point, width: f32) {
         let field = self.fields.entry(id).or_default();
         field.start = start;

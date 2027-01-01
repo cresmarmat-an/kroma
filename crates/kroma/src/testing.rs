@@ -100,6 +100,8 @@ pub struct Tester {
     tip: Option<(Id, Duration)>,
     /// Whether another thread has news.
     woken: Arc<AtomicBool>,
+    /// Which keys are down for everything that follows.
+    held: Held,
 }
 
 const FIRST_VIEWPORT: Viewport = Viewport {
@@ -124,6 +126,7 @@ impl Tester {
             offscreen: None,
             tip: None,
             woken: Arc::default(),
+            held: Held::default(),
         };
         let woken = tester.woken.clone();
         let wake = move || woken.store(true, Ordering::Relaxed);
@@ -290,11 +293,11 @@ impl Tester {
 
     /// Holds keys such as Shift down until the next call. [`Modifiers::NONE`] lets go of them.
     pub fn hold(&mut self, modifiers: Modifiers) {
-        let held = Held {
+        self.held = Held {
             shift: modifiers.shift,
             word: modifiers.command,
         };
-        self.send(&[Event::Held(held), Event::Modifiers(modifiers)]);
+        self.send(&[Event::Held(self.held), Event::Modifiers(modifiers)]);
     }
 
     /// Drags something with the middle mouse button, in logical pixels.
@@ -319,13 +322,10 @@ impl Tester {
         Ok(())
     }
 
-    /// Presses and lets go of a key.
+    /// Presses and lets go of a key, together with the keys that are on [`hold`](Self::hold).
     pub fn key(&mut self, key: Key) {
-        self.send(&[true, false].map(|down| Event::Key {
-            key,
-            down,
-            held: Held::default(),
-        }));
+        let held = self.held;
+        self.send(&[true, false].map(|down| Event::Key { key, down, held }));
     }
 
     /**

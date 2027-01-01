@@ -51,15 +51,22 @@ Apps made with 0.1.1 keep building.
 - Screen readers now follow the caret and the selection in text fields and text areas, and can move
   them.
 - Enter goes on breaking lines in a `text_area` while it is held.
+- A `text_area` can show line numbers, indent with Tab, and keep long lines on one line, with
+  `line_numbers`, `takes_tab` and `wrap`. See [Text with several looks](docs/looks.md#text-with-several-looks).
+- `undoable` lets Ctrl+Z take back what your code changes in a text too.
+- `selection`, `select`, `scroll_position` and `scroll_to` read and set the place in a text.
 
 ### Faster
 
 - Large areas of one color, such as the background of a window, take much less work to paint. Where
   there is no graphics card, a 1440 by 900 window that scrolls code went from 127 to 180 pictures a
   second here.
+- Long texts in a `text_area` are compared less often. One with 50,000 lines scrolls from 68 up to
+  117 pictures a second here, without a graphics card.
 
 ### Fixed
 
+- `Tester::key` ignored the keys that were on `Tester::hold`.
 - `Ui::margin` did nothing when the theme gives all windows a padding of its own.
 - A window that is to start maximized did not on Linux with X11.
 - `Ui::wake_after` came late while something else in the window moved, and not at all while the

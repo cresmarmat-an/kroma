@@ -30,7 +30,9 @@ impl Engine {
         let focus = self.input.focus();
         let target = self.targets.iter().find(|target| Some(target.id) == focus);
         !self.tab_leaves
-            && target.is_some_and(|target| self.tree.nodes[target.node].element.takes_tab)
+            && target.is_some_and(|target| {
+                self.tree.nodes[target.node].element.takes_tab && !self.is_read_only(target)
+            })
     }
 
     /**

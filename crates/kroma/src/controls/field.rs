@@ -6,13 +6,14 @@ use std::rc::Rc;
 use kroma_core::builder::ElementRef;
 use kroma_core::edit::Shown;
 use kroma_core::element::Element;
-use kroma_core::geometry::Size;
+use kroma_core::geometry::{Point, Size};
 use kroma_core::input::Sense;
 use kroma_core::layout::BoxLayout;
 use kroma_core::look::FieldLook;
 use kroma_core::scroll::{Axis, Scrolling};
 use kroma_core::semantics::Role;
 use kroma_core::style::Style;
+use kroma_core::typing::Selection;
 
 use super::Response;
 use super::button::DISABLED_OPACITY;
@@ -44,7 +45,10 @@ impl<'b> Ui<'_, 'b> {
         Adds a field for text with many lines. Long lines go on below, and it scrolls when the
         text gets too long for it. Files with thousands of lines are fine: a change only measures
         the line it is in, and only lines that show are drawn. Enter breaks the line, unless you
-        ask for [`Response::submit_on_enter`]. For code, see [`Response::highlight`].
+        ask for [`Response::submit_on_enter`].
+
+        For code, there are [`Response::highlight`], [`Response::line_numbers`],
+        [`Response::takes_tab`] and [`Response::wrap`].
     */
     pub fn text_area(&mut self, label: impl AsRef<str>, text: &mut String) -> Response<'_, 'b> {
         let shown = Shown {
@@ -172,5 +176,100 @@ impl Response<'_, '_> {
     pub fn submit_on_enter(self, sends: bool) -> Self {
         self.builder.set_enter_sends(self.element, sends);
         self
+    }
+
+    /**
+        Makes the Tab key indent in a [`Ui::text_area`], where it leads to the next control
+        otherwise. It writes spaces up to the next stop, one every four letters. With several lines
+        selected it moves them all, and Shift with Tab moves them back.
+
+        Someone without a mouse can still leave: right after Escape, Tab leads on again. Say so
+        where they can read it, as few people know.
+    */
+    pub fn takes_tab(self, takes_tab: bool) -> Self {
+        self.builder.set_indents(self.element, takes_tab);
+        self
+    }
+
+    /// Shows the number of each line of a [`Ui::text_area`] beside it.
+    pub fn line_numbers(self, shows: bool) -> Self {
+        self.builder.set_numbers(self.element, shows);
+        self
+    }
+
+    /**
+        Sets whether long lines of a [`Ui::text_area`] go on below, which they do unless you say
+        otherwise. Without that, every line stays one line, and the user scrolls across to read on.
+    */
+    pub fn wrap(self, wraps: bool) -> Self {
+        self.builder.set_long_lines(self.element, !wraps);
+        self
+    }
+
+    /**
+        Lets Ctrl+Z take back what your code changes in the text too. Without this, a change by
+        your code makes the field forget all earlier steps, as after opening another text. What you
+        change right after the user did is one step with that, as with a second bracket:
+
+        ```no_run
+        # let mut code = String::new();
+        # kroma::run("Code", move |ui| {
+        let field = ui.text_area("Code", &mut code).undoable(true);
+        let caret = field.selection().map_or(0, |selection| selection.caret);
+        let (before, after) = code.split_at(caret);
+        if field.changed() && before.ends_with('(') && !after.starts_with(')') {
+            code.insert(caret, ')');
+        }
+        # });
+        ```
+
+        The caret stays with the letters around it. If one field shows several texts in turn, give
+        each a [`key`](Ui::key) of its own, so that each has steps of its own.
+    */
+    pub fn undoable(self, undoable: bool) -> Self {
+        self.builder.set_undoable(self.element, undoable);
+        self
+    }
+
+    /// What is selected in a text field, and where its caret is. Nothing for a password.
+    pub fn selection(&self) -> Option<Selection> {
+        self.builder.selection(self.element)
+    }
+
+    /**
+        Selects a part of what is in a text field, or moves its caret, and scrolls there. Ask for it
+        once, when something happens, and not every time your code runs:
+
+        ```no_run
+        use kroma::Selection;
+
+        # let (mut text, line_start) = (String::new(), 0);
+        # kroma::run("Notes", move |ui| {
+        let goes = ui.button("Go to line").clicked();
+        let mut field = ui.text_area("Notes", &mut text);
+        if goes {
+            field.select(Selection::at(line_start));
+            field.request_focus();
+        }
+        # });
+        ```
+
+        A selection only shows while the field has the keyboard.
+    */
+    pub fn select(&mut self, selection: Selection) {
+        self.builder.select(self.element, selection);
+    }
+
+    /**
+        How far a [`Ui::text_area`] is scrolled, in logical pixels across and down. Your code
+        doesn't run because somebody scrolls, so ask when you need it, as before another file opens.
+    */
+    pub fn scroll_position(&self) -> Point {
+        self.builder.scroll_position(self.element)
+    }
+
+    /// Scrolls a [`Ui::text_area`] to a place at once. Ask for it once, as with [`Self::select`].
+    pub fn scroll_to(&mut self, place: Point) {
+        self.builder.scroll_to(self.element, place);
     }
 }

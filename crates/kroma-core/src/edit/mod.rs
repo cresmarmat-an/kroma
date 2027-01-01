@@ -3,6 +3,7 @@
 mod compare;
 mod fields;
 mod history;
+mod indent;
 mod line;
 mod page;
 mod reading;
@@ -15,12 +16,14 @@ pub use line::{Caret, Cluster, TextLine};
 pub(crate) use page::{Page, Row, Stretch};
 
 use crate::geometry::Point;
+use compare::exactly_shared_ends;
 use history::{History, Kind, Moment};
+use indent::Indented;
 use reading::{Measure, Reading};
 
 /// How a letter of a secret text shows.
 const DOT: char = '•';
-/// What a tab turns into. The key itself goes to the next control.
+/// What a tab turns into. The key itself goes to the next control, unless a text asks for it.
 const TAB: &str = "    ";
 
 /// What sort of text a field holds.
@@ -34,6 +37,8 @@ pub(crate) struct Manner {
     pub enter_sends: bool,
     /// Whether it can only be read and copied.
     pub read_only: bool,
+    /// Whether the user can take back what the app changes too.
+    pub undoable: bool,
 }
 
 /// Something the user did to a text. It waits until the app's code hands over the text.
@@ -76,6 +81,10 @@ pub(crate) enum Edit {
     Submit {
         shift: bool,
     },
+    /// The Tab key, and whether Shift was held.
+    Indent {
+        back: bool,
+    },
 }
 
 impl Edit {
@@ -89,7 +98,8 @@ impl Edit {
             | Self::Cut
             | Self::Undo
             | Self::Redo
-            | Self::Submit { .. } => true,
+            | Self::Submit { .. }
+            | Self::Indent { .. } => true,
             Self::Go { .. } | Self::Press { .. } | Self::Pull { .. } => false,
             Self::SelectAll | Self::Select(_) | Self::Deselect | Self::Copy => false,
         }
@@ -164,6 +174,10 @@ pub struct Shown {
     pub many_lines: bool,
     /// Whether it can only be read and copied.
     pub read_only: bool,
+    /// Whether long lines go on to the right, where the user can scroll, and not below.
+    pub long_lines: bool,
+    /// Whether the number of each line shows beside it.
+    pub numbers: bool,
     /// The text, with dots for a secret one, and with what is still being composed.
     pub text: Rc<str>,
     /// The selected part.
@@ -190,9 +204,15 @@ impl Shown {
         Manner {
             secret: self.secret,
             many_lines: self.many_lines,
-            enter_sends: false,
             read_only: self.read_only,
+            ..Manner::default()
         }
+    }
+
+    /// How long a row may get in a field with this much room. Nothing for a single line.
+    pub(crate) fn longest_row(&self, room: f32) -> Option<f32> {
+        let most = if self.long_lines { f32::MAX } else { room };
+        self.many_lines.then_some(most)
     }
 }
 
@@ -219,6 +239,11 @@ pub(crate) struct Editor {
     /// The text as it was last seen, to notice when the app changes it.
     known: Rc<str>,
     waiting: Vec<Edit>,
+    /// What the app wants to be selected.
+    wanted: Option<crate::typing::Selection>,
+    /// Whether the last thing that happened was a change by the user. If the app goes on from
+    /// there, as with a second bracket, both are one step.
+    just_changed: bool,
 }
 
 impl Editor {
@@ -242,10 +267,32 @@ impl Editor {
         self.grabbed = None;
     }
 
+    /**
+        Selects something for the app. It counts at once and again the next time, because the app
+        may change the text right after this, and mean a place in the new one.
+    */
+    pub fn select(&mut self, part: crate::typing::Selection) {
+        self.select_within(&self.known.clone(), part);
+        self.wanted = Some(part);
+    }
+
+    /// What is selected. The anchor comes first.
+    pub fn selection(&self) -> (usize, Caret) {
+        (self.selection.anchor, self.selection.caret)
+    }
+
     /// Does what has been waiting. `measure` tells where the letters of a text are.
     pub fn work(&mut self, text: &mut String, manner: Manner, measure: &mut Measure) -> Outcome {
-        self.notice_changes(text);
+        self.notice_changes(text, manner.undoable);
         let mut outcome = Outcome::default();
+        if let Some(part) = self.wanted.take() {
+            self.select_within(text, part);
+            outcome.moved = true;
+        }
+        if self.waiting.is_empty() {
+            return outcome;
+        }
+        let mut goes_back = false;
         for edit in std::mem::take(&mut self.waiting) {
             let edit = match edit {
                 Edit::Cut if manner.read_only => Edit::Copy,
@@ -253,6 +300,7 @@ impl Editor {
                 edit => edit,
             };
             outcome.moved = true;
+            goes_back = matches!(edit, Edit::Undo | Edit::Redo);
             if !matches!(edit, Edit::Compose(..)) {
                 self.composing = None;
             }
@@ -277,10 +325,11 @@ impl Editor {
         let now = self.shared(text);
         outcome.changed = !Rc::ptr_eq(&now, &self.known);
         self.known = now;
+        self.just_changed = outcome.changed && !goes_back;
         outcome
     }
 
-    /// What to draw.
+    /// What to draw, after the work on a text.
     pub fn shown(&self, text: &str, manner: Manner) -> Shown {
         let selected = self.selection.range();
         if self.composing.is_none() && manner.many_lines && !manner.secret {
@@ -288,7 +337,7 @@ impl Editor {
             return Shown {
                 many_lines: true,
                 read_only: manner.read_only,
-                text: self.shared(text),
+                text: self.known.clone(),
                 selected,
                 caret: self.selection.caret,
                 ..Shown::default()
@@ -311,7 +360,6 @@ impl Editor {
         };
         let shown = |index| reading::to_shown(&whole, index, secret);
         Shown {
-            hint: "".into(),
             secret,
             many_lines: manner.many_lines,
             read_only: manner.read_only,
@@ -325,6 +373,7 @@ impl Editor {
             } else {
                 reading::flat(&whole).into()
             },
+            ..Shown::default()
         }
     }
 
@@ -369,14 +418,8 @@ impl Editor {
             Edit::Press { at, grain, select } => self.press(at, grain, select, reading),
             Edit::Pull { at } => self.pull(at, reading),
             Edit::SelectAll => self.selection = Selection::over(0..text.len()),
-            Edit::Select(part) => {
-                self.history.pause();
-                let part = part.within(text);
-                self.selection = Selection {
-                    anchor: part.anchor,
-                    ..Selection::over(part.anchor..part.caret)
-                };
-            }
+            Edit::Select(part) => self.select_within(text, part),
+            Edit::Indent { back } => self.indent(text, back),
             Edit::Deselect => self.selection = Selection::at(caret.index),
             Edit::Undo => {
                 let now = self.moment(text);
@@ -389,6 +432,38 @@ impl Editor {
             // These need no letters, so they are done before anything is measured.
             Edit::Copy | Edit::Cut | Edit::Submit { .. } => {}
         }
+    }
+
+    fn select_within(&mut self, text: &str, part: crate::typing::Selection) {
+        self.history.pause();
+        let part = part.within(text);
+        self.selection = Selection {
+            anchor: part.anchor,
+            ..Selection::over(part.anchor..part.caret)
+        };
+    }
+
+    /// Moves lines to the right or back, or fills up to the next stop where the caret is.
+    fn indent(&mut self, text: &mut String, back: bool) {
+        let range = self.selection.range();
+        if !back && !text[range.clone()].contains('\n') {
+            self.type_in(text, &indent::up_to_next_stop(text, range.start));
+            return;
+        }
+        let Some(indented) = Indented::new(text, range, back) else {
+            return;
+        };
+        let selection = self.selection;
+        self.history.pause();
+        self.selection = Selection::over(indented.lines.clone());
+        self.insert(text, &indented.text, Kind::Single);
+        self.selection = Selection {
+            anchor: indented.place(selection.anchor),
+            caret: Caret {
+                index: indented.place(selection.caret.index),
+                ..selection.caret
+            },
+        };
     }
 
     fn go(&self, to: Goal, select: bool, reading: &Reading) -> Caret {
@@ -513,8 +588,13 @@ impl Editor {
     }
 
     /// Keeps the selection inside the text when the app put another one there.
-    fn notice_changes(&mut self, text: &str) {
+    fn notice_changes(&mut self, text: &str, undoable: bool) {
+        let just_changed = std::mem::take(&mut self.just_changed);
         if *text == *self.known {
+            return;
+        }
+        if undoable {
+            self.go_along(text, just_changed);
             return;
         }
         let was_at_end = self.selection.caret.index == self.known.len();
@@ -531,6 +611,32 @@ impl Editor {
             }
         };
         self.known = text.into();
+    }
+
+    /// Takes a change by the app in as a step that can be undone, or as a part of the last one.
+    fn go_along(&mut self, text: &str, belongs_to_last: bool) {
+        let known = std::mem::replace(&mut self.known, text.into());
+        let (head, tail) = exactly_shared_ends(&known, text);
+        if !belongs_to_last {
+            let selection = self.selection;
+            self.history.record(Kind::Single, || Moment {
+                text: known.clone(),
+                selection,
+            });
+        }
+        self.history.pause();
+        // Places around the change stay with the letters beside them.
+        let moved = |index: usize| {
+            if index <= head {
+                index
+            } else if index >= known.len() - tail {
+                index + text.len() - known.len()
+            } else {
+                text.len() - tail
+            }
+        };
+        self.selection.anchor = moved(self.selection.anchor);
+        self.selection.caret.index = moved(self.selection.caret.index);
     }
 
     fn moment(&self, text: &str) -> Moment<Selection> {

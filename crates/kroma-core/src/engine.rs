@@ -28,9 +28,9 @@ use crate::input::{Changes, Event, Held, Input, Key, Modifiers, Pointer, Sense, 
 use crate::layout::{Align, BoxLayout, LayoutBox, Solver};
 use crate::look::{Field, State};
 use crate::motion::Spring;
-use crate::paint::{CARET_WIDTH, Clip, Own, Painter, Primitive, SELECTION_OPACITY};
+use crate::paint::{CARET_WIDTH, Clip, NUMBER_GAP, Own, Painter, Primitive, SELECTION_OPACITY};
 use crate::popup::Popups;
-use crate::scroll::Scrolls;
+use crate::scroll::{HANDLE_CORNER, Scrolls, Want, across_of};
 use crate::semantics::{Role, SemanticNode};
 use crate::style::{Behind, Blend, Visual};
 use crate::text::{TextCache, TextEngine, TextSpec};
@@ -151,7 +151,7 @@ pub struct Engine {
     /// What the window layer knows the window by.
     window_handle: Option<Rc<dyn Any>>,
     /// Stretches of scrolling content that the app wants to be seen.
-    wanted: Vec<(Id, f32, f32)>,
+    wanted: Vec<(Id, Want)>,
     news: News,
     asks: Asks,
     waker: Waker,
@@ -913,14 +913,18 @@ impl Engine {
             wanted,
             ..
         } = self;
+        for node in &mut tree.nodes {
+            node.gutter = gutter(node, text, engine);
+        }
         boxes.clear();
         boxes.extend(tree.nodes.iter().map(Node::layout_box));
         let mut measure = |index: usize, width: Option<f32>| {
             let node = &tree.nodes[index];
             if let Some(field) = node.element.field.as_ref().filter(|field| field.many_lines) {
                 let spec = node.field_spec(field);
-                let page = text.page(engine, &spec, Some(width.unwrap_or(f32::MAX)));
-                return Size::new(page.width(), page.height());
+                let room = width.unwrap_or(f32::MAX);
+                let page = text.page(engine, &spec, field.longest_row(room));
+                return Size::new(page.width().min(room), page.height());
             }
             if node.element.rich.is_some() {
                 let most = width.filter(|_| !node.element.one_line).unwrap_or(f32::MAX);
@@ -965,7 +969,10 @@ impl Engine {
                 }
                 let width = areas[index].inset(padding).width;
                 let spec = tree.nodes[index].field_spec(field);
-                Some((text.page(engine, &spec, Some(width)), field.caret))
+                Some((
+                    text.page(engine, &spec, field.longest_row(width)),
+                    field.caret,
+                ))
             });
             if let Some((page, _)) = &page
                 && let Some(scrolling) = &mut tree.nodes[index].element.scrolling
@@ -974,16 +981,32 @@ impl Engine {
             }
             let node = &tree.nodes[index];
             if let Some(scrolling) = &node.element.scrolling {
-                let room = scrolling::room(tree, areas, index, scrolling);
-                scrolls.update(node.id, room);
-                for (_, from, to) in wanted.extract_if(.., |(id, ..)| *id == node.id) {
-                    scrolls.show(node.id, from, to);
+                let mut room = scrolling::room(tree, areas, index, scrolling);
+                let across = across_of(node.id);
+                if let Some((page, _)) = page.as_ref().filter(|_| node.has_long_lines()) {
+                    let room_across = scrolling::room_across(node, areas[index], page.width());
+                    if room_across.most > 0.0 {
+                        room.corner = HANDLE_CORNER;
+                    }
+                    scrolls.update(across, room_across);
                 }
-                if let Some((page, caret)) = page
-                    && editors.take_follows(node.id)
-                {
+                scrolls.update(node.id, room);
+                let mut follows = editors.take_follows(node.id);
+                for (_, want) in wanted.extract_if(.., |(id, _)| *id == node.id) {
+                    match want {
+                        Want::Stretch(from, to) => scrolls.show(node.id, from, to),
+                        Want::Place(place) => {
+                            scrolls.jump(node.id, scrolling.axis.of(place));
+                            scrolls.jump(across, place.x);
+                            follows = false;
+                        }
+                    }
+                }
+                if let Some((page, caret)) = page.filter(|_| follows) {
                     let caret = page.caret_area(caret);
                     scrolls.show(node.id, caret.y, caret.bottom() + padding.vertical());
+                    let before = (caret.x - BEFORE_CARET).max(0.0);
+                    scrolls.show(across, before, caret.right() + padding.horizontal());
                 }
             }
         }
@@ -1141,7 +1164,7 @@ impl Engine {
             {
                 open.pop();
                 let mut paint = brush.painter(&tree.nodes[around], &places[around], window);
-                scrolling::draw_handle(scrolls, &tree.nodes[around], &mut paint);
+                scrolling::draw_handles(scrolls, &tree.nodes[around], &mut paint);
             }
             let element = &node.element;
             if element.scrolling.is_some() {
@@ -1180,14 +1203,14 @@ impl Engine {
                 let (font, spec) = (node.text_spec(), node.field_spec(shown));
                 let start = Point::new(inside.x - area.x, inside.y - area.y);
                 let mut stands = None;
-                let width = shown.many_lines.then_some(inside.width);
+                let width = shown.longest_row(inside.width);
                 if focused {
                     let page = brush.cache.page(brush.engine, &spec, width);
                     stands = Some((page.caret_area(shown.caret), page.width()));
                 }
-                let moved = if shown.many_lines {
-                    let start = Point::new(start.x, start.y - scrolled.y);
-                    editors.place_page(node.id, &font, start, inside.width);
+                let moved = if let Some(width) = width {
+                    let start = Point::new(start.x - scrolled.x, start.y - scrolled.y);
+                    editors.place_page(node.id, &font, start, width);
                     scrolled
                 } else {
                     let stands = stands.map(|(caret, length)| (caret.x, length));
@@ -1280,7 +1303,7 @@ impl Engine {
         }
         while let Some(around) = open.pop() {
             let mut paint = brush.painter(&tree.nodes[around], &places[around], window);
-            scrolling::draw_handle(scrolls, &tree.nodes[around], &mut paint);
+            scrolling::draw_handles(scrolls, &tree.nodes[around], &mut paint);
         }
         if let Some(index) = tip {
             let at = places[index].transform.bounds(areas[index]);
@@ -1420,6 +1443,26 @@ fn warn_once(warned: &mut HashSet<String>, warning: String) {
         eprintln!("kroma: {warning}");
         warned.insert(warning);
     }
+}
+
+/// How much of a line shows before the caret when a text scrolls back across to it.
+const BEFORE_CARET: f32 = 60.0;
+
+/// Room is kept for this many digits, so a short text doesn't move when it gets its tenth line.
+const FEWEST_DIGITS: usize = 2;
+
+/// How much room the numbers of a text's lines take, if they show.
+fn gutter(node: &Node, text: &mut TextCache, engine: &mut dyn TextEngine) -> f32 {
+    let Some(field) = node.element.field.as_ref().filter(|field| field.numbers) else {
+        return 0.0;
+    };
+    let breaks = field.text.bytes().filter(|&byte| byte == b'\n').count();
+    let digits = (breaks + 1).ilog10() as usize + 1;
+    let widest = TextSpec {
+        text: "0".repeat(digits.max(FEWEST_DIGITS)).into(),
+        ..node.text_spec()
+    };
+    text.shape(engine, &widest, None).size.width + widest.size * NUMBER_GAP
 }
 
 #[cfg(test)]

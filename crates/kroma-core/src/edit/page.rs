@@ -58,6 +58,11 @@ impl Row {
         self.line().baseline
     }
 
+    /// Whether it is the first one of its paragraph.
+    pub fn starts_line(&self) -> bool {
+        self.line == 0
+    }
+
     /// The part of the text that its paragraph covers.
     pub fn paragraph(&self) -> Range<usize> {
         let end = self.lines.last().map_or(0, TextLine::len);
@@ -227,6 +232,13 @@ impl Page {
 
     pub fn height(&self) -> f32 {
         self.height
+    }
+
+    /// The rows that show between two heights.
+    pub fn rows_between(&self, from: f32, to: f32) -> &[Row] {
+        let first = self.rows.partition_point(|row| row.top + row.height < from);
+        let end = self.rows.partition_point(|row| row.top <= to);
+        &self.rows[first..end.max(first)]
     }
 
     /// Where a part of the text shows, row by row.

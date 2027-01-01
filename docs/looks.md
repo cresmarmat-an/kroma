@@ -84,6 +84,31 @@ ui.text_area("Code", &mut code)
 
 `read_only(true)` turns a field into a log that can be read and copied.
 
+**Next version:** the rest of what an editor for code needs:
+
+```rust
+let mut field = ui
+    .text_area("Code", &mut code)
+    .style(Style::new().font(MONOSPACE_FONT))
+    .line_numbers(true)
+    .takes_tab(true)
+    .wrap(false)
+    .undoable(true);
+if goes_to_line {
+    field.select(Selection::at(line_start));
+    field.request_focus();
+}
+```
+
+- `line_numbers` shows the number of each line beside it.
+- `takes_tab` makes Tab indent, and Shift with Tab move lines back. Right after Escape, Tab leads to
+  the next control again, for people without a mouse.
+- `wrap(false)` keeps every line on one line, and people scroll across to read on.
+- `undoable` lets Ctrl+Z take back what your code changes too, such as a bracket that it closes.
+- `selection()` says where the caret is and what is selected, in bytes from the start of the text.
+  `select` changes that, and scrolls there.
+- `scroll_position()` and `scroll_to` bring a file back at the place where somebody left it.
+
 ## Glass
 
 **0.1.1:** `backdrop_blur` blurs what is behind a control. Its background has to let some of that

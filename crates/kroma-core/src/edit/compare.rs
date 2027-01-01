@@ -32,6 +32,23 @@ pub(super) fn shared_ends(one: &str, other: &str) -> (usize, usize) {
     (head, one.len() - one.ceil_char_boundary(one.len() - tail))
 }
 
+/// The same, to the letter. Where a letter could count for both ends, it counts for the start.
+pub(super) fn exactly_shared_ends(one: &str, other: &str) -> (usize, usize) {
+    let (head, tail) = shared_ends(one, other);
+    let middle = |text: &'_ str| head..text.len() - tail;
+    let (left, right) = (&one[middle(one)], &other[middle(other)]);
+    let more = |pairs: &mut dyn Iterator<Item = (char, char)>| -> usize {
+        pairs
+            .take_while(|(left, right)| left == right)
+            .map(|(letter, _)| letter.len_utf8())
+            .sum()
+    };
+    let start = more(&mut left.chars().zip(right.chars()));
+    let (left, right) = (&left[start..], &right[start..]);
+    let end = more(&mut left.chars().rev().zip(right.chars().rev()));
+    (head + start, tail + end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +70,10 @@ mod tests {
             assert_eq!(one[one.len() - tail..], other[other.len() - tail..]);
             assert!(head + tail <= one.len().min(other.len()));
         }
+        assert_eq!(exactly_shared_ends("ab((c", "ab(((c"), (4, 1));
+        assert_eq!(exactly_shared_ends("né", "nè"), (1, 0));
+        let at = long.floor_char_boundary(200);
+        assert_eq!(exactly_shared_ends(&long, &other), (at, long.len() - at));
         let (head, tail) = shared_ends(&long, &other);
         assert!(head > 100 && head + tail > long.len() - 150);
     }

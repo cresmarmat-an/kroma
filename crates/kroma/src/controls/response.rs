@@ -115,8 +115,9 @@ impl Response<'_, '_> {
     }
 
     /**
-        Gives it the keyboard. What a text field holds is selected then, so typing replaces it. Ask
-        for it once, when something opens, and not every time your code runs:
+        Gives it the keyboard. What a text field holds is selected then, so typing replaces it,
+        unless you [`select`](Self::select) something else. Ask for it once, when something opens,
+        and not every time your code runs:
 
         ```no_run
         # let (mut searching, mut words) = (false, String::new());

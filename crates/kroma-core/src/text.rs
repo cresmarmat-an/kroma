@@ -42,6 +42,15 @@ pub struct Piece {
 }
 
 impl TextSpec {
+    /// Whether another text has the same fonts and pieces, whatever it says.
+    fn is_set_like(&self, other: &Self) -> bool {
+        self.size == other.size
+            && self.weight == other.weight
+            && self.italic == other.italic
+            && self.family == other.family
+            && self.pieces == other.pieces
+    }
+
     /// The pieces as a part of the text sees them. Every piece keeps its number.
     fn pieces_in(&self, bytes: &Range<usize>) -> Rc<[Piece]> {
         if self.pieces.is_empty() {
@@ -173,10 +182,20 @@ pub trait TextEngine {
     fn font_names(&mut self) -> Rc<[String]>;
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Key {
     spec: TextSpec,
     max_width: Option<f32>,
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        // A long text is mostly the very same one as before, and then nobody has to read it.
+        let (one, two) = (&self.spec, &other.spec);
+        self.max_width == other.max_width
+            && one.is_set_like(two)
+            && (Rc::ptr_eq(&one.text, &two.text) || one.text == two.text)
+    }
 }
 
 impl Eq for Key {}
@@ -349,16 +368,9 @@ fn similar(
     spec: &TextSpec,
     max_width: Option<f32>,
 ) -> Option<(Rc<str>, Rc<Page>)> {
-    let set_alike = |other: &Key| {
-        let other = TextSpec {
-            text: spec.text.clone(),
-            ..other.spec.clone()
-        };
-        other == *spec
-    };
     pages
         .iter()
-        .filter(|(key, _)| key.max_width == max_width && set_alike(key))
+        .filter(|(key, _)| key.max_width == max_width && key.spec.is_set_like(spec))
         .min_by_key(|(key, _)| key.spec.text.len().abs_diff(spec.text.len()))
         .map(|(key, entry)| (key.spec.text.clone(), entry.content.clone()))
 }

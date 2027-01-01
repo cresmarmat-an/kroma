@@ -21,7 +21,7 @@ use crate::look::{Look, line_look};
 use crate::path::Path;
 use crate::popup::Popups;
 use crate::rich::Highlighter;
-use crate::scroll::{Scrolling, Scrolls};
+use crate::scroll::{Scrolling, Scrolls, Want, across_of};
 use crate::semantics::{Role, Value};
 use crate::style::Style;
 use crate::text::{FontError, TextCache, TextEngine, TextSpec};
@@ -50,7 +50,7 @@ pub struct Builder<'a> {
     pub(crate) memory: &'a mut FastMap<Id, f32>,
     /// How large the last layout made the elements that wanted to know.
     pub(crate) sizes: &'a FastMap<Id, Size>,
-    pub(crate) wanted: &'a mut Vec<(Id, f32, f32)>,
+    pub(crate) wanted: &'a mut Vec<(Id, Want)>,
     pub(crate) news: &'a News,
     pub(crate) asks: &'a mut Asks,
     pub(crate) waker: &'a Waker,
@@ -588,7 +588,7 @@ impl Builder<'_> {
     /// Scrolls so that a stretch of the content shows, measured from where the content starts.
     pub fn show_stretch(&mut self, element: ElementRef, from: f32, to: f32) {
         let id = self.id(element);
-        self.wanted.push((id, from, to));
+        self.wanted.push((id, Want::Stretch(from, to)));
     }
 
     /// Whether the user moves around with the keyboard, so it has to show where they are.
@@ -731,6 +731,76 @@ impl Builder<'_> {
             field.read_only = read_only;
             self.editors.protect(id, read_only);
         }
+    }
+
+    /// Sets whether the Tab key moves the lines of a text field, instead of leading on.
+    pub fn set_indents(&mut self, element: ElementRef, indents: bool) {
+        let node = &mut self.tree.nodes[element.0].element;
+        node.takes_tab = indents && node.field.as_ref().is_some_and(|field| field.many_lines);
+    }
+
+    /// Lets the user take back what the app changes in a text field, as if it had been typed.
+    pub fn set_undoable(&mut self, element: ElementRef, undoable: bool) {
+        let id = self.id(element);
+        if self.tree.nodes[element.0].element.field.is_some() {
+            self.editors.keep_undo(id, undoable);
+        }
+    }
+
+    /// Sets whether long lines in a text field go on to the right, and not below.
+    pub fn set_long_lines(&mut self, element: ElementRef, long_lines: bool) {
+        self.change_field(element, |field| {
+            field.long_lines = long_lines && field.many_lines
+        });
+    }
+
+    /// Sets whether the number of each line shows beside it.
+    pub fn set_numbers(&mut self, element: ElementRef, numbers: bool) {
+        self.change_field(element, |field| field.numbers = numbers && field.many_lines);
+    }
+
+    fn change_field(&mut self, element: ElementRef, change: impl FnOnce(&mut Shown)) {
+        if let Some(field) = &mut self.tree.nodes[element.0].element.field {
+            change(field);
+        }
+    }
+
+    /// What is selected in a text field, unless its text is a secret.
+    pub fn selection(&self, element: ElementRef) -> Option<Selection> {
+        self.tree.nodes[element.0]
+            .element
+            .field
+            .as_ref()?
+            .selection()
+    }
+
+    /// Selects a part of what is in a text field, and shows it.
+    pub fn select(&mut self, element: ElementRef, selection: Selection) {
+        let id = self.id(element);
+        let shown = &mut self.tree.nodes[element.0].element.field;
+        let Some(shown) = shown.as_mut().filter(|shown| !shown.secret) else {
+            return;
+        };
+        let (anchor, caret) = self.editors.select(id, selection);
+        shown.selected = anchor.min(caret.index)..anchor.max(caret.index);
+        shown.caret = caret;
+    }
+
+    /// How far an element is scrolled, across and down.
+    pub fn scroll_position(&self, element: ElementRef) -> Point {
+        let node = &self.tree.nodes[element.0];
+        let Some(scrolling) = &node.element.scrolling else {
+            return Point::default();
+        };
+        let along = scrolling.axis.point(self.scrolls.position(node.id));
+        let across = self.scrolls.position(across_of(node.id));
+        Point::new(along.x + across, along.y)
+    }
+
+    /// Scrolls an element to a place at once.
+    pub fn scroll_to(&mut self, element: ElementRef, place: Point) {
+        let id = self.id(element);
+        self.wanted.push((id, Want::Place(place)));
     }
 
     /// Gives the lines of a text field colors.
