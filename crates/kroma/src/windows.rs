@@ -278,7 +278,7 @@ impl Ui<'_, '_> {
         self.builder.asks().position = Some((screen.clone(), Point::new(x, y)));
     }
 
-    /// Changes the size of this window's inside, in logical pixels.
+    /// Changes the size of this window's inside, in the same pixels as [`Ui::window_size`].
     pub fn set_window_size(&mut self, width: f32, height: f32) {
         self.builder.asks().size = Some(some_size(width, height));
     }

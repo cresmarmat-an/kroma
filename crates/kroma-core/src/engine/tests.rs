@@ -112,6 +112,21 @@ fn a_press_that_is_over_before_the_next_frame_is_still_seen() {
     }
 }
 
+#[test]
+fn the_first_frame_already_has_the_zoom_of_the_app() {
+    let mut engine = Engine::new(Theme::dark());
+    let mut view = |ui: &mut Builder| {
+        ui.set_zoom(1.5);
+        button(ui, "Save");
+    };
+    assert_eq!(frame(&mut engine, &mut view).scale, 1.5);
+    let width = engine.semantics()[0].area.width;
+    assert_eq!(
+        width, VIEWPORT.size.width,
+        "the window is as large as before"
+    );
+}
+
 /// The middle of the first element, given the window's own padding.
 const FIRST: Point = Point::new(30.0, 30.0);
 

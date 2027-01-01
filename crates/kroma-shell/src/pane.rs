@@ -350,7 +350,8 @@ impl Pane {
         let is_near = inside.distance_to(at) < NEARBY;
         self.look_at = Some(Instant::now() + if is_near { LOOK_NEARBY } else { LOOK_FAR });
         let was_through = self.lets_through;
-        self.let_through(!(inside.contains(at) && engine.is_solid_at(at)));
+        let within = Point::new(at.x / engine.zoom(), at.y / engine.zoom());
+        self.let_through(!(inside.contains(at) && engine.is_solid_at(within)));
         self.lets_through && !was_through
     }
 
@@ -430,7 +431,15 @@ impl Pane {
             self.takes_text = takes_text;
             self.window.set_ime_allowed(takes_text);
         }
-        let caret = engine.caret();
+        let zoom = engine.zoom();
+        let caret = engine.caret().map(|caret| {
+            Area::new(
+                caret.x * zoom,
+                caret.y * zoom,
+                caret.width * zoom,
+                caret.height * zoom,
+            )
+        });
         if self.caret != caret {
             self.caret = caret;
             if let Some(caret) = caret {

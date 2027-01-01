@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::cursor::Cursor;
 use crate::edit::{Editors, Manner, Shown};
 use crate::element::{Element, Tree};
-use crate::engine::{Asks, Carry, Children, News, WINDOW_MARGIN};
+use crate::engine::{Asks, Carry, Children, News, WINDOW_MARGIN, ZOOMS};
 use crate::geometry::{Area, Point, Size};
 use crate::hash::{FastHasher, FastMap};
 use crate::id::Id;
@@ -67,8 +67,11 @@ pub struct Builder<'a> {
     pub(crate) engine: &'a mut dyn TextEngine,
     pub(crate) theme: Rc<Theme>,
     pub(crate) window: Size,
-    /// Physical pixels in one logical pixel.
+    /// Physical pixels in one logical pixel, with the zoom.
     pub(crate) scale: f32,
+    pub(crate) zoom: f32,
+    /// Whether the window has the keyboard.
+    pub(crate) is_active: bool,
     /// What tells this window from the others.
     pub(crate) own: Id,
     /// The windows that this one opened.
@@ -125,6 +128,8 @@ pub(crate) struct Watched {
     pub screens: bool,
     /// Whether it matters where the window is.
     pub position: bool,
+    /// Whether it matters if the window has the keyboard.
+    pub focus: bool,
     /// Who wants to know what the user pastes outside a text field.
     pub text: Listeners,
     pub images: Listeners,
@@ -158,6 +163,7 @@ impl Watched {
         self.modifiers = false;
         self.screens = false;
         self.position = false;
+        self.focus = false;
         self.text = Listeners::default();
         self.images = Listeners::default();
     }
@@ -347,6 +353,25 @@ impl Builder<'_> {
     /// Whether the window is as large as the screen allows.
     pub fn is_maximized(&self) -> bool {
         self.maximized
+    }
+
+    /// Whether the window has the keyboard. The app's code runs again when that changes while this
+    /// is asked.
+    pub fn has_focus(&mut self) -> bool {
+        self.watched.focus = true;
+        self.is_active
+    }
+
+    /// How much larger than usual everything in the window is.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Makes everything in the window larger or smaller, within [`ZOOMS`]. Nonsense does nothing.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        if zoom.is_finite() {
+            self.asks.zoom = Some(zoom.clamp(*ZOOMS.start(), *ZOOMS.end()));
+        }
     }
 
     /// Whether what is behind the window shows where nothing is drawn.

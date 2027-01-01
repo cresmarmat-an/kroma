@@ -285,3 +285,18 @@ fn cutting_with_shift_works_where_the_app_has_no_other_use_for_it() -> Result<()
     assert_eq!(app.text("Notes")?, "");
     Ok(())
 }
+
+#[test]
+fn an_app_hears_when_its_window_loses_the_keyboard() {
+    let (send, heard) = mpsc::channel();
+    let mut before = true;
+    let mut app = Tester::new(move |ui| {
+        let now = ui.has_focus();
+        if now != before {
+            send.send(now).expect("the test listens");
+        }
+        before = now;
+    });
+    app.send(&[Event::Blurred, Event::Blurred, Event::Returned]);
+    assert_eq!(heard.try_iter().collect::<Vec<_>>(), [false, true]);
+}

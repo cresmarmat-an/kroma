@@ -13,6 +13,7 @@ mod windows;
 
 use std::any::Any;
 use std::collections::HashSet;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -48,6 +49,9 @@ use tips::Tips;
 pub(crate) use windows::Children;
 pub use windows::WindowKey;
 
+/// How much larger or smaller than usual an app can make everything in a window.
+pub const ZOOMS: RangeInclusive<f32> = 0.25..=5.0;
+
 /// The window as the app sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
@@ -59,10 +63,33 @@ pub struct Viewport {
     pub covered: Insets,
 }
 
+impl Viewport {
+    /// The same window with everything in it larger, so that less fits in.
+    pub fn zoomed(self, zoom: f32) -> Self {
+        let Self {
+            size,
+            scale,
+            covered,
+        } = self;
+        Self {
+            size: Size::new(size.width / zoom, size.height / zoom),
+            scale: scale * zoom,
+            covered: Insets {
+                left: covered.left / zoom,
+                top: covered.top / zoom,
+                right: covered.right / zoom,
+                bottom: covered.bottom / zoom,
+            },
+        }
+    }
+}
+
 /// A finished frame.
 pub struct Frame<'a> {
     /// What to draw, from back to front.
     pub primitives: &'a [Primitive],
+    /// Physical pixels in one logical pixel, with the app's zoom.
+    pub scale: f32,
     /// What is behind everything.
     pub background: Color,
     /// Whether something is on its way to a place where it will rest.
@@ -134,6 +161,10 @@ pub struct Engine {
     stretches: Vec<Stretch>,
     primitives: Vec<Primitive>,
     viewport: Option<Viewport>,
+    /// The same as the system has it, without the zoom.
+    unzoomed: Option<Viewport>,
+    /// How much larger the app wants everything in the window.
+    zoom: f32,
     wake_after: Option<Duration>,
     reads_hover: bool,
     watched: Watched,
@@ -233,6 +264,8 @@ impl Engine {
             stretches: Vec::new(),
             primitives: Vec::new(),
             viewport: None,
+            unzoomed: None,
+            zoom: 1.0,
             wake_after: None,
             reads_hover: false,
             watched: Watched::default(),
@@ -314,6 +347,14 @@ impl Engine {
         if self.maximized != maximized {
             self.maximized = maximized;
             self.note_news(true);
+        }
+    }
+
+    /// Says whether the window has the keyboard.
+    pub fn set_active(&mut self, active: bool) {
+        if self.active != active {
+            self.active = active;
+            self.note_news(self.watched.focus);
         }
     }
 
@@ -415,7 +456,7 @@ impl Engine {
         }
         let activity = matches!(event, Event::Blurred | Event::Returned);
         if activity {
-            self.active = event == Event::Returned;
+            self.set_active(event == Event::Returned);
             self.blink = Blink::START;
         }
         match event {
@@ -515,7 +556,7 @@ impl Engine {
         elapsed: Duration,
     ) -> Frame<'_> {
         self.prepare_and_run(WindowKey::MAIN, view, text, viewport, elapsed);
-        self.finish_frame(text, viewport, elapsed)
+        self.finish_frame(text, elapsed)
     }
 
     /**
@@ -533,7 +574,7 @@ impl Engine {
     ) -> Option<Frame<'_>> {
         self.prepare_and_run(window, view, text, viewport, elapsed);
         let window = self.at_mut(window)?;
-        Some(window.finish_frame(text, viewport, elapsed))
+        Some(window.finish_frame(text, elapsed))
     }
 
     /// Runs the app's code if it has to, without a frame, as when no window can be seen.
@@ -554,6 +595,8 @@ impl Engine {
         let Some(own) = self.at_mut(window) else {
             return;
         };
+        own.unzoomed = Some(viewport);
+        let viewport = viewport.zoomed(own.zoom);
         own.advance_time(viewport, elapsed);
         let has_scrolled = !own.stale && own.scrolls.take_moved();
         if has_scrolled {
@@ -582,12 +625,7 @@ impl Engine {
     }
 
     /// Moves everything on and paints it.
-    fn finish_frame(
-        &mut self,
-        text: &mut dyn TextEngine,
-        viewport: Viewport,
-        elapsed: Duration,
-    ) -> Frame<'_> {
+    fn finish_frame(&mut self, text: &mut dyn TextEngine, elapsed: Duration) -> Frame<'_> {
         let seconds = elapsed.as_secs_f32();
         let duration = if self.clock.is_calm {
             0.0
@@ -596,6 +634,7 @@ impl Engine {
         };
         let scrolling = std::mem::take(&mut self.is_scrolling);
         let moving = self.advance(seconds) | scrolling | self.tips.advance(seconds, duration);
+        let viewport = self.viewport.expect("every frame starts with its viewport");
         self.paint(text, viewport);
         self.was_described = false;
         self.wants_frame = false;
@@ -605,6 +644,7 @@ impl Engine {
         let tip = self.waiting_tip();
         Frame {
             primitives: &self.primitives,
+            scale: viewport.scale,
             background: self.background(),
             moving,
             running: shades || self.clock.runs_on,
@@ -758,18 +798,19 @@ impl Engine {
 
     /// Runs the app's code until every click is handled and the values on screen are fresh.
     fn describe(&mut self, view: &mut View, text: &mut dyn TextEngine) {
-        let Some(viewport) = self.viewport else {
-            return;
-        };
         let mut is_done = false;
         for _ in 0..MOST_PASSES {
+            // The app may have asked for another zoom in between.
+            let Some(viewport) = self.viewport else {
+                return;
+            };
             self.run_view(view, text, viewport);
             is_done = !self.finish_pass();
             if is_done {
                 break;
             }
         }
-        if !is_done {
+        if let Some(viewport) = self.viewport.filter(|_| !is_done) {
             self.everywhere(&mut |window| {
                 while window.input.finish_interactions() {}
                 false
@@ -803,6 +844,25 @@ impl Engine {
         self.has_own_theme = true;
         self.set_theme(theme);
         differs
+    }
+
+    /// Uses the zoom that the app has just asked for. Returns whether it is another one.
+    fn take_zoom(&mut self) -> bool {
+        let Some(zoom) = self.asks.zoom.take().filter(|zoom| *zoom != self.zoom) else {
+            return false;
+        };
+        self.zoom = zoom;
+        self.viewport = self.unzoomed.map(|viewport| viewport.zoomed(zoom));
+        if let Some(viewport) = self.viewport {
+            self.text.begin_frame(viewport.scale);
+        }
+        self.wants_frame = true;
+        true
+    }
+
+    /// How much larger the app wants everything in the window.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
     }
 
     fn run_view(&mut self, view: &mut View, engine: &mut dyn TextEngine, viewport: Viewport) {
@@ -848,6 +908,8 @@ impl Engine {
             theme: self.theme.clone(),
             window: viewport.size,
             scale: viewport.scale,
+            zoom: self.zoom,
+            is_active: self.active,
             own: self.own,
             windows: &mut self.windows,
             screens: &self.screens,

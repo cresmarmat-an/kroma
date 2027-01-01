@@ -90,11 +90,12 @@ impl Builder<'_> {
         if !child.engine.has_own_theme {
             child.engine.theme = self.theme.clone();
         }
-        let viewport = child.engine.viewport.unwrap_or(Viewport {
+        let unzoomed = *child.engine.unzoomed.get_or_insert(Viewport {
             size: settings.first_size(),
-            scale: self.scale,
+            scale: self.scale / self.zoom,
             covered: Insets::default(),
         });
+        let viewport = unzoomed.zoomed(child.engine.zoom);
         child.settings = settings;
         let mut content = Some(content);
         let mut view = |builder: &mut Builder| {
@@ -131,7 +132,7 @@ impl Builder<'_> {
         engine.screens = self.screens.clone();
         engine.wants_frame = true;
         // Its layout is needed before its first frame, and texts are measured for a scale.
-        engine.text.begin_frame(self.scale);
+        engine.text.begin_frame(self.scale / self.zoom);
         Child {
             id,
             settings: WindowSettings::new(String::new()),
@@ -206,7 +207,8 @@ impl Engine {
     pub(super) fn finish_pass(&mut self) -> bool {
         // What came before a text field doesn't know yet what the user did in it.
         self.acted_with = None;
-        let others = self.popups.finish() | self.news.finish() | self.take_theme();
+        let others = self.popups.finish() | self.news.finish();
+        let others = others | self.take_theme() | self.take_zoom();
         let others = others | self.hear_close() | std::mem::take(&mut self.windows.told);
         let own = self.input.finish_interactions() | self.editors.take_acted() | others;
         self.windows.list.iter_mut().fold(own, |any, child| {

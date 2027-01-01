@@ -25,7 +25,8 @@ impl Ui<'_, '_> {
         self.builder.theme()
     }
 
-    /// The size of the window in logical pixels.
+    /// The size of the window in logical pixels. To open it as large again later, multiply this by
+    /// the [zoom](Ui::zoom).
     pub fn window_size(&self) -> Size {
         self.builder.window()
     }

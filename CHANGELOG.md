@@ -21,6 +21,10 @@ Apps made with 0.1.1 keep building.
   `set_click_through`, `set_window_visible` and `focus_window` change it. `screens`, `screen`,
   `window_position` and `is_see_through` tell about it.
 - `Tester::windows`, `switch_to` and `close` try all that without a screen.
+- `Ui::set_zoom` makes everything in a window larger or smaller, on top of the scaling of the
+  screen. `Ui::zoom` says how much.
+- `Ui::has_focus` says whether a window has the keyboard, and runs your code again when that
+  changes, for example to save.
 
 ### New for controls of your own
 

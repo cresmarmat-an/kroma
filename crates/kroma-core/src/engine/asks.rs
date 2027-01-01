@@ -49,6 +49,8 @@ pub struct Asks {
     pub(crate) close_asked: bool,
     /// Another theme for the whole window. The engine takes it in by itself.
     pub(crate) theme: Option<Theme>,
+    /// How much larger everything in the window should be. The engine takes that in too.
+    pub(crate) zoom: Option<f32>,
 }
 
 /// What happened since the app's code ran last.

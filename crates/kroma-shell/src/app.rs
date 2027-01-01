@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use kroma_core::engine::{Asks, Engine, TIP_DELAY, View, WindowKey};
+use kroma_core::geometry::Size;
 use kroma_core::image::Image;
 use kroma_core::input::{Event, Pointer};
 use kroma_core::theme::Theme;
@@ -106,6 +107,7 @@ impl App {
         settings: WindowSettings,
         events: &ActiveEventLoop,
     ) -> Result<(), ShellError> {
+        let takes_focus = settings.takes_focus;
         let open = |see_through| {
             let (settings, proxy) = (settings.clone(), self.proxy.clone());
             let others = renderers(&self.panes);
@@ -127,6 +129,7 @@ impl App {
         if let Some(engine) = self.engine.at_mut(key) {
             engine.set_calm(calm::is_wanted(events));
             engine.set_maximized(pane.window.is_maximized());
+            engine.set_active(takes_focus);
             engine.set_window_handle(Some(pane.handle()));
             engine.set_shows_behind(pane.shows_behind());
         }
@@ -187,7 +190,7 @@ impl App {
         let scene = Scene {
             primitives: frame.primitives,
             background: frame.background,
-            scale: viewport.scale,
+            scale: frame.scale,
         };
         let shown = match &mut pane.renderer {
             Some(renderer) => {
@@ -312,6 +315,7 @@ impl App {
     }
 
     fn obey_one(&mut self, key: WindowKey, asks: Asks, events: &ActiveEventLoop) {
+        let zoom = self.engine.at(key).map_or(1.0, Engine::zoom);
         let Some(pane) = self.pane(key) else { return };
         if let Some(title) = asks.title.filter(|title| *title != pane.title) {
             pane.window.set_title(&title);
@@ -328,6 +332,8 @@ impl App {
             placing::move_to(events, &pane.window, Some(screen), *at);
         }
         if let Some(size) = asks.size {
+            // The app counts in the same pixels as everything in the window.
+            let size = Size::new(size.width * zoom, size.height * zoom);
             placing::resize(&pane.window, size);
         }
         if let Some(on_top) = asks.on_top {
@@ -666,7 +672,8 @@ impl ApplicationHandler<Message> for App {
         };
         let key = pane.key;
         pane.reader.window_changed(&pane.window, &event);
-        let scale = pane.window.scale_factor();
+        let zoom = self.engine.at(key).map_or(1.0, Engine::zoom);
+        let scale = pane.window.scale_factor() * f64::from(zoom);
         if pane.has_own_edges() && pane.is_resized_by(&event) {
             self.handle(key, vec![Event::Left(Pointer::Mouse)], events);
             return;

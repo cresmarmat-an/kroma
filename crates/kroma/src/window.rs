@@ -128,6 +128,58 @@ impl Ui<'_, '_> {
         self.builder.asks().close = true;
     }
 
+    /**
+        Whether this window has the keyboard, so that what the user types goes to it. Your code
+        runs again when that changes, as long as it asks. That is the moment to save, for example:
+
+        ```no_run
+        # let (mut unsaved, text) = (true, String::new());
+        # kroma::run("Saving", move |ui| {
+        if unsaved && !ui.has_focus() {
+            unsaved = std::fs::write("notes.txt", &text).is_err();
+        }
+        # });
+        ```
+
+        Every [window](Ui::window) of an app answers for itself.
+    */
+    pub fn has_focus(&mut self) -> bool {
+        self.builder.has_focus()
+    }
+
+    /**
+        Makes everything in this window larger or smaller, on top of the scaling of the screen:
+        1.25 is a quarter larger. It stays within 0.25 and 5. The window keeps its size, so less
+        fits in, and your code sees a smaller [`Ui::window_size`]. Call it once at the top of your
+        code:
+
+        ```no_run
+        # let mut zoom = 1.0;
+        # kroma::run("Zoom", move |ui| {
+        if ui.repeating_shortcut("Ctrl+Plus") {
+            zoom += 0.1;
+        }
+        if ui.repeating_shortcut("Ctrl+-") {
+            zoom -= 0.1;
+        }
+        zoom = f32::clamp(zoom, 0.75, 2.0);
+        ui.set_zoom(zoom);
+        # });
+        ```
+
+        Every [window](Ui::window) has a zoom of its own. Sizes that describe one from outside, as
+        in [`App::size`](crate::App::size), [`Window::size`](crate::Window::size) and places on a
+        screen, don't change with it.
+    */
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.builder.set_zoom(zoom);
+    }
+
+    /// How much larger than usual everything in this window is. See [`Ui::set_zoom`].
+    pub fn zoom(&self) -> f32 {
+        self.builder.zoom()
+    }
+
     /// Changes the theme of the whole window while the app runs, as for a dark mode.
     pub fn set_theme(&mut self, theme: Theme) {
         self.builder.set_theme(theme);

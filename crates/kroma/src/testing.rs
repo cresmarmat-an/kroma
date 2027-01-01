@@ -232,7 +232,8 @@ impl Tester {
 
     /// Where the first thing with this label is, in logical pixels.
     pub fn area(&self, label: &str) -> Result<Area, TestError> {
-        let (area, scale) = (self.find(label)?.area, self.viewport.scale);
+        let scale = self.viewport.scale * self.current().zoom();
+        let area = self.find(label)?.area;
         Ok(Area::new(
             area.x / scale,
             area.y / scale,
@@ -341,8 +342,8 @@ impl Tester {
         let letter = keys.key.chars().next().filter(|_| keys.key.len() == 1);
         if let Some(letter) = letter
             && keys.command
-            && !is_used
             && !keys.alt
+            && !is_used
             && let Some(shortcut) = Shortcut::for_letter(letter, keys.shift)
         {
             self.send(&[Event::Shortcut(shortcut)]);
@@ -408,7 +409,7 @@ impl Tester {
         let scene = Scene {
             primitives: frame.primitives,
             background: frame.background,
-            scale: viewport.scale,
+            scale: frame.scale,
         };
         let pixels = offscreen
             .draw(scene, text, width, height)

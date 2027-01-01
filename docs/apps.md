@@ -66,6 +66,29 @@ if ui.button(name).clicked() {
 }
 ```
 
+## Make everything larger
+
+**Next version:** `ui.set_zoom` makes everything in the window larger or smaller, on top of the
+scaling of the screen. Call it once at the top of your code:
+
+```rust
+ui.set_zoom(settings.zoom); // 1.25 is a quarter larger.
+```
+
+The window itself keeps its size, so less fits in, and `ui.window_size()` gets smaller. To open the
+window as large again later, multiply that size by `ui.zoom()` before you save it.
+
+## Save when people look away
+
+**Next version:** `ui.has_focus()` says whether your window has the keyboard. Your code runs again
+when that changes:
+
+```rust
+if unsaved && !ui.has_focus() {
+    unsaved = std::fs::write("notes.txt", &text).is_err();
+}
+```
+
 ## Open and save files
 
 Kroma has no file dialogs of its own. The `rfd` package opens the ones of the system:
