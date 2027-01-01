@@ -62,14 +62,25 @@ fn find(events: &ActiveEventLoop, wanted: Option<&Screen>) -> Option<MonitorHand
 /// Turns a place on a screen into one that the system understands.
 fn place_on(monitor: &MonitorHandle, at: Point) -> Position {
     let scale = monitor.scale_factor();
-    let corner: LogicalPosition<f64> = monitor.position().to_logical(scale);
-    let place = LogicalPosition::new(corner.x + f64::from(at.x), corner.y + f64::from(at.y));
     if cfg!(target_os = "macos") {
         // Here, all screens together are measured in logical pixels.
-        place.into()
+        let corner: LogicalPosition<f64> = monitor.position().to_logical(scale);
+        LogicalPosition::new(corner.x + f64::from(at.x), corner.y + f64::from(at.y)).into()
     } else {
-        place.to_physical::<i32>(scale).into()
+        among_all(monitor.position(), scale, at).into()
     }
+}
+
+/// Where a place on a screen is among all screens, which are laid out in physical pixels.
+fn among_all(corner: PhysicalPosition<i32>, scale: f64, at: Point) -> PhysicalPosition<i32> {
+    let away = |length: f32| (f64::from(length) * scale).round() as i32;
+    PhysicalPosition::new(corner.x + away(at.x), corner.y + away(at.y))
+}
+
+/// The other way round: where a place among all screens is on one of them.
+fn on_one(corner: PhysicalPosition<i32>, scale: f64, place: PhysicalPosition<i32>) -> Point {
+    let away = |length: i32| (f64::from(length) / scale) as f32;
+    Point::new(away(place.x - corner.x), away(place.y - corner.y))
 }
 
 /// Which screen a window is on and where it is on it, as far as the system says so.
@@ -85,17 +96,14 @@ pub(crate) fn whereabouts(
     let is_main = Some(&monitor) == main_monitor(events).as_ref();
     let screen = screen(&monitor, is_main);
     let at = window.outer_position().ok().map(|outer| {
-        let on_screen = |place: PhysicalPosition<i32>, scale: f64| {
-            let own_scale = if cfg!(target_os = "macos") {
-                scale
-            } else {
-                monitor.scale_factor()
-            };
-            place.to_logical::<f64>(own_scale)
-        };
-        let corner = on_screen(monitor.position(), monitor.scale_factor());
-        let place = on_screen(outer, window.scale_factor());
-        Point::new((place.x - corner.x) as f32, (place.y - corner.y) as f32)
+        if cfg!(target_os = "macos") {
+            let corner: LogicalPosition<f64> =
+                monitor.position().to_logical(monitor.scale_factor());
+            let place: LogicalPosition<f64> = outer.to_logical(window.scale_factor());
+            Point::new((place.x - corner.x) as f32, (place.y - corner.y) as f32)
+        } else {
+            on_one(monitor.position(), monitor.scale_factor(), outer)
+        }
     });
     (Some(screen), at)
 }
@@ -152,4 +160,27 @@ pub(crate) fn move_to(
 pub(crate) fn resize(window: &Window, size: Size) {
     let size = LogicalSize::new(size.width, size.height);
     let _ = window.request_inner_size(size);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_the_same_on_screens_of_any_scaling() {
+        // A laptop at 150%, a large screen to its right, and one to its left and higher up.
+        let screens = [((0, 0), 1.5), ((1920, -200), 1.0), ((-2560, -1440), 1.25)];
+        for ((x, y), scale) in screens {
+            let corner = PhysicalPosition::new(x, y);
+            let at = Point::new(80.0, 44.0);
+            let place = among_all(corner, scale, at);
+            assert_eq!(on_one(corner, scale, place), at);
+        }
+        let corner = PhysicalPosition::new(-2560, -1440);
+        let place = among_all(corner, 1.25, Point::new(80.0, 40.0));
+        assert_eq!(place, PhysicalPosition::new(-2460, -1390));
+        // Above the screen and to its left is a place too.
+        let outside = among_all(corner, 1.25, Point::new(-8.0, -4.0));
+        assert_eq!(outside, PhysicalPosition::new(-2570, -1445));
+    }
 }
