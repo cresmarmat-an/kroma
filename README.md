@@ -114,7 +114,8 @@ animation, shortcuts, dropped files and your own shaders.
 styles, text that can be selected, pasted pictures, colored code, and title bars of your own. The
 [changelog](CHANGELOG.md) has the details.
 
-**Coming in the next version:** more than one window, see-through windows and windows of any form.
+**Coming in the next version:** more than one window, see-through windows, windows of any
+form, and text areas for code with line numbers and Tab.
 
 **Not ready:** file dialogs, 3D views and the web. [Known issues](docs/known-issues.md)
 has the whole list, and what to do instead.
