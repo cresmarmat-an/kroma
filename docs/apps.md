@@ -47,7 +47,12 @@ ui.menu_bar(|ui| {
 On a Mac, Ctrl means Command.
 
 A shortcut counts once, however long its keys are held. **Next version:** for small steps, such as
-zooming, `ui.repeating_shortcut("Ctrl+Plus")` counts again and again.
+zooming, `ui.repeating_shortcut("Ctrl+Plus")` counts again and again. Shortcuts with Ctrl and Alt
+work too then, such as `"Ctrl+Alt+S"`. While somebody types, your app also gets Ctrl+Shift with C,
+V or X if it asks for them.
+
+A few keyboards write extra letters with Ctrl and Alt. On a German one in Windows, Ctrl+Alt+Q writes
+an @, and goes on doing that. Some Linux desktops keep Ctrl+Alt with the arrow keys for themselves.
 
 **0.1.1:** `ui.modifiers()` says which keys are held, as for a click with Shift:
 

@@ -16,7 +16,10 @@ impl Ui<'_, '_> {
         Whether the user has just pressed a key combination, such as `"Ctrl+S"`, `"F5"` or
         `"Delete"`. On a Mac, Ctrl means Command. Ask every time your code runs, since only keys
         that were asked for are looked at. A dialog stops the shortcuts of everything behind it,
-        and a text field keeps the keys it needs itself.
+        and a text field keeps the keys it needs itself, such as Ctrl+V and Ctrl+Left.
+
+        Some keyboards write extra letters with Ctrl and Alt together, such as an @ with
+        `"Ctrl+Alt+Q"` on a German one in Windows. Those keys go on writing there.
 
         # Panics
 

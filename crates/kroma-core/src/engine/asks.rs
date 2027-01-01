@@ -203,7 +203,8 @@ impl Engine {
     /// Whether the app gave these keys a meaning that counts right now.
     fn knows(&self, keys: &Keys, again: bool) -> bool {
         let is_escape = &*keys.key == "escape" && self.has_popups();
-        let copies = keys.command && !keys.alt && matches!(&*keys.key, "a" | "c");
+        let has_more = keys.alt || keys.shift;
+        let copies = keys.command && !has_more && matches!(&*keys.key, "a" | "c");
         if is_escape
             || (self.is_editing() && keys.belongs_to_text())
             || (self.is_reading() && copies)

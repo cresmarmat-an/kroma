@@ -240,3 +240,48 @@ fn a_shortcut_repeats_only_if_the_app_wants_that() {
     let heard: Vec<_> = heard.try_iter().collect();
     assert_eq!(heard, ["save", "up", "up", "up", "up"]);
 }
+
+#[test]
+fn more_held_keys_make_shortcuts_that_typing_does_not_take() -> Result<(), TestError> {
+    let (send, heard) = mpsc::channel();
+    let all = [
+        "Ctrl+Alt+S",
+        "Ctrl+Alt+Up",
+        "Ctrl+Alt+V",
+        "Ctrl+Shift+V",
+        "Ctrl+Shift+X",
+        "Ctrl+Shift+C",
+    ];
+    let mut words = String::from("keep this");
+    let mut app = Tester::new(move |ui| {
+        for keys in all {
+            if ui.shortcut(keys) {
+                send.send(keys).expect("the test listens");
+            }
+        }
+        ui.text_area("Notes", &mut words);
+    });
+    app.click("Notes")?;
+    app.shortcut("Ctrl+A");
+    for keys in all {
+        app.shortcut(keys);
+    }
+    assert_eq!(heard.try_iter().collect::<Vec<_>>(), all);
+    assert_eq!(app.text("Notes")?, "keep this");
+    Ok(())
+}
+
+#[test]
+fn cutting_with_shift_works_where_the_app_has_no_other_use_for_it() -> Result<(), TestError> {
+    let mut words = String::from("take this");
+    let mut app = Tester::new(move |ui| {
+        ui.text_area("Notes", &mut words);
+    });
+    app.click("Notes")?;
+    app.shortcut("Ctrl+A");
+    app.shortcut("Ctrl+Alt+X");
+    assert_eq!(app.text("Notes")?, "take this");
+    app.shortcut("Ctrl+Shift+X");
+    assert_eq!(app.text("Notes")?, "");
+    Ok(())
+}

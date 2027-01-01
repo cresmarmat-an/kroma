@@ -110,26 +110,19 @@ impl Keys {
             && (is_sign || self.shift == other.shift)
     }
 
-    /// Whether a text field needs these keys for itself.
+    /**
+        Whether a text field needs these keys for itself. With Shift, the letters that copy and
+        paste are free for the app, and only do that as long as it has no other use for them.
+    */
     pub fn belongs_to_text(&self) -> bool {
         let is_function_key = self.key.len() > 1 && self.key.starts_with('f');
         if self.command && !self.alt {
-            return matches!(
-                &*self.key,
-                "a" | "c"
-                    | "v"
-                    | "x"
-                    | "y"
-                    | "z"
-                    | "left"
-                    | "right"
-                    | "up"
-                    | "down"
-                    | "home"
-                    | "end"
-                    | "backspace"
-                    | "delete"
-            );
+            return match &*self.key {
+                "a" | "c" | "v" | "x" | "y" => !self.shift,
+                "z" | "left" | "right" | "up" | "down" | "home" | "end" | "backspace"
+                | "delete" => true,
+                _ => false,
+            };
         }
         !self.alt && !is_function_key && &*self.key != "escape"
     }
@@ -182,5 +175,15 @@ mod tests {
     fn typing_wins_over_plain_letters() {
         assert!(keys("B").belongs_to_text() && keys("Ctrl+C").belongs_to_text());
         assert!(!keys("Ctrl+S").belongs_to_text() && !keys("F5").belongs_to_text());
+    }
+
+    #[test]
+    fn more_held_keys_leave_letters_to_the_app() {
+        for free in ["Ctrl+Shift+V", "Ctrl+Shift+X", "Ctrl+Shift+C", "Ctrl+Alt+V"] {
+            assert!(!keys(free).belongs_to_text(), "{free}");
+        }
+        for taken in ["Ctrl+V", "Ctrl+Shift+Z", "Ctrl+Shift+Left", "Shift+V"] {
+            assert!(keys(taken).belongs_to_text(), "{taken}");
+        }
     }
 }

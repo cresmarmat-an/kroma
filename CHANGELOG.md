@@ -43,6 +43,11 @@ Apps made with 0.1.1 keep building.
 
 - `Ui::repeating_shortcut` counts again and again while its keys are held, for small steps such as
   zooming. `Ui::shortcut` still counts once.
+- Shortcuts with Ctrl and Alt work, such as `"Ctrl+Alt+S"`. They never arrived before, because the
+  right Alt key of many keyboards counts as both. Keys that write a letter that way still do.
+  `Ui::modifiers` tells about the two together as well.
+- Ctrl+Shift+C, V and X reach an app that asks for them while a text has the keyboard. Without such
+  an app, they copy, paste and cut as before.
 
 ### New for text
 

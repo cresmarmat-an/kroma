@@ -1,9 +1,13 @@
 //! What keys mean: movement, typed letters and shortcuts.
 
+use std::borrow::Cow;
+
 use kroma_core::input::{Event, Held, Key, Modifiers, Shortcut};
 use kroma_core::keys::Keys;
 use winit::event::{ElementState, Ime, KeyEvent};
 use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+#[cfg(target_os = "windows")]
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 /// What a key asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,15 +34,14 @@ pub(crate) fn modifiers(held: ModifiersState) -> Modifiers {
     let mut modifiers = Modifiers::NONE;
     modifiers.command = is_command(held);
     modifiers.shift = held.shift_key();
-    // The right Alt key of many keyboards comes as Ctrl and Alt together, and types letters.
-    modifiers.alt = held.alt_key() && (cfg!(target_vendor = "apple") || !held.control_key());
+    modifiers.alt = held.alt_key();
     modifiers
 }
 
 pub(crate) fn translate(event: &KeyEvent, modifiers: ModifiersState, repeats_enter: bool) -> Asked {
     let down = event.state == ElementState::Pressed;
-    if is_command(modifiers) {
-        match letter(event).filter(|_| down) {
+    if edits_text(modifiers) {
+        match letter(&event.logical_key, event.physical_key).filter(|_| down) {
             Some('v') => return Asked::Paste,
             Some(letter) => {
                 let shortcut = Shortcut::for_letter(letter, modifiers.shift_key());
@@ -70,10 +73,13 @@ fn keys(event: &KeyEvent, modifiers: ModifiersState) -> Option<Keys> {
     if event.state != ElementState::Pressed {
         return None;
     }
-    let command = is_command(modifiers);
-    let key = match &event.logical_key {
+    let writes = writes_extra_letter(event, modifiers);
+    let command = is_command(modifiers) && !writes;
+    let pressed = without_extra_letters(event, modifiers);
+    let latin = letter(&pressed, event.physical_key).filter(|_| command);
+    let key = match &*pressed {
         WindowKey::Character(sign) if &**sign == "+" => "plus".into(),
-        WindowKey::Character(sign) => letter(event).filter(|_| command).map_or_else(
+        WindowKey::Character(sign) => latin.map_or_else(
             || sign.to_lowercase().into(),
             |letter| letter.to_string().into(),
         ),
@@ -83,8 +89,7 @@ fn keys(event: &KeyEvent, modifiers: ModifiersState) -> Option<Keys> {
     Some(Keys {
         command,
         shift: modifiers.shift_key(),
-        // With Ctrl, the right Alt key writes extra letters.
-        alt: modifiers.alt_key() && !modifiers.control_key(),
+        alt: modifiers.alt_key() && !writes,
         key,
     })
 }
@@ -145,24 +150,71 @@ pub(crate) fn translate_composed(ime: &Ime) -> Option<Event> {
     }
 }
 
-/// Whether the key that makes shortcuts is held. The right Alt key of many keyboards types extra
-/// letters, and Windows reports it as Ctrl and Alt together.
+/// Whether the key that makes shortcuts is held.
 fn is_command(modifiers: ModifiersState) -> bool {
     if cfg!(target_vendor = "apple") {
         modifiers.super_key()
     } else {
-        modifiers.control_key() && !modifiers.alt_key()
+        modifiers.control_key()
     }
 }
 
+/// Whether letters copy, paste and the like with what is held.
+fn edits_text(modifiers: ModifiersState) -> bool {
+    is_command(modifiers) && (cfg!(target_vendor = "apple") || !modifiers.alt_key())
+}
+
+/**
+    Whether a key writes a letter of its own with Ctrl and Alt, as the right Alt key does. Windows
+    takes the two together for that key, so both ways write an @ on a German keyboard. Every other
+    key is free for shortcuts.
+*/
+#[cfg(target_os = "windows")]
+fn writes_extra_letter(event: &KeyEvent, modifiers: ModifiersState) -> bool {
+    let both = ModifiersState::CONTROL | ModifiersState::ALT;
+    modifiers.contains(both) && is_extra_letter(&event.logical_key, &event.key_without_modifiers())
+}
+
+/// Elsewhere, the right Alt key isn't one of the keys that count as held.
+#[cfg(not(target_os = "windows"))]
+fn writes_extra_letter(_: &KeyEvent, _: ModifiersState) -> bool {
+    false
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_extra_letter(typed: &WindowKey, plain: &WindowKey) -> bool {
+    match typed {
+        WindowKey::Character(letters) => !letters.contains(char::is_control) && typed != plain,
+        WindowKey::Dead(_) => true,
+        _ => false,
+    }
+}
+
+/// The key that was pressed. Windows names none if it would write nothing with Ctrl and Alt.
+#[cfg(target_os = "windows")]
+fn without_extra_letters(event: &KeyEvent, modifiers: ModifiersState) -> Cow<'_, WindowKey> {
+    let both = ModifiersState::CONTROL | ModifiersState::ALT;
+    let is_nameless = matches!(event.logical_key, WindowKey::Unidentified(_));
+    if is_nameless && modifiers.contains(both) {
+        Cow::Owned(event.key_without_modifiers())
+    } else {
+        Cow::Borrowed(&event.logical_key)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn without_extra_letters(event: &KeyEvent, _: ModifiersState) -> Cow<'_, WindowKey> {
+    Cow::Borrowed(&event.logical_key)
+}
+
 /// The Latin letter of a key. On a keyboard for another script, its place decides.
-fn letter(event: &KeyEvent) -> Option<char> {
-    if let WindowKey::Character(typed) = &event.logical_key
+fn letter(key: &WindowKey, place: PhysicalKey) -> Option<char> {
+    if let WindowKey::Character(typed) = key
         && let Some(letter) = typed.chars().next().filter(char::is_ascii_alphabetic)
     {
         return Some(letter.to_ascii_lowercase());
     }
-    match event.physical_key {
+    match place {
         PhysicalKey::Code(KeyCode::KeyA) => Some('a'),
         PhysicalKey::Code(KeyCode::KeyB) => Some('b'),
         PhysicalKey::Code(KeyCode::KeyC) => Some('c'),
@@ -227,9 +279,8 @@ fn named(event: &KeyEvent, modifiers: ModifiersState, repeats_enter: bool) -> Op
 }
 
 fn typed(event: &KeyEvent, modifiers: ModifiersState) -> Option<Event> {
-    let commands = is_command(modifiers)
-        || (modifiers.alt_key() && !modifiers.control_key() && !cfg!(target_vendor = "apple"));
-    if commands {
+    let commands = is_command(modifiers) || (modifiers.alt_key() && !cfg!(target_vendor = "apple"));
+    if commands && !writes_extra_letter(event, modifiers) {
         return None;
     }
     // Phones don't always say what a key types.
@@ -245,12 +296,31 @@ fn typed(event: &KeyEvent, modifiers: ModifiersState) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use winit::keyboard::NativeKey;
+
+    #[test]
+    fn ctrl_and_alt_together_are_held_but_copy_nothing() {
+        let both = ModifiersState::CONTROL | ModifiersState::ALT;
+        let held = modifiers(both);
+        assert!(held.alt);
+        assert_eq!(held.command, !cfg!(target_vendor = "apple"));
+        assert!(!edits_text(both));
+    }
 
     #[test]
     fn the_right_alt_key_types_letters_instead_of_giving_commands() {
-        let both = ModifiersState::CONTROL | ModifiersState::ALT;
-        assert!(!is_command(both));
-        assert_eq!(modifiers(both).alt, cfg!(target_vendor = "apple"));
+        let letter = |letter: &str| WindowKey::Character(letter.into());
+        // A German keyboard writes @ with Q, and a Polish one an accent or another letter with O.
+        assert!(is_extra_letter(&letter("@"), &letter("q")));
+        assert!(is_extra_letter(&WindowKey::Dead(Some('´')), &letter("o")));
+        // With S, both write nothing.
+        let nothing = WindowKey::Unidentified(NativeKey::Windows(0x53));
+        assert!(!is_extra_letter(&nothing, &letter("s")));
+        assert!(!is_extra_letter(&letter("\u{13}"), &letter("s")));
+        assert!(!is_extra_letter(
+            &WindowKey::Named(NamedKey::ArrowUp),
+            &letter("s")
+        ));
     }
 
     #[test]

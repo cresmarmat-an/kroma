@@ -127,7 +127,7 @@ jobs:
         run: |
           cargo build --release --locked --bins
           Copy-Item target/release/kroma-lab.exe ../target/release/examples/kroma-check.exe
-          Copy-Item target/release/kroma-window-check.exe ../target/release/examples/
+          Copy-Item target/release/kroma-window-check.exe, target/release/kroma-keys.exe ../target/release/examples/
 
       - name: Open the programs and take their pictures
         shell: pwsh
@@ -146,6 +146,10 @@ jobs:
       - name: Try what windows can do on a real screen
         shell: pwsh
         run: ./tools/try-windows.ps1 -From target/release/examples -Into target/pictures/windows
+
+      - name: Press keys of two keyboard layouts
+        shell: pwsh
+        run: ./tools/try-keys.ps1 -From target/release/examples
 
       - name: Open one that loses the graphics driver again and again
         shell: pwsh

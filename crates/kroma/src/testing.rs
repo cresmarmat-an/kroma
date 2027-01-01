@@ -342,6 +342,7 @@ impl Tester {
         if let Some(letter) = letter
             && keys.command
             && !is_used
+            && !keys.alt
             && let Some(shortcut) = Shortcut::for_letter(letter, keys.shift)
         {
             self.send(&[Event::Shortcut(shortcut)]);
