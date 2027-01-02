@@ -89,6 +89,12 @@ impl Engine {
         self.field(focus).map(|field| field.id)
     }
 
+    /// Whether the user is in a text field that has only one line.
+    pub(super) fn writes_one_line(&self) -> bool {
+        let field = self.focused_field().and_then(|id| self.field(id));
+        field.is_some_and(|field| field.sense == Sense::Edit)
+    }
+
     fn field(&self, id: Id) -> Option<&Target> {
         self.targets
             .iter()

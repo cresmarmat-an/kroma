@@ -202,15 +202,19 @@ impl Engine {
         true
     }
 
+    /// Whether the text that has the keyboard needs these keys. One line has no use for those that
+    /// go up and down, so a list below a search can use them.
+    fn keeps(&self, keys: &Keys) -> bool {
+        let goes_to_lines = matches!(&*keys.key, "up" | "down" | "pageup" | "pagedown");
+        keys.belongs_to_text() && !(goes_to_lines && self.writes_one_line())
+    }
+
     /// Whether the app gave these keys a meaning that counts right now.
     fn knows(&self, keys: &Keys, again: bool) -> bool {
         let is_escape = &*keys.key == "escape" && self.has_popups();
         let has_more = keys.alt || keys.shift;
         let copies = keys.command && !has_more && matches!(&*keys.key, "a" | "c");
-        if is_escape
-            || (self.is_editing() && keys.belongs_to_text())
-            || (self.is_reading() && copies)
-        {
+        if is_escape || (self.is_editing() && self.keeps(keys)) || (self.is_reading() && copies) {
             return false;
         }
         // Behind a dialog nothing works, and shortcuts are no exception.

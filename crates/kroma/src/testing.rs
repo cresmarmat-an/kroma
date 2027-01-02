@@ -102,6 +102,8 @@ pub struct Tester {
     woken: Arc<AtomicBool>,
     /// Which keys are down for everything that follows.
     held: Held,
+    /// When the app wants to run again, counted from now.
+    wake: Option<Duration>,
 }
 
 const FIRST_VIEWPORT: Viewport = Viewport {
@@ -127,6 +129,7 @@ impl Tester {
             tip: None,
             woken: Arc::default(),
             held: Held::default(),
+            wake: None,
         };
         let woken = tester.woken.clone();
         let wake = move || woken.store(true, Ordering::Relaxed);
@@ -179,7 +182,8 @@ impl Tester {
         self
     }
 
-    /// Lets time pass, frame by frame, for apps and shaders that keep moving.
+    /// Lets time pass, frame by frame, for apps and shaders that keep moving, and for those that
+    /// asked for it with [`Ui::wake_after`].
     pub fn wait(&mut self, time: Duration) {
         let frames = time.as_micros().div_ceil(STEP.as_micros());
         for _ in 0..frames {
@@ -435,11 +439,18 @@ impl Tester {
         if self.woken.swap(false, Ordering::Relaxed) {
             self.engine.refresh();
         }
+        self.wake = self.wake.map(|left| left.saturating_sub(STEP));
+        if self.wake.take_if(|left| left.is_zero()).is_some() {
+            self.engine.refresh();
+        }
         let others = self.engine.windows().into_iter().map(|(key, _)| key);
         let keys: Vec<WindowKey> = std::iter::once(WindowKey::MAIN).chain(others).collect();
         let mut is_moving = false;
         for key in keys {
             is_moving |= self.frame_of(key);
+        }
+        if let Some(wake) = self.engine.take_wake() {
+            self.wake = wake;
         }
         is_moving || self.engine.is_stale()
     }
