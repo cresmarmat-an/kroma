@@ -555,13 +555,8 @@ impl Painter<'_> {
     /// Fills what lies behind a part of a text.
     fn behind(&mut self, page: &Page, at: Point, part: &Range<usize>, radius: f32, color: Color) {
         for Stretch { area, .. } in page.stretches(part) {
-            let area = Area {
-                x: at.x + area.x,
-                y: self.whole(at.y + area.y),
-                height: self.whole(area.height),
-                ..area
-            };
-            self.rounded(area, radius, color);
+            let place = Area::new(at.x + area.x, at.y + area.y, area.width, area.height);
+            self.rounded(self.whole_rows(place), radius, color);
         }
     }
 
@@ -667,12 +662,12 @@ impl Painter<'_> {
         // A long line has several rows, but its colors are only asked for once.
         let mut colors = (usize::MAX, Vec::new());
         for row in page.rows_between(room.y - top, room.bottom() - top) {
-            let y = self.whole(top + row.top);
+            let place = self.whole_rows(Area::new(left, top + row.top, inside.width, row.height));
             if let Some(highlighter) = field.highlighter.filter(|_| colors.0 != row.number) {
                 let line = shown.text.get(row.paragraph()).unwrap_or_default();
                 colors = (row.number, highlighter.colors(row.number, line));
             }
-            self.row(field, state, row, Point::new(left, y), &colors.1);
+            self.row(field, state, row, place, &colors.1);
         }
         if field.caret_shows {
             let caret = page.caret_area(shown.caret);
@@ -720,20 +715,20 @@ impl Painter<'_> {
         });
     }
 
-    /// Writes one row of a text field on top of what is selected in it.
+    /// Writes one row of a text field at its place, on top of what is selected in it.
     fn row(
         &mut self,
         field: &Field,
         state: &State,
         row: &Row,
-        at: Point,
+        place: Area,
         colors: &[(Range<usize>, Color)],
     ) {
         let shown = field.shown;
         if field.edited {
             let color = state.theme.accent.alpha(SELECTION_OPACITY);
             for (from, to) in row.stretches(&shown.selected) {
-                let part = Area::new(at.x + from, at.y, to - from, row.height);
+                let part = Area::new(place.x + from, place.y, to - from, place.height);
                 self.rect(part, color);
             }
         }
@@ -752,11 +747,23 @@ impl Painter<'_> {
         let words = whole.part(row.bytes.clone());
         if !words.text.is_empty() {
             let colors = colors.iter().map(|(_, color)| *color);
+            let at = Point::new(place.x, place.y);
             self.words(at, &words, state.style.text, colors);
         }
         for (from, to) in row.stretches(&shown.composing) {
-            let line = Area::new(at.x + from, at.y + row.height, to - from, 1.0);
+            let line = Area::new(place.x + from, place.y + row.height, to - from, 1.0);
             self.rect(line, state.style.text);
+        }
+    }
+
+    /// The same area from a whole pixel to a whole pixel, so that no line shows between it and the
+    /// one in the next row.
+    fn whole_rows(&self, area: Area) -> Area {
+        let top = self.whole(area.y);
+        Area {
+            y: top,
+            height: self.whole(area.bottom()) - top,
+            ..area
         }
     }
 

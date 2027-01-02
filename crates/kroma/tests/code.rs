@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use kroma::testing::{TestError, Tester};
-use kroma::{Key, Modifiers, Point, Response, Selection, Ui};
+use kroma::{Key, Modifiers, Point, Response, Selection, Style, Ui};
 
 /// What the code around the text area saw, and what it should do next.
 #[derive(Default)]
@@ -253,5 +253,23 @@ fn numbers_make_room_for_themselves_and_show() -> Result<(), TestError> {
     };
     assert_eq!(inked(&paper(false)?), 0);
     assert!(inked(&paper(true)?) > 40);
+    Ok(())
+}
+
+#[test]
+fn no_line_shows_between_two_selected_rows() -> Result<(), TestError> {
+    let text = "        deep\n".repeat(5);
+    for size in [13.0, 14.0, 15.3] {
+        let style = Style::new().font_size(size);
+        let (mut app, desk) = editor(&text, move |area| area.style(style.clone()));
+        select(&mut app, &desk, Selection::from(0..text.len()))?;
+        let area = app.area("Code")?;
+        let picture = app.screenshot()?;
+        // This column runs through the spaces before the words.
+        let x = (area.x + 20.0) as u32;
+        let rows = (area.y as u32 + 14)..(area.y as u32 + 60);
+        let column: Vec<_> = rows.filter_map(|y| picture.pixel(x, y)).collect();
+        assert!(column.iter().all(|pixel| *pixel == column[0]), "{size}");
+    }
     Ok(())
 }
