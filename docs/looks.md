@@ -105,6 +105,7 @@ if goes_to_line {
   the next control again, for people without a mouse.
 - `wrap(false)` keeps every line on one line, and people scroll across to read on.
 - `undoable` lets Ctrl+Z take back what your code changes too, such as a bracket that it closes.
+- `.style(Style::new().ligatures(false))` keeps signs such as `=>` apart. That works on any text.
 - `selection()` says where the caret is and what is selected, in bytes from the start of the text.
   `select` changes that, and scrolls there.
 - `scroll_position()` and `scroll_to` bring a file back at the place where somebody left it.
@@ -123,6 +124,9 @@ ui.card(|ui| {
 ```
 
 Give it to the theme, and all of a kind are glass: `Theme::dark().control("popover", glass)`.
+
+**Next version:** the line between two panels is `"split_edge"`:
+`Theme::dark().control("split_edge", Style::new().fill(color))`.
 
 `blend(Blend::Multiply)` darkens like a colored film, `Blend::Screen` brightens like a second
 projector, and `Blend::Add` is for glows. In your own drawings, use `paint.backdrop_blur` and
@@ -228,6 +232,8 @@ page.written(self.text.clone(), self.selection).draw(self.look());
   ```
 
 - `text_in_colors` writes one line in several colors, from parts such as `("let", BLUE)`.
+  `text_in_styles` takes a `Style` for each part instead, which can also be bold or italic.
+- `without_ligatures` keeps signs such as `=>` apart that a font for code would join.
 - `written` tells screen readers the text, the selection and the caret, so they read letters, words
   and lines as the caret moves. A screen reader can move the caret too: that is `Typing::Select`.
 

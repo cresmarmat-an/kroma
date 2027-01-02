@@ -49,7 +49,7 @@ On a Mac, Ctrl means Command.
 A shortcut counts once, however long its keys are held. **Next version:** for small steps, such as
 zooming, `ui.repeating_shortcut("Ctrl+Plus")` counts again and again. Shortcuts with Ctrl and Alt
 work too then, such as `"Ctrl+Alt+S"`. While somebody types, your app also gets Ctrl+Shift with C,
-V or X if it asks for them.
+V or X if it asks for them, and the arrow keys up and down from a text with one line.
 
 A few keyboards write extra letters with Ctrl and Alt. On a German one in Windows, Ctrl+Alt+Q writes
 an @, and goes on doing that. Some Linux desktops keep Ctrl+Alt with the arrow keys for themselves.
@@ -146,6 +146,7 @@ button.popover(&mut is_filtering, |ui| {
 | Two panels that share the window | `ui.split_with(Split::share(Side::Left, 0.3), ...)` |
 | Panels that touch | `Split::new(Side::Left, 240.0).thin()` |
 | A wide dialog | `ui.dialog_sized("Export", &mut is_open, 720.0, ...)` |
+| **Next version:** a dialog near the top, without a heading | `ui.dialog_with(Dialog::new("Commands").heading(false).top(48.0), &mut is_open, ...)` |
 
 ## Drag one thing onto another
 

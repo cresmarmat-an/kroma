@@ -26,6 +26,13 @@ Apps made with 0.1.1 keep building.
 - `Ui::has_focus` says whether a window has the keyboard, and runs your code again when that
   changes, for example to save.
 
+### New for dialogs and splits
+
+- `Dialog` says more about a dialog than its title, and `Ui::dialog_with` shows it: without a
+  heading, near the top of the window as for a list of commands, wider, or with a look of its own.
+- A theme can color the edge of a split with `theme.control("split_edge", ...)`, and the one between
+  two columns of a table with `"column_edge"`.
+
 ### New for controls of your own
 
 - A control can take in typing with `Custom::typed`: letters, held keys, pasted text, what is still
@@ -40,6 +47,8 @@ Apps made with 0.1.1 keep building.
 - `Painter::shadow_of` draws the soft shadow of a shape of any form.
 - `Painter::text_in_colors` writes one text in which every part has its own color, such as a line of
   code.
+- `Painter::text_in_styles` does the same for parts that are also bold, lean to the right, or have
+  another font or size.
 - `ruler` is a new example: a reading ruler that dims the screen around the lines you read. It has
   a see-through layer that no click stops at, and a wooden grip that is its own window.
 
@@ -52,6 +61,8 @@ Apps made with 0.1.1 keep building.
   `Ui::modifiers` tells about the two together as well.
 - Ctrl+Shift+C, V and X reach an app that asks for them while a text has the keyboard. Without such
   an app, they copy, paste and cut as before.
+- Shortcuts with the arrow keys up and down and with Page Up and Page Down work while a
+  `text_field` has the keyboard, so a list below a search can use them. A `text_area` keeps them.
 
 ### New for text
 
@@ -64,6 +75,13 @@ Apps made with 0.1.1 keep building.
   `line_numbers`, `takes_tab` and `wrap`. See [Text with several looks](docs/looks.md#text-with-several-looks).
 - `undoable` lets Ctrl+Z take back what your code changes in a text too.
 - `selection`, `select`, `scroll_position` and `scroll_to` read and set the place in a text.
+- `Style::ligatures` and `Painter::without_ligatures` keep signs such as `=>` apart, which fonts for
+  code join into one.
+- No line shows any more between two selected rows of a text.
+
+### New for tests
+
+- `Tester::wait` runs your code again when `Ui::wake_after` asked for it.
 
 ### Faster
 

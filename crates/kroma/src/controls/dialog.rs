@@ -12,6 +12,7 @@ use kroma_core::paint::Painter;
 use kroma_core::popup::{Anchor, Popup, PopupKind};
 use kroma_core::scroll::{Axis, Scrolling};
 use kroma_core::semantics::Role;
+use kroma_core::style::Style;
 
 use super::menu::menu_style;
 use crate::Ui;
@@ -21,6 +22,80 @@ const WIDEST: f32 = 440.0;
 const WINDOW_MARGIN: f32 = 24.0;
 /// How dark the window behind it gets.
 const SHADE: f32 = 0.4;
+
+/**
+    What a dialog is like, for more than a title in the middle of the window:
+
+    ```no_run
+    use kroma::{Dialog, Style};
+
+    # let (mut is_open, mut words) = (true, String::new());
+    # kroma::run("Commands", move |ui| {
+    let commands = Dialog::new("Commands")
+        .heading(false)
+        .top(48.0)
+        .widest(600.0)
+        .style(Style::new().padding(8.0, 8.0));
+    ui.dialog_with(commands, &mut is_open, |ui| {
+        ui.text_field("Search", &mut words);
+    });
+    # });
+    ```
+*/
+#[derive(Clone, Debug)]
+pub struct Dialog {
+    title: String,
+    heading: bool,
+    widest: f32,
+    top: Option<f32>,
+    shade: f32,
+    style: Style,
+}
+
+impl Dialog {
+    /// A dialog with a title, which tells it from others and is what a screen reader says.
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            heading: true,
+            widest: WIDEST,
+            top: None,
+            shade: SHADE,
+            style: Style::new(),
+        }
+    }
+
+    /// Shows the title as a heading, or leaves that to you. Usually it shows.
+    pub fn heading(mut self, shows: bool) -> Self {
+        self.heading = shows;
+        self
+    }
+
+    /// Lets it be this wide. It is only as wide as what is in it needs, and never wider than the
+    /// window.
+    pub fn widest(mut self, width: f32) -> Self {
+        self.widest = width;
+        self
+    }
+
+    /// Puts it this far below the top of the window, and not in the middle.
+    pub fn top(mut self, distance: f32) -> Self {
+        self.top = Some(distance);
+        self
+    }
+
+    /// Sets how dark the window behind it gets. 0 leaves it as it is, and 1 is black.
+    pub fn shade(mut self, shade: f32) -> Self {
+        self.shade = shade;
+        self
+    }
+
+    /// Changes its look, such as its background, its corners and the space at its edges.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = style;
+        self
+    }
+}
 
 impl Ui<'_, '_> {
     /**
@@ -66,11 +141,16 @@ impl Ui<'_, '_> {
         widest: f32,
         content: impl FnOnce(&mut Ui),
     ) {
+        self.dialog_with(Dialog::new(title.as_ref()).widest(widest), open, content);
+    }
+
+    /// Does the same as [`Ui::dialog`], with more to say about how: see [`Dialog`].
+    pub fn dialog_with(&mut self, dialog: Dialog, open: &mut bool, content: impl FnOnce(&mut Ui)) {
         if !*open {
             return;
         }
         let window = self.window_size();
-        let owner = self.builder.open_id().child(("dialog", title.as_ref()));
+        let owner = self.builder.open_id().child(("dialog", &*dialog.title));
         if self.builder.was_dismissed(owner) {
             *open = false;
             return;
@@ -79,13 +159,20 @@ impl Ui<'_, '_> {
             width: window.width.into(),
             height: window.height.into(),
             align: Align::Center,
-            justify: Justify::Center,
+            justify: if dialog.top.is_some() {
+                Justify::Start
+            } else {
+                Justify::Center
+            },
+            padding: Insets {
+                top: dialog.top.unwrap_or_default().max(0.0),
+                ..Insets::default()
+            },
             place: Some(Point::default()),
             ..BoxLayout::default()
         };
-        let shade = |paint: &mut Painter, state: &State| {
-            paint.rect(state.area, BLACK.alpha(SHADE));
-        };
+        let color = BLACK.alpha(dialog.shade.clamp(0.0, 1.0));
+        let shade = move |paint: &mut Painter, state: &State| paint.rect(state.area, color);
         let behind = Element {
             layout,
             look: Rc::new(shade),
@@ -100,38 +187,42 @@ impl Ui<'_, '_> {
         self.builder.key(("dialog", owner));
         self.builder.nest(behind, |builder| {
             let ui = &mut Ui { builder };
-            ui.dialog_card(title.as_ref(), window, widest, content);
+            ui.dialog_card(dialog, window, content);
         });
     }
 
     fn dialog_card(
         &mut self,
-        title: &str,
+        dialog: Dialog,
         window: Size,
-        widest: f32,
         content: impl FnOnce(&mut Ui),
     ) -> ElementRef {
         let theme = self.theme();
+        let above = dialog.top.map_or(WINDOW_MARGIN / 2.0, |top| top.max(0.0));
         let layout = BoxLayout {
             gap: theme.spacing * 1.5,
             padding: Insets::all(theme.spacing * 2.5),
             keeps_sizes: true,
             width: Length::Auto,
             max: Size::new(
-                widest.min(window.width - WINDOW_MARGIN).max(0.0),
-                (window.height - WINDOW_MARGIN).max(0.0),
+                dialog.widest.min(window.width - WINDOW_MARGIN).max(0.0),
+                (window.height - above - WINDOW_MARGIN / 2.0).max(0.0),
             ),
             ..BoxLayout::default()
         };
         let element = Element {
             layout,
-            style: menu_style(theme).radius(theme.radius * 1.5),
+            style: dialog
+                .style
+                .over(menu_style(theme).radius(theme.radius * 1.5)),
             scrolling: Some(Scrolling::new(Axis::Down)),
-            ..Element::new("dialog", Role::Dialog, title)
+            ..Element::new("dialog", Role::Dialog, &dialog.title)
         };
         self.builder.nest(element, |builder| {
             let ui = &mut Ui { builder };
-            ui.heading(title);
+            if dialog.heading {
+                ui.heading(&dialog.title);
+            }
             content(ui);
         })
     }

@@ -27,6 +27,7 @@ mod window_buttons;
 
 pub use container::Container;
 pub use custom::Custom;
+pub use dialog::Dialog;
 pub use drop::DropZone;
 pub use response::Response;
 pub use rich::Span;
