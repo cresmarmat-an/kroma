@@ -3,9 +3,12 @@
 What is new in each version of Kroma. Versions that start with 0.1 only add and fix things. Version
 0.2 may rename some, and this page will say how to follow.
 
-## Unreleased
+## 0.1.2
 
-Apps made with 0.1.1 keep building.
+January 2, 2027. More than one window, more for editors of text and code, and faster drawing
+without a graphics card. Apps made with 0.1.1 keep building. The new windows were tried by hand on
+one Windows PC, and by GitHub's computers on Windows and Linux. What nobody has tried yet is in the
+[known issues](docs/known-issues.md).
 
 ### New for windows
 
@@ -90,6 +93,8 @@ Apps made with 0.1.1 keep building.
   second here.
 - Long texts in a `text_area` are compared less often. One with 50,000 lines scrolls from 68 up to
   117 pictures a second here, without a graphics card.
+- A blinking caret takes about half the work it took, or less, where there is no graphics card. It
+  still draws the whole window again each time, and stops after 11 seconds without typing.
 
 ### Fixed
 

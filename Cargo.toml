@@ -4,17 +4,17 @@ members = ["crates/*"]
 exclude = ["lab", "judges", "bench"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT"
 repository = "https://github.com/cresmarmat-an/kroma"
 
 [workspace.dependencies]
-kroma-core = { version = "0.1.1", path = "crates/kroma-core" }
-kroma-render = { version = "0.1.1", path = "crates/kroma-render" }
-kroma-shell = { version = "0.1.1", path = "crates/kroma-shell" }
-kroma-text = { version = "0.1.1", path = "crates/kroma-text" }
+kroma-core = { version = "0.1.2", path = "crates/kroma-core" }
+kroma-render = { version = "0.1.2", path = "crates/kroma-render" }
+kroma-shell = { version = "0.1.2", path = "crates/kroma-shell" }
+kroma-text = { version = "0.1.2", path = "crates/kroma-text" }
 
 # Every outside crate is listed here and used by exactly one Kroma crate.
 accesskit = "0.25.2"

@@ -58,7 +58,7 @@ This opens a window with a number and a button. Each click adds one.
 To use Kroma in your own project, you need [Rust](https://rust-lang.org/tools/install) 1.96 or newer:
 
 ```sh
-cargo add kroma --git https://github.com/cresmarmat-an/kroma --tag v0.1.1
+cargo add kroma --git https://github.com/cresmarmat-an/kroma --tag v0.1.2
 ```
 
 [The website](https://cresmarmat-an.github.io/kroma/) has tutorials that start from here.
@@ -108,14 +108,12 @@ them yet.
 
 **Ready:** text, buttons, switches, tick boxes, sliders, text fields and large text boxes, drop-down
 lists, menus, dialogs, tabs, tables, trees, split panels, pictures, scrolling, long lists, themes,
-animation, shortcuts, dropped files and your own shaders.
+animation, shortcuts, dropped files, popovers, drag and drop, frosted glass, text with links and
+several styles, title bars of your own, and your own shaders.
 
-**New in 0.1.1:** popovers, drag and drop, frosted glass, blend modes, text with links and several
-styles, text that can be selected, pasted pictures, colored code, and title bars of your own. The
-[changelog](CHANGELOG.md) has the details.
-
-**Coming in the next version:** more than one window, see-through windows, windows of any
-form, and text areas for code with line numbers and Tab.
+**New in 0.1.2:** more than one window, see-through windows, windows of any form, a zoom for the
+whole window, text areas for code with line numbers and Tab, and controls of your own that people
+can type into. The [changelog](CHANGELOG.md) has the details.
 
 **Not ready:** file dialogs, 3D views and the web. [Known issues](docs/known-issues.md)
 has the whole list, and what to do instead.

@@ -7,15 +7,15 @@ here, please [open an issue](https://github.com/cresmarmat-an/kroma/issues).
 
 | What | Until it works |
 | --- | --- |
-| An app has one window in 0.1.1. The next version has [more](apps.md#more-windows) | Use dialogs, tabs or panels |
 | No dialogs of the system for opening and saving files | Add the [`rfd`](https://crates.io/crates/rfd) package. [How to](apps.md#open-and-save-files) |
 | A text area with more than about 20,000 lines takes a second or longer to open | Show a part of it, or read it line by line into a list |
 | Text in a field has one font and one size. Only its [colors](looks.md#text-with-several-looks) can differ | |
 | A selection stays in one text, and is made with a mouse, not with a finger | Put what belongs together in one text, and offer a button that calls `ui.copy` on phones |
 | Dragging one thing onto another works with a mouse, not with a finger or the keyboard | Offer a menu too |
 | Text can be shown from right to left, but the rest of the window doesn't turn around | |
+| Each blink of a caret draws the whole window again. That only matters without a graphics card, and it stops after 11 seconds | |
 | A list taller than about 16 million pixels scrolls in small jumps | Show a part of it, or let people search |
-| No 3D views, and in 0.1.1 no shadows under free shapes | [Shaders](looks.md#bring-your-own-shader) can do some of it |
+| No 3D views | [Shaders](looks.md#bring-your-own-shader) can do some of it |
 | Pictures are PNG and JPEG files | Turn others into pixels yourself, and use `Image::from_rgba` |
 
 ## Windows
@@ -23,6 +23,12 @@ here, please [open an issue](https://github.com/cresmarmat-an/kroma/issues).
 - **See-through windows** need Direct3D 12, which nearly every PC with Windows 10 or 11 has. On one
   that draws with OpenGL, such a window gets an ordinary background, and `ui.is_see_through()` says
   so.
+- **Tried by hand on one PC:** the new windows of 0.1.2 worked on a computer with Intel HD Graphics
+  520 and one screen. See-through ones, dragging, staying on top, the task bar and clicks that go
+  through were all right, at 60 pictures a second. Two screens with different scaling were only
+  tried in calculations, not on a desk.
+- **Screen readers:** the tests check what Kroma tells them, but nobody has listened to an app with
+  Narrator or NVDA yet.
 
 A program that you download may get a warning from Windows, because it isn't signed. That is the
 same for every program without a certificate, whatever it is made with.
@@ -56,7 +62,8 @@ same for every program without a certificate, whatever it is made with.
   Intel Mac at hand, a virtual one from GitHub, stops answering when the drawing tests start.
 - An app isn't packed into an `.app` for you.
 - Pasting pictures, title bars of your own, and more than one window are built and checked, but
-  nobody has tried them by hand on a Mac yet.
+  nobody has tried them by hand on a Mac yet. The same goes for VoiceOver, which reads the window to
+  people who can't see it.
 
 ## Android (preview)
 

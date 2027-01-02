@@ -3,8 +3,7 @@
 What most apps need besides buttons. The [`seedbook` example](../crates/kroma/examples/seedbook) uses
 nearly all of it in one small app.
 
-Parts marked with **0.1.1** are new in that version. **Next version** means that they are on the main
-branch, and in no version yet.
+Parts marked with **0.1.1** or **0.1.2** are new in that version.
 
 ## Keep your data
 
@@ -46,10 +45,10 @@ ui.menu_bar(|ui| {
 
 On a Mac, Ctrl means Command.
 
-A shortcut counts once, however long its keys are held. **Next version:** for small steps, such as
-zooming, `ui.repeating_shortcut("Ctrl+Plus")` counts again and again. Shortcuts with Ctrl and Alt
-work too then, such as `"Ctrl+Alt+S"`. While somebody types, your app also gets Ctrl+Shift with C,
-V or X if it asks for them, and the arrow keys up and down from a text with one line.
+A shortcut counts once, however long its keys are held. **0.1.2:** for small steps, such as zooming,
+`ui.repeating_shortcut("Ctrl+Plus")` counts again and again. Shortcuts with Ctrl and Alt work too,
+such as `"Ctrl+Alt+S"`. While somebody types, your app also gets Ctrl+Shift with C, V or X if it
+asks for them, and the arrow keys up and down from a text with one line.
 
 A few keyboards write extra letters with Ctrl and Alt. On a German one in Windows, Ctrl+Alt+Q writes
 an @, and goes on doing that. Some Linux desktops keep Ctrl+Alt with the arrow keys for themselves.
@@ -68,7 +67,7 @@ if ui.button(name).clicked() {
 
 ## Make everything larger
 
-**Next version:** `ui.set_zoom` makes everything in the window larger or smaller, on top of the
+**0.1.2:** `ui.set_zoom` makes everything in the window larger or smaller, on top of the
 scaling of the screen. Call it once at the top of your code:
 
 ```rust
@@ -80,7 +79,7 @@ window as large again later, multiply that size by `ui.zoom()` before you save i
 
 ## Save when people look away
 
-**Next version:** `ui.has_focus()` says whether your window has the keyboard. Your code runs again
+**0.1.2:** `ui.has_focus()` says whether your window has the keyboard. Your code runs again
 when that changes:
 
 ```rust
@@ -146,7 +145,7 @@ button.popover(&mut is_filtering, |ui| {
 | Two panels that share the window | `ui.split_with(Split::share(Side::Left, 0.3), ...)` |
 | Panels that touch | `Split::new(Side::Left, 240.0).thin()` |
 | A wide dialog | `ui.dialog_sized("Export", &mut is_open, 720.0, ...)` |
-| **Next version:** a dialog near the top, without a heading | `ui.dialog_with(Dialog::new("Commands").heading(false).top(48.0), &mut is_open, ...)` |
+| A dialog near the top, without a heading (0.1.2) | `ui.dialog_with(Dialog::new("Commands").heading(false).top(48.0), &mut is_open, ...)` |
 
 ## Drag one thing onto another
 
@@ -264,7 +263,7 @@ belong. Kroma draws below what they show. No such package has been tried with it
 
 ## More windows
 
-**Next version:** `ui.window` opens another window for as long as a variable of yours is true. When
+**0.1.2:** `ui.window` opens another window for as long as a variable of yours is true. When
 someone closes it, the variable becomes false. It uses the same data as everything around it:
 
 ```rust

@@ -3,8 +3,7 @@
 You decide how a control is drawn. Clicks, touch, the keyboard and screen readers keep working,
 because they belong to the control and not to the drawing.
 
-Parts marked with **0.1.1** are new in that version. **Next version** means that it is on `main`,
-and not in a version yet.
+Parts marked with **0.1.1** or **0.1.2** are new in that version.
 
 There are four ways to change a look. Start with the first, and go further only when you need to.
 
@@ -84,7 +83,7 @@ ui.text_area("Code", &mut code)
 
 `read_only(true)` turns a field into a log that can be read and copied.
 
-**Next version:** the rest of what an editor for code needs:
+**0.1.2:** the rest of what an editor for code needs:
 
 ```rust
 let mut field = ui
@@ -125,7 +124,7 @@ ui.card(|ui| {
 
 Give it to the theme, and all of a kind are glass: `Theme::dark().control("popover", glass)`.
 
-**Next version:** the line between two panels is `"split_edge"`:
+**0.1.2:** the line between two panels is `"split_edge"`:
 `Theme::dark().control("split_edge", Style::new().fill(color))`.
 
 `blend(Blend::Multiply)` darkens like a colored film, `Blend::Screen` brightens like a second
@@ -150,8 +149,7 @@ Its code is in the [`playhouse` example](../crates/kroma/examples/playhouse).
   that you export from Figma and other design tools.
 - **Lines:** any width, with round or flat ends, dashes and dots.
 - **Colors:** one color, or many that flow into each other, on shapes, lines and text.
-- **Shadows and glows:** under boxes, and in the next version under free shapes too, with
-  `shadow_of`.
+- **Shadows and glows:** under boxes, and under free shapes with `shadow_of` (0.1.2).
 - **Pictures:** PNG and JPEG files, in a box or cut to any shape.
 - **Place:** turn, resize, fade or cut off anything. `ui.at` puts it anywhere.
 - **Clicks:** with `form`, only the shape itself can be clicked, so a slice of a ring is a real
@@ -194,7 +192,7 @@ ui.at(self.place.x, self.place.y, |ui| {
 
 ## Let people type into it
 
-**Next version:** `typed` lets a control of your own take in typing, as for a code editor. It gives
+**0.1.2:** `typed` lets a control of your own take in typing, as for a code editor. It gives
 you what came since your code ran last, in the right order:
 
 ```rust
