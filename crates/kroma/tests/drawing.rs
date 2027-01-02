@@ -384,6 +384,34 @@ fn one_line_can_have_many_colors() -> Result<(), TestError> {
 }
 
 #[test]
+fn parts_of_one_line_can_be_bold_and_lean() -> Result<(), TestError> {
+    let line = Area::new(4.0, 4.0, 92.0, 40.0);
+    // How many pixels of each color the letters take.
+    let ink = |picture: &Screenshot| {
+        let (pixels, _) = picture.pixels.as_chunks::<4>();
+        [0, 2].map(|part| pixels.iter().filter(|pixel| pixel[part] > 128).count())
+    };
+    let of = |red: Style, blue: Style| {
+        let picture = draw(move |paint| {
+            let parts = [("ll", &red), ("ll", &blue)];
+            paint.text_in_styles(line, &parts, BLUE, TextPlace::Line);
+        })?;
+        Ok::<_, TestError>(ink(&picture))
+    };
+    let red = Style::new().text(RED);
+    let [thin, other] = of(red.clone(), Style::new())?;
+    assert!(
+        thin > 0 && other > 0,
+        "a part without a color takes the usual one"
+    );
+    let [bold, _] = of(red.clone().font_weight(900.0), Style::new())?;
+    assert!(bold > thin + thin / 3, "{bold} is hardly more than {thin}");
+    let lean = of(red.italic(true), Style::new())?;
+    assert_ne!(lean, [thin, other]);
+    Ok(())
+}
+
+#[test]
 fn a_large_card_looks_the_same_however_it_is_painted() -> Result<(), TestError> {
     let paper = rgb(0xe8e2d4).alpha(0.7);
     // One color goes a faster way than two, even if nobody can tell the two apart.

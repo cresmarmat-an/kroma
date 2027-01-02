@@ -225,6 +225,7 @@ mod tests {
             size: 14.0,
             weight: 400.0,
             italic: false,
+            joined: true,
             pieces: Rc::default(),
         };
         let start = Point::new(8.0, 4.0);

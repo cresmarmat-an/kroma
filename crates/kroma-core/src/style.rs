@@ -67,6 +67,7 @@ pub struct Style {
     pub(crate) min_size: Option<Size>,
     pub(crate) font: Option<Rc<str>>,
     pub(crate) italic: Option<bool>,
+    pub(crate) ligatures: Option<bool>,
     pub(crate) font_size: Option<f32>,
     pub(crate) font_weight: Option<f32>,
     pub(crate) hovered: Option<Box<Style>>,
@@ -170,6 +171,13 @@ impl Style {
         self
     }
 
+    /// Lets signs such as `=>` and `!=` join into one, as many fonts for code do, or keeps them
+    /// apart. They join unless you say `false`.
+    pub fn ligatures(mut self, ligatures: bool) -> Self {
+        self.ligatures = Some(ligatures);
+        self
+    }
+
     /// Sets the text size in logical pixels.
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
@@ -219,6 +227,7 @@ impl Style {
             min_size: self.min_size.or(below.min_size),
             font: self.font.or(below.font),
             italic: self.italic.or(below.italic),
+            ligatures: self.ligatures.or(below.ligatures),
             font_size: self.font_size.or(below.font_size),
             font_weight: self.font_weight.or(below.font_weight),
             hovered: state(self.hovered, below.hovered),

@@ -12,7 +12,7 @@ use crate::look::{Field, State};
 use crate::path::{Path, Stroke};
 use crate::rich::{Paint, Part, Rich};
 use crate::shader::{Inputs, Shader};
-use crate::style::{Blend, Border, Shadow, Visual};
+use crate::style::{Blend, Border, Shadow, Style, Visual};
 use crate::text::{CUT, Piece, ShapedText, TextCache, TextEngine, TextSpec};
 use crate::transform::{STILL, Transform};
 
@@ -331,25 +331,77 @@ impl Painter<'_> {
         set as one text, so letters that join or lean on each other do so across two colors too.
     */
     pub fn text_in_colors(&mut self, area: Area, parts: &[(&str, Color)], place: TextPlace) {
-        let words: String = parts.iter().map(|(words, _)| *words).collect();
-        let mut end = 0;
-        let pieces = parts.iter().map(|(words, _)| {
-            let start = end;
-            end += words.len();
-            Piece {
-                bytes: start..end,
+        let parts = parts
+            .iter()
+            .map(|&(words, color)| (words, Piece::default(), Some(color)));
+        // Every letter is in a part, so this color never shows.
+        self.write_parts(area, parts, BLACK.into(), place);
+    }
+
+    /**
+        The same as [`text_in_colors`](Self::text_in_colors), for parts that can also be bold, lean
+        to the right, or have another font or size:
+
+        ```
+        # use kroma_core::color::Color;
+        # use kroma_core::geometry::Area;
+        # use kroma_core::paint::{Painter, TextPlace};
+        # use kroma_core::style::Style;
+        # fn draw(painter: &mut Painter, line: Area, black: Color, gray: Color) {
+        let code = Style::new();
+        let comment = Style::new().text(gray).italic(true);
+        let parts = [("let a = 1; ", &code), ("// the first", &comment)];
+        painter.text_in_styles(line, &parts, black, TextPlace::Line);
+        # }
+        ```
+
+        A style without a color takes `fill`, and whatever else it leaves out is as in the rest of
+        the control. What isn't about letters, such as a border, does nothing here.
+    */
+    pub fn text_in_styles(
+        &mut self,
+        area: Area,
+        parts: &[(&str, &Style)],
+        fill: impl Into<Fill>,
+        place: TextPlace,
+    ) {
+        let parts = parts.iter().map(|&(words, style)| {
+            let piece = Piece {
+                family: style.font.clone(),
+                size: style.font_size,
+                weight: style.font_weight,
+                italic: style.italic,
+                joined: style.ligatures,
                 ..Piece::default()
-            }
+            };
+            (words, piece, style.text)
         });
+        self.write_parts(area, parts, fill.into(), place);
+    }
+
+    fn write_parts<'t>(
+        &mut self,
+        area: Area,
+        parts: impl Iterator<Item = (&'t str, Piece, Option<Color>)>,
+        fill: Fill,
+        place: TextPlace,
+    ) {
+        let (mut text, mut pieces, mut colors) = (String::new(), Vec::new(), Vec::new());
+        for (words, piece, color) in parts {
+            let start = text.len();
+            text.push_str(words);
+            pieces.push(Piece {
+                bytes: start..text.len(),
+                ..piece
+            });
+            colors.push(color.map(|color| color.alpha(color.opacity * self.opacity)));
+        }
         let spec = TextSpec {
-            pieces: pieces.collect(),
-            text: words.into(),
+            pieces: pieces.into(),
+            text: text.into(),
             ..self.font.clone()
         };
-        let faded = |color: Color| Some(color.alpha(color.opacity * self.opacity));
-        let colors = parts.iter().map(|&(_, color)| faded(color)).collect();
-        // Every letter is in a part, so this color never shows.
-        self.write(area, spec, BLACK.into(), colors, place);
+        self.write(area, spec, fill, colors.into(), place);
     }
 
     /// Writes text that isn't the control's own label.
@@ -668,7 +720,7 @@ impl Painter<'_> {
         });
     }
 
-    /// Writes one row of a text field, on top of what is selected in it.
+    /// Writes one row of a text field on top of what is selected in it.
     fn row(
         &mut self,
         field: &Field,
@@ -754,6 +806,15 @@ impl Painter<'_> {
     pub fn italic(&mut self, draw: impl FnOnce(&mut Self)) {
         let other = TextSpec {
             italic: true,
+            ..self.font.clone()
+        };
+        self.write_in(other, draw);
+    }
+
+    /// Writes everything `draw` writes without joining signs such as `=>` into one.
+    pub fn without_ligatures(&mut self, draw: impl FnOnce(&mut Self)) {
+        let other = TextSpec {
+            joined: false,
             ..self.font.clone()
         };
         self.write_in(other, draw);

@@ -22,6 +22,8 @@ pub struct TextSpec {
     pub weight: f32,
     /// Whether the letters lean to the right.
     pub italic: bool,
+    /// Whether signs such as => may join into one, if the font can do that.
+    pub joined: bool,
     /// Parts that are set in another way. Where two overlap, the later one counts.
     pub pieces: Rc<[Piece]>,
 }
@@ -39,6 +41,8 @@ pub struct Piece {
     pub weight: Option<f32>,
     /// Whether the letters lean to the right.
     pub italic: Option<bool>,
+    /// Whether signs such as => may join into one.
+    pub joined: Option<bool>,
 }
 
 impl TextSpec {
@@ -47,6 +51,7 @@ impl TextSpec {
         self.size == other.size
             && self.weight == other.weight
             && self.italic == other.italic
+            && self.joined == other.joined
             && self.family == other.family
             && self.pieces == other.pieces
     }
@@ -217,6 +222,7 @@ impl Hash for Key {
         self.spec.size.to_bits().hash(state);
         self.spec.weight.to_bits().hash(state);
         self.spec.italic.hash(state);
+        self.spec.joined.hash(state);
         self.spec.pieces.len().hash(state);
         self.max_width.map(f32::to_bits).hash(state);
     }
@@ -430,6 +436,7 @@ mod tests {
             size: 14.0,
             weight: 400.0,
             italic: false,
+            joined: true,
             pieces: Rc::default(),
         }
     }

@@ -11,7 +11,8 @@ use kroma_core::edit::{Cluster, TextLine};
 use kroma_core::geometry::Size;
 use kroma_core::text::{FontError, Glyph, GlyphImage, GlyphRun, ShapedText, TextEngine, TextSpec};
 use parley::layout::{Layout, PositionedLayoutItem};
-use parley::style::{FontFamily, FontStyle, FontWeight, StyleProperty};
+use parley::setting::Tag;
+use parley::style::{FontFamily, FontFeature, FontFeatures, FontStyle, FontWeight, StyleProperty};
 use parley::{LayoutContext, LineHeight};
 use swash::scale::image::Content;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
@@ -97,6 +98,9 @@ impl Text {
         if spec.italic {
             builder.push_default(StyleProperty::FontStyle(FontStyle::Italic));
         }
+        if !spec.joined {
+            builder.push_default(letters_joined(false));
+        }
         builder.push_default(LineHeight::FontSizeRelative(LINE_HEIGHT));
         for (number, piece) in spec.pieces.iter().enumerate() {
             let bytes = piece.bytes.clone();
@@ -121,7 +125,10 @@ impl Text {
                 } else {
                     FontStyle::Normal
                 };
-                builder.push(StyleProperty::FontStyle(style), bytes);
+                builder.push(StyleProperty::FontStyle(style), bytes.clone());
+            }
+            if let Some(joined) = piece.joined {
+                builder.push(letters_joined(joined), bytes);
             }
         }
         for (bytes, wider) in tabs {
@@ -281,9 +288,19 @@ impl TextEngine for Text {
     }
 }
 
+/// What fonts use to join letters that may also stand alone.
+const JOINING: [&[u8; 4]; 3] = [b"liga", b"clig", b"calt"];
+
+fn letters_joined(joined: bool) -> StyleProperty<'static, Mark> {
+    let feature = |name| FontFeature::new(Tag::new(name), joined.into());
+    let features: Vec<_> = JOINING.into_iter().map(feature).collect();
+    StyleProperty::FontFeatures(FontFeatures::List(features.into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kroma_core::text::Piece;
     use kroma_core::theme::{BUILT_IN_FONT, MONOSPACE_FONT};
 
     fn spec(text: &str) -> TextSpec {
@@ -293,6 +310,7 @@ mod tests {
             size: 16.0,
             weight: 400.0,
             italic: false,
+            joined: true,
             pieces: Rc::default(),
         }
     }
@@ -504,5 +522,37 @@ mod tests {
         };
         assert!(!glyphs(&text.shape(&unknown, None, 1.0)).is_empty());
         assert_eq!(text.draw(999, 16.0, 1, 0.0), GlyphImage::default());
+    }
+
+    #[test]
+    fn signs_join_only_where_they_may() {
+        let mut text = Text::new();
+        let mut signs = |spec: &TextSpec| {
+            let shaped = text.shape(spec, None, 1.0);
+            glyphs(&shaped)
+                .iter()
+                .map(|glyph| glyph.id)
+                .collect::<Vec<_>>()
+        };
+        let joined = spec("a -> b -> c");
+        let apart = TextSpec {
+            joined: false,
+            ..joined.clone()
+        };
+        let (with, without) = (signs(&joined), signs(&apart));
+        assert_ne!(with, without, "the built-in font draws an arrow");
+        // Only the first arrow is kept apart.
+        let half = TextSpec {
+            pieces: Rc::new([Piece {
+                bytes: 0..5,
+                joined: Some(false),
+                ..Piece::default()
+            }]),
+            ..joined
+        };
+        let mixed = signs(&half);
+        assert_eq!(mixed[..4], without[..4]);
+        assert_eq!(mixed.last_chunk::<3>(), with.last_chunk::<3>());
+        assert_ne!(mixed, without);
     }
 }

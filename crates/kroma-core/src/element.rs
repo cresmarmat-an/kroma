@@ -284,6 +284,7 @@ impl Node {
             size: style.font_size.unwrap_or(self.theme.font_size),
             weight: style.font_weight.unwrap_or(NORMAL_WEIGHT),
             italic: style.italic.unwrap_or(false),
+            joined: style.ligatures.unwrap_or(true),
         }
     }
 }
