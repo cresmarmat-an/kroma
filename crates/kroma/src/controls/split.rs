@@ -11,6 +11,7 @@ use kroma_core::look::State;
 use kroma_core::paint::Painter;
 use kroma_core::semantics::{Role, Value};
 use kroma_core::style::Style;
+use kroma_core::theme::Theme;
 
 use super::Container;
 use crate::Ui;
@@ -151,6 +152,12 @@ impl Split {
     }
 }
 
+/// A line between two parts that lights up when the user can drag it.
+pub(super) fn edge_style(theme: &Theme) -> Style {
+    let lit = |style: Style| style.fill(theme.accent);
+    Style::new().fill(theme.outline).hovered(lit).pressed(lit)
+}
+
 impl<'b> Ui<'_, 'b> {
     /**
         Divides the room that is left into a panel and the rest, with an edge between them that
@@ -169,6 +176,10 @@ impl<'b> Ui<'_, 'b> {
         });
         # });
         ```
+
+        The line between them has the color of the theme's outline. A theme can give it another one:
+        `theme.control("split_edge", Style::new().fill(color))`, with `hovered` and `pressed` for
+        what it looks like while it is used.
     */
     pub fn split(
         &mut self,
@@ -297,8 +308,7 @@ impl<'b> Ui<'_, 'b> {
                     thick,
                 )
             };
-            let theme = state.theme;
-            paint.rect(line, theme.outline.mix(theme.accent, lit));
+            paint.rounded(line, 0.0, state.style.fill.clone());
         };
         let place = place.map(|place| {
             if across {
@@ -314,6 +324,7 @@ impl<'b> Ui<'_, 'b> {
                 place,
                 ..BoxLayout::default()
             },
+            style: edge_style(self.theme()),
             look: Rc::new(look),
             sense: Sense::Drag,
             value: Some(Value {
@@ -326,7 +337,7 @@ impl<'b> Ui<'_, 'b> {
             } else {
                 Cursor::ResizeDown
             }),
-            ..Element::new("edge", Role::Separator, "Edge of the panel")
+            ..Element::new("split_edge", Role::Separator, "Edge of the panel")
         });
         let interaction = self.builder.interaction(element);
         if interaction.double {

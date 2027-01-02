@@ -1,7 +1,7 @@
 //! Panels with an edge that the user can drag.
 
 use kroma::testing::{Event, Key, Pointer, TestError, Tester};
-use kroma::{Part, Point, Side, Split, Ui};
+use kroma::{Part, Point, Side, Split, Style, Theme, Ui, rgb};
 
 const WIDTH: f32 = 600.0;
 const HEIGHT: f32 = 400.0;
@@ -186,5 +186,33 @@ fn a_split_in_a_split_keeps_its_edge_in_reach() -> Result<(), TestError> {
     // Making the outer panel wider takes the room from the inner one.
     drag_to(&mut app, 300.0, 200.0)?;
     assert_eq!(app.area("Rest")?.width, 48.0);
+    Ok(())
+}
+
+#[test]
+fn a_theme_gives_the_edge_a_color_of_its_own() -> Result<(), TestError> {
+    let (red, green) = (rgb(0xff0000), rgb(0x00ff00));
+    let edge = Style::new().fill(red).hovered(|edge| edge.fill(green));
+    for split in [
+        Split::new(Side::Left, 200.0),
+        Split::new(Side::Left, 200.0).thin(),
+    ] {
+        let theme = Theme::dark()
+            .motion(0.0)
+            .control("split_edge", edge.clone());
+        let mut app = app(split).theme(theme);
+        let middle = app.area("Edge of the panel")?.center();
+        let mut color = || -> Result<_, TestError> {
+            let picture = app.screenshot()?;
+            let row = (0..WIDTH as u32).filter_map(|x| picture.pixel(x, middle.y as u32));
+            let count = |wanted| row.clone().filter(|pixel| pixel[..3] == wanted).count();
+            let found = (count([255, 0, 0]), count([0, 255, 0]));
+            app.hover("Edge of the panel")?;
+            Ok(found)
+        };
+        assert_eq!(color()?, (1, 0));
+        let (still_red, lit) = color()?;
+        assert!(still_red == 0 && lit > 0, "{still_red} {lit}");
+    }
     Ok(())
 }

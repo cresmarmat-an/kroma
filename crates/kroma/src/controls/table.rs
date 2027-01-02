@@ -14,6 +14,7 @@ use kroma_core::style::Style;
 
 use super::Container;
 use super::menu::arrow;
+use super::split::edge_style;
 use crate::Ui;
 
 const ROW_HEIGHT: f32 = 30.0;
@@ -345,7 +346,6 @@ impl<'b> Ui<'_, 'b> {
     fn column_edge(&mut self) -> f32 {
         let look = |paint: &mut Painter, state: &State| {
             let lit = state.hover_amount.max(state.press_amount);
-            let theme = state.theme;
             let inset = 7.0 * (1.0 - lit);
             let line = Area::new(
                 state.area.right() - 1.0 - lit,
@@ -353,7 +353,7 @@ impl<'b> Ui<'_, 'b> {
                 1.0 + lit,
                 state.area.height - inset * 2.0,
             );
-            paint.rect(line, theme.outline.mix(theme.accent, lit));
+            paint.rounded(line, 0.0, state.style.fill.clone());
         };
         let element = self.builder.add(Element {
             layout: BoxLayout {
@@ -361,6 +361,7 @@ impl<'b> Ui<'_, 'b> {
                 height: Length::Fill(1.0),
                 ..BoxLayout::default()
             },
+            style: edge_style(self.theme()),
             look: Rc::new(look),
             sense: Sense::Drag,
             cursor: Some(Cursor::ResizeAcross),
